@@ -310,3 +310,28 @@ func TestUninstallKeepsCanaryLinksOffThePage(t *testing.T) {
 		}
 	}
 }
+
+// A trusted command that names a bait's file says the bait, not where it is.
+func TestTrustedHidesBaitPaths(t *testing.T) {
+	s := trustedSource()
+	var name, path string
+	for _, bs := range s.State.Baits {
+		if bs.Status != "retired" && len(bs.Files) > 0 {
+			name, path = bs.Name, bs.Files[0].Path
+			break
+		}
+	}
+	if path == "" {
+		t.Fatal("no bait with a file in the scenario")
+	}
+	s.Config.Ignore = append(s.Config.Ignore, config.IgnoreRule{Path: `C:\Tools\backup.exe`, CommandLine: `backup.exe --copy "` + strings.ToUpper(path) + `" D:\bk`, Dir: `C:\Tools`})
+	tr := s.Trusted()
+	page, _ := json.Marshal(tr)
+	if strings.Contains(strings.ToLower(string(page)), strings.ToLower(strings.ReplaceAll(path, `\`, `\\`))) {
+		t.Fatalf("the trusted screen shows a bait's path: %s", page)
+	}
+	r := tr.Rules[len(tr.Rules)-1]
+	if !strings.Contains(r.CommandLine, "‹"+name+"›") || !strings.Contains(r.Says, "‹"+name+"›") {
+		t.Fatalf("rule: %+v", r)
+	}
+}
