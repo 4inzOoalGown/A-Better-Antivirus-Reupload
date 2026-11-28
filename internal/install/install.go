@@ -670,7 +670,8 @@ func UninstallSteps(purge bool) []Step {
 			if purge {
 				return "everything deleted", os.RemoveAll(paths.DataDir())
 			}
-			for _, f := range []string{paths.ConfigFile(), paths.StateFile(), paths.SecretsFile(), paths.TestFile(), paths.ClipboardTestFile(), paths.PublicStatusFile()} {
+			for _, f := range []string{paths.ConfigFile(), paths.StateFile(), paths.SecretsFile(), paths.TestFile(), paths.ClipboardTestFile(), paths.PublicStatusFile(),
+				paths.AppWelcomedFile()} { // (a new install has its welcome tour again)
 				os.Remove(f)
 			}
 			msg := "kept alert history in " + paths.DataDir()

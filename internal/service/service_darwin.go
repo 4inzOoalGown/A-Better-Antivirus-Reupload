@@ -98,7 +98,7 @@ func Run(console bool) error {
 				default:
 				}
 			case unix.SIGUSR2:
-				go s.safe("holds", s.reconcileHolds)
+				go s.afterRelease()
 			default:
 				cancel()
 				select {

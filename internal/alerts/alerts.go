@@ -476,6 +476,13 @@ func List(limit int) ([]*Alert, error) {
 // Counts returns how many alerts there are, and how many of the latest 100
 // are still open.
 func Counts() (total, open int) {
+	total, open, _ = CountsIn(nil)
+	return total, open
+}
+
+// CountsIn is Counts, and how many of those open alerts have their program
+// cut off in st now (see CutOff; 0 when st is nil).
+func CountsIn(st *config.State) (total, open, cutOff int) {
 	all, _ := ids()
 	total = len(all)
 	for i, id := range all {
@@ -484,9 +491,21 @@ func Counts() (total, open int) {
 		}
 		if a, err := Load(id); err == nil && a.Status == "open" {
 			open++
+			if st != nil && CutOff(a, st) {
+				cutOff++
+			}
 		}
 	}
-	return total, open
+	return total, open, cutOff
+}
+
+// CutOff reports whether a is waiting for an answer while its program's
+// internet is cut (it isn't frozen, but it's held: "Something is frozen").
+// The app's Home and its locked view both decide by this, so they agree. A
+// test is never waiting; a program you killed stays cut off for good, but
+// its alert is answered.
+func CutOff(a *Alert, st *config.State) bool {
+	return a.Status == "open" && !a.Test && a.Process != nil && a.Process.Image != "" && st.IsBlocked(a.Process.Image)
 }
 
 // Update loads, modifies and saves an alert.

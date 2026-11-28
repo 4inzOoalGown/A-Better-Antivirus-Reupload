@@ -108,7 +108,7 @@ func (s *Source) Snapshot() *Snapshot {
 	if !since.IsZero() && !s.Now.Before(since) {
 		out.QuietDays = int(s.Now.Sub(since) / (24 * time.Hour))
 	}
-	out.Protection = s.protection(out.Baits, len(out.Waiting) > 0)
+	out.Protection = s.protection(out.Baits)
 	return out
 }
 
@@ -128,7 +128,7 @@ func caught(a *alerts.Alert, outcome string) bool {
 	return a.Tier == config.TierCritical
 }
 
-func (s *Source) protection(b BaitsSummary, waiting bool) Protection {
+func (s *Source) protection(b BaitsSummary) Protection {
 	cfg, st := s.cfg(), s.state()
 	p := Protection{ServiceRunning: s.ServiceRunning, Heartbeat: tp(st.Heartbeat), Problems: []string{},
 		Health: healthItems(st.Health), Learning: cfg.Learning(s.Now)}
@@ -163,7 +163,7 @@ func (s *Source) protection(b BaitsSummary, waiting bool) Protection {
 	}
 	cutOff := false
 	for _, a := range s.Alerts {
-		if a.Status == "open" && st.IsBlocked(imageOf(a)) {
+		if alerts.CutOff(a, st) {
 			cutOff = true
 			break
 		}
@@ -173,7 +173,7 @@ func (s *Source) protection(b BaitsSummary, waiting bool) Protection {
 		p.State, p.Headline = "stopped", "Not running"
 	case st.Isolation != nil:
 		p.State, p.Headline = "isolated", "Offline: something was caught"
-	case len(st.Frozen) > 0 || (waiting && cutOff):
+	case len(st.Frozen) > 0 || cutOff: // the same rule as the locked view (LockedView)
 		p.State, p.Headline = "frozen", "Something is frozen"
 	case len(p.Problems) > 0:
 		p.State, p.Headline = "attention", "Needs a look"
@@ -181,13 +181,6 @@ func (s *Source) protection(b BaitsSummary, waiting bool) Protection {
 		p.State, p.Headline = "protected", "Protected"
 	}
 	return p
-}
-
-func imageOf(a *alerts.Alert) string {
-	if a.Process == nil {
-		return ""
-	}
-	return a.Process.Image
 }
 
 func healthItems(in []config.HealthItem) []HealthItem {
@@ -861,9 +854,15 @@ func LockedView(p *config.Public, version, alertID string, now time.Time) *Locke
 	out.Heartbeat = tp(p.Heartbeat)
 	out.Health = healthItems(p.Health)
 	out.Isolated = p.IsolatedSince != nil
-	// A program you killed stays cut off for good: a block alone means
-	// something waits only while an alert is still unanswered.
-	out.SomethingFrozen = p.Frozen > 0 || (p.Blocked > 0 && p.OpenAlerts > 0)
+	// The same rule as Home (protection): frozen now, or an unanswered
+	// alert's program cut off (alerts.CutOff). A program you killed stays
+	// cut off for good, and an open test alert waits for nothing: neither
+	// counts. (An older service's file has no count: guess from the blocks.)
+	if p.CutOff != nil {
+		out.SomethingFrozen = p.Frozen > 0 || *p.CutOff > 0
+	} else {
+		out.SomethingFrozen = p.Frozen > 0 || (p.Blocked > 0 && p.OpenAlerts > 0)
+	}
 	bad := p.Baits == 0 || p.BaitsHealthy < p.Baits
 	for _, h := range p.Health {
 		bad = bad || !h.OK

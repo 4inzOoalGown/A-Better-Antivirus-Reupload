@@ -61,6 +61,11 @@ func AppShownFile(session uint32, id string) string {
 	return filepath.Join(AppDir(), fmt.Sprintf("shown-%d-%s", session, id))
 }
 
+// AppWelcomedFile is there once the app's welcome tour was seen (or
+// skipped) on this PC. In the admin-only folder: nothing running as the
+// person can make the tour come back, or keep it away.
+func AppWelcomedFile() string { return filepath.Join(AppDir(), "welcomed") }
+
 // AppOpenRequestFile is where a second start of the app in a session leaves
 // its alert for the copy already open there.
 func AppOpenRequestFile(session uint32) string {
