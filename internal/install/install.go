@@ -580,6 +580,11 @@ func CopyFile(src, dst string) error {
 		return err
 	}
 	defer in.Close()
+	return copyInto(in, dst)
+}
+
+// copyInto puts what in holds at dst, the way CopyFile does.
+func copyInto(in io.Reader, dst string) error {
 	tmp := dst + ".new"
 	os.Remove(tmp)
 	// A program: executable, where the operating system keeps track of that.
