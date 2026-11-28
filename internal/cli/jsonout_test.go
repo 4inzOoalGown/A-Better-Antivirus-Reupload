@@ -104,6 +104,9 @@ func TestScanModes(t *testing.T) {
 }
 
 func TestPlainMessage(t *testing.T) {
+	if got := plainMessage("▄▀█ █▄▄ ▄▀█   A Better Antivirus\n█▀█ █▄█ █▀█   doctor\nService running\n"); got != "Service running" {
+		t.Fatalf("banner kept: %q", got)
+	}
 	in := "\x1b[32m✓\x1b[0m killed NitroGen-Free.exe (pid 9120)\n\n ✗ kill pid 9188: access denied\n  Press Enter to close this window…\n"
 	want := "killed NitroGen-Free.exe (pid 9120)\nkill pid 9188: access denied"
 	if got := plainMessage(in); got != want {
