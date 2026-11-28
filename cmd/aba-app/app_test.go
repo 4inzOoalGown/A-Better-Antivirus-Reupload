@@ -126,9 +126,12 @@ func TestNoDangerousCalls(t *testing.T) {
 			// self-test tries these on purpose (the guard and the CSP must
 			// stop them).
 			if p != "js/selftest.js" {
+				// (the SVG namespace is a name, not an address; the phone alert
+				// settings show the default ntfy server and the shape of a
+				// Discord webhook as text, and send them to the CLI as text)
+				text := strings.NewReplacer("http://www.w3.org/2000/svg", "", "https://ntfy.sh", "", "https://discord.com/api/webhooks/", "").Replace(src)
 				for _, bad := range []string{"fetch(", "XMLHttpRequest", "WebSocket", "EventSource", "sendBeacon", "window.open", "location.href", "location.assign", "location.replace", "importScripts", "http://", "https://"} {
-					// (the SVG namespace is a name, not an address)
-					if strings.Contains(strings.ReplaceAll(src, "http://www.w3.org/2000/svg", ""), bad) {
+					if strings.Contains(text, bad) {
 						t.Errorf("%s uses %s", p, bad)
 					}
 				}

@@ -19,6 +19,16 @@
   if (Q.has('nolearn')) { settings.learningMatters = false; trusted.learning = { on: false, matters: false }; }
   if (Q.has('nosuggest')) trusted.suggestions = [];
   let welcomed = !Q.has('welcome'), uninstalled = false;
+  // strings a caught program (or a planted file name) could choose: they must stay text
+  if (Q.has('hostile')) {
+    const H = '<img src=x onerror=alert(1)>';
+    trusted.rules[0].path = 'C:\\Tools\\' + H + '.exe'; trusted.rules[0].note = '<b>bold</b>'; trusted.rules[0].signer = 'Evil\u202eCorp';
+    trusted.suggestions[0].program = '<script>alert(2)</script>.exe'; trusted.suggestions[0].path = 'C:\\x\\<iframe src=javascript:alert(3)>.exe'; trusted.suggestions[0].signer = '';
+    catalog.items[1].label = H; catalog.items[1].description = '<u>under</u>'; catalog.items[5].reason = '<svg onload=alert(4)>';
+    settings.canary.email = '<b>evil</b>@example.com';
+    settings.phone.describe = 'ntfy (' + H + ')';
+    baits.items[0].label = '<img src=x onerror=alert(5)>';
+  }
   // what a person typed as a secret reaches only phone-set / canary-on (the tests look)
   const secretsSent = [];
   if (Q.has('empty')) { snap.baits.tags = []; snap.baits.total = snap.baits.healthy = 0; snap.traps.baits = 0; snap.recentQuiet = []; history.items = []; history.counts = { total: 0, caught: 0, frozen: 0, killed: 0, trusted: 0, quiet: 0, tests: 0 }; baits.items = []; baits.total = baits.healthy = 0; }

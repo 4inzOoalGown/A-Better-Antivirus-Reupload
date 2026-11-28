@@ -430,7 +430,7 @@ begin
       'Installed: ' + ExistingVersion + #13#10 +
       'This installer: ' + BundledVersion + #13#10#13#10 +
       'Setup won''t replace it with an older one. Nothing was changed.' + #13#10#13#10 +
-      'To change your settings, open a terminal and run: aba configure',
+      'To change your settings, open ABA from the Start menu: they''re all in its Settings.',
       mbInformation, MB_OK, IDOK);
     Log('Stopping: the installed version is newer.');
     Result := False;
@@ -652,7 +652,7 @@ begin
     RtfItem('Settings, alerts and logs',
       'Kept in ' + ExpandConstant('{#DataDir}') + '. Only administrators can read that folder.') +
     RtfItem('Start menu, Installed apps and PATH',
-      '"ABA" (the app) and "{#AppName}" (the dashboard in a terminal) are added to the Start menu, and ABA to Windows'' list of installed apps. The program folder is added to PATH, so the aba command works in a terminal.') +
+      '"ABA" (the app) is added to the Start menu, and ABA to Windows'' list of installed apps. The program folder is added to PATH, so the aba command works in a terminal too.') +
     RtfItem('Firewall',
       'Nothing is blocked now. Only when ABA stops a threat does it add a Windows firewall rule that cuts that one program off from the internet.') +
     RtfItem('Mining pools, if you choose to detect miners',
@@ -718,7 +718,7 @@ begin
     end;
     WizardForm.WelcomeLabel2.Caption := WizardForm.WelcomeLabel2.Caption + #13#10#13#10 +
       'Nothing you chose is changed: your baits, your response, phone alerts, updates, trusted programs and alert history all stay.' + #13#10#13#10 +
-      'To change settings, open a terminal and run: aba configure' + #13#10#13#10 +
+      'To change settings, open ABA from the Start menu and go to Settings.' + #13#10#13#10 +
       'Click Next to continue.';
   end;
 
@@ -757,7 +757,7 @@ begin
     'Anyone who knows the topic can read your alerts, so keep it hard to guess.');
   Y := TopicHint.Top + TopicHint.Height + ScaleY(14);
   AddText(PhonePage, 0, Y,
-    'Discord, Pushover, email or your own ntfy server can be set up afterwards: open a terminal and run aba configure.');
+    'Discord, Pushover, email or your own ntfy server can be set up afterwards in the ABA app: Settings > Phone alerts.');
 
   Given := Param('NTFYTOPIC', '');
   if Given <> '' then begin
@@ -798,7 +798,7 @@ begin
     'Hidden crypto miners use your PC to make money for someone else. ABA points the known mining pools at a fake one on this PC and freezes any program that tries to mine there. Turn it off if you mine crypto on this PC on purpose.');
   Y := T.Top + T.Height + ScaleY(14);
   AddText(TrapsPage, 0, Y,
-    'Change either later in a terminal: aba clipboard on|off, aba miners on|off.');
+    'Change either later in the ABA app: Settings > Traps. Each has its own test there.');
   ClippersCheck.Checked := Param('CLIPPERS', '1') <> '0';
   MinersCheck.Checked := Param('MINERS', '1') <> '0';
 
@@ -899,17 +899,17 @@ begin
   if WantNtfy then
     Result := Result + Space + 'ntfy, topic ' + Topic + NewLine + Space + 'a test is sent at the end' + NewLine
   else
-    Result := Result + Space + 'off (turn on later with: aba configure)' + NewLine;
+    Result := Result + Space + 'off (turn on later in ABA: Settings > Phone alerts)' + NewLine;
   Result := Result + NewLine + 'Clippers:' + NewLine;
   if WantClippers then
     Result := Result + Space + 'detected: a fake wallet address when you''re away from your PC' + NewLine
   else
-    Result := Result + Space + 'not watched (turn on later with: aba clipboard on)' + NewLine;
+    Result := Result + Space + 'not watched (turn on later in ABA: Settings > Traps)' + NewLine;
   Result := Result + NewLine + 'Hidden crypto miners:' + NewLine;
   if WantMiners then
     Result := Result + Space + 'detected: a fake mining pool on this PC' + NewLine
   else
-    Result := Result + Space + 'not watched (turn on later with: aba miners on)' + NewLine;
+    Result := Result + Space + 'not watched (turn on later in ABA: Settings > Traps)' + NewLine;
   Result := Result + NewLine + 'Updates:' + NewLine;
   if WantAutoUpdate then
     Result := Result + Space + 'automatic, signed releases only' + NewLine
