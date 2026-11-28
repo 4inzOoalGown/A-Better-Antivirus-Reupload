@@ -114,3 +114,39 @@ func TestCleanRecentRefusesRedirectsInside(t *testing.T) {
 		mustExist(t, symlinked)
 	}
 }
+
+// The flight recorder sets its folder rule by path, but only while the
+// folder is held: a junction on the way is refused, and the folder (or one
+// above it) can't be swapped while it's held.
+func TestHoldDir(t *testing.T) {
+	u := testUser(t)
+	dir := filepath.Join(u.LocalAppData, "Google", "Chrome", "User Data", "Default")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ran := false
+	err := OnHeldDir(u, dir, func(d string) error {
+		ran = true
+		if err := os.Rename(dir, dir+"-moved"); err == nil {
+			t.Error("the held folder could be renamed")
+		}
+		up := filepath.Join(u.LocalAppData, "Google")
+		if err := os.Rename(up, up+"-moved"); err == nil {
+			t.Error("a folder above the held one could be renamed")
+		}
+		// Others still work in it.
+		return os.WriteFile(filepath.Join(d, "Local State"), []byte("{}"), 0o644)
+	})
+	if err != nil || !ran {
+		t.Fatalf("OnHeldDir: %v (ran %v)", err, ran)
+	}
+	outside := t.TempDir()
+	link := filepath.Join(u.LocalAppData, "Elsewhere")
+	junction(t, link, outside)
+	if err := OnHeldDir(u, link, func(string) error { return nil }); err == nil {
+		t.Error("a junction was held")
+	}
+	if err := OnHeldDir(u, filepath.Join(link, "x"), func(string) error { return nil }); err == nil {
+		t.Error("a folder below a junction was held")
+	}
+}

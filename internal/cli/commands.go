@@ -386,15 +386,7 @@ func runTest() error {
 	if err != nil {
 		return err
 	}
-	defer func() {
-		reader.Close()
-		for i := 0; i < 20; i++ { // the file can linger for a moment after the process ends
-			if _, err := os.Stat(reader.Path); err != nil || os.Remove(reader.Path) == nil {
-				return
-			}
-			time.Sleep(250 * time.Millisecond)
-		}
-	}()
+	defer reader.Close() // (deletes its file through its handle, never by name)
 	pid := reader.PID
 	tr, _ := json.Marshal(engine.TestRequest{PID: pid, Nonce: strconv.Itoa(int(pid)), Since: time.Now()})
 	if err := os.WriteFile(paths.TestFile(), tr, 0o644); err != nil {
