@@ -102,11 +102,12 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
     tags = (tags || []).slice(0, MAX_BAITS);
     const key = tags.map(t => t.id + '\u0001' + t.label + '\u0001' + t.icon).join('\u0002');
     if (key === baitKey) { tags.forEach((t, i) => { BAITS[i].health = t.health; BAITS[i].el.dataset.health = t.health || 'ok'; }); return; }
+    const had = baitKey === null ? null : new Set(BAITS.map(b => b.id));
     baitKey = key;
     for (const b of BAITS) { b.mat.dispose(); b.hm.dispose(); b.sp.material.dispose(); b.el.remove(); }
     nodes.clear(); for (const w of wireG.children) w.geometry.dispose(); wireG.clear(); if (pulses) { scene.remove(pulses); pulses.geometry.dispose(); }
     BAITS = tags.map((t, i) => {
-      const b = { ...t, ...slot(i), i, home: i < HOME_TAGS };
+      const b = { ...t, ...slot(i), i, home: i < HOME_TAGS, born: had && !had.has(t.id) ? T : null };
       const g = new THREE.Group(); g.position.set(b.x, 0, b.z);
       const mat = new THREE.MeshStandardMaterial({ color: 0x0c1a12, emissive: GREEN.clone(), emissiveIntensity: .9, flatShading: true, roughness: .25, metalness: .3 });
       const gem = new THREE.Mesh(gemGeo, mat); gem.position.y = NODE_Y; g.add(gem);
@@ -132,6 +133,7 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
     const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(Math.max(1, wires.length * 2) * 3), 3));
     pulses = new THREE.Points(pg, pulseMat); pulses.frustumCulled = false; scene.add(pulses);
     if (C) placeCatch();
+    if (BAITS.some(b => b.born !== null)) busy(4);
     invalidate();
   }
 
@@ -209,6 +211,9 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
       case 'report': return [CP.x - 3.2, 5.6, CP.z + 11.6, CP.x, .75, CP.z, 452, -266, .24];
       case 'history': return [0, 5.5, 17, 0, 0, 0, 300, 240, .3];
       case 'settings': return [0, 5.5, 17, 0, 0, 0, -100, 470, .2];
+      case 'trusted': return [0, 6.5, 18, 0, 0, 0, -330, 300, .28];
+      case 'catalog': return [0, 13, 21, 0, 0, 0, 0, 520, .3];
+      case 'welcome': return [-2.2, 8.6, 17.5, 0, .3, 0, 300, 40, 1];
       default: return [0, 10.2, 18, 0, .3, 0, -196, -20, 1];
     }
   };
@@ -217,13 +222,14 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
   function setPoseTargets() { P_.from = poseNow(); P_.to = pose(S.screen); P_.t0 = T; P_.d = Math.max(P_.d, .01); }
 
   function go(name, opts = {}) {
-    if (!['home', 'baits', 'caught', 'report', 'history', 'settings'].includes(name)) name = 'home';
+    if (!['home', 'baits', 'caught', 'report', 'history', 'settings', 'trusted', 'catalog', 'welcome'].includes(name)) name = 'home';
     const first = !S.screen;
     if (S.screen === name && !opts.force) return;
-    P_.from = first ? (name === 'home' ? [0, 15, 25, 0, .3, 0, -196, -20, 1] : pose(name)) : poseNow();
-    S.screen = name; P_.to = pose(name); P_.t0 = T; P_.d = opts.d || (first ? (name === 'home' ? 3.6 : .01) : 1.5);
+    const grand = name === 'home' || name === 'welcome'; // (the web draws itself the first time)
+    P_.from = first ? (grand ? [0, 15, 25, 0, .3, 0, name === 'home' ? -196 : 300, -20, 1] : pose(name)) : poseNow();
+    S.screen = name; P_.to = pose(name); P_.t0 = T; P_.d = opts.d || (first ? (grand ? 3.6 : .01) : 1.5);
     S.screenT0 = T; POSE_NOW = true;
-    if (first && name === 'home' && !opts.noIntro) S.introT0 = T;
+    if (first && grand && !opts.noIntro) S.introT0 = T;
     busy(P_.d + 3.2); invalidate();
   }
 
@@ -295,7 +301,7 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
     // gems
     const touchT = C && C.fz !== null ? C.fz - .12 : Infinity;
     for (const b of BAITS) {
-      const i = b.i; const nin = backOut((open - .9 - b.r * .14 - (i % 5) * .05) / .8); const y = dispY(b.x, b.z, waveT);
+      const i = b.i; const pop = b.born !== null ? backOut((t - b.born - .3) / .9) : 1; const nin = Math.min(pop, backOut((open - .9 - b.r * .14 - (i % 5) * .05) / .8)); const y = dispY(b.x, b.z, waveT);
       const d = Math.hypot(b.x - CP.x, b.z - CP.z); const nice = fr ? clamp((fk * 11 - d) / 1.4) * (1 - mk) : 0;
       const mine = C && C.bait === b;
       b.g.scale.setScalar(Math.max(.001, nin));
@@ -306,7 +312,9 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
       tmpC.copy(b.health === 'missing' ? RED : b.health === 'error' ? AMBER : GREEN).lerp(ICE, nice);
       const hot = mine && t > touchT - .1 && t < C.fz + .25;
       if (hot) tmpC.copy(RED).lerp(WHITE, clamp((t - C.fz) * 8));
-      b.mat.emissive.copy(tmpC); b.mat.emissiveIntensity = .95 * (.25 + .75 * dim) * (hot ? 3 : 1) * (b.health === 'missing' ? .45 : 1);
+      const fresh = b.born !== null ? Math.max(0, 1 - (t - b.born - .3) / 2.4) : 0; // a new bait glows bright, then settles
+      b.mat.emissive.copy(tmpC); b.mat.emissiveIntensity = .95 * (.25 + .75 * dim) * (hot ? 3 : 1) * (b.health === 'missing' ? .45 : 1) * (1 + fresh * 3);
+      if (fresh > 0) b.halo2.scale.setScalar(1 + (1 - fresh) * 4);
       b.hm.color.copy(tmpC).multiplyScalar(dim); b.sp.material.color.copy(tmpC); b.sp.material.opacity = (light ? .5 : .28) * dim;
     }
     // pulses along the wires
@@ -349,7 +357,7 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
 
     // labels
     const scr = S.screen; const icy = scr === 'caught' || scr === 'report';
-    const showHome = scr === 'home' && (S.introT0 !== null && open < 60 ? open > 2.4 : ts > .5) && !(C && (fr ? mk === 0 && fk > .3 : t > touchT)), showAll = scr === 'baits' && ts > .5;
+    const showHome = (scr === 'home' || scr === 'welcome') && (S.introT0 !== null && open < 60 ? open > 2.4 : ts > .5) && !(C && (fr ? mk === 0 && fk > .3 : t > touchT)), showAll = scr === 'baits' && ts > .5;
     for (const b of BAITS) {
       const mine = C && C.bait === b && fr && mk === 0;
       const cTag = mine && (scr === 'caught' ? fk > 1.6 : scr === 'home');

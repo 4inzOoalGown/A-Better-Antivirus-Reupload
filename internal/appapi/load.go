@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
+	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
@@ -56,9 +57,9 @@ func parseVersion(v string) ([3]int, bool) {
 	return out, true
 }
 
-// maxAlerts is how many alerts the app reads (newest first): History's
-// twelve weeks, many times over.
-const maxAlerts = 500
+// maxAlerts is how many alerts the app reads (newest first): the ones the
+// status file's counts are of too (alerts.Window).
+const maxAlerts = alerts.Window
 
 // Load reads everything the screens are built from (administrators only:
 // the data folder is closed to everyone else). version is the app's.
@@ -81,8 +82,11 @@ func Load(version string) (*Source, error) {
 	if svc, err := svcctl.Status(); err == nil && svc == svcctl.Running {
 		s.ServiceRunning = true
 	}
-	if sec, err := config.LoadSecrets(); err == nil && sec.Phone.Enabled() {
-		s.PhoneVia = sec.Phone.Kind
+	if sec, err := config.LoadSecrets(); err == nil {
+		s.Secrets = sec
+		if sec.Phone.Enabled() {
+			s.PhoneVia = sec.Phone.Kind
+		}
 	}
 	if st.ServiceVersion != "" && version == "dev" {
 		s.Version = st.ServiceVersion
@@ -124,8 +128,31 @@ func BaitExists(id string) bool {
 	return b != nil && b.Status != "retired"
 }
 
+// InCatalog reports whether id is a bait of this system's catalog.
+func InCatalog(id string) bool {
+	_, ok := baits.ByID(id)
+	return ok && ValidBaitID(id)
+}
+
+// RuleExists reports whether an ignore rule has ID id.
+func RuleExists(id string) bool {
+	if !ValidRuleID(id) {
+		return false
+	}
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		return false
+	}
+	for _, r := range cfg.Ignore {
+		if r.ID() == id {
+			return true
+		}
+	}
+	return false
+}
+
 // DiskExists checks IDs against the files on disk.
-var DiskExists = Exists{Alert: AlertExists, Bait: BaitExists}
+var DiskExists = Exists{Alert: AlertExists, Bait: BaitExists, Catalog: InCatalog, Rule: RuleExists}
 
 // LoadLocked builds the locked view from the status file anyone may read.
 func LoadLocked(version, alertID string) *Locked {
@@ -137,4 +164,17 @@ func LoadLocked(version, alertID string) *Locked {
 		alertID = ""
 	}
 	return LockedView(p, version, alertID, time.Now())
+}
+
+// LoadPlan adds the bait catalog for this PC to s (for Catalog): which
+// baits fit, from what's installed. It only looks at whether files and
+// folders are there, never into them.
+func (s *Source) LoadPlan() {
+	ours := map[string]bool{}
+	for id, b := range s.state().Baits {
+		if b.Status != "retired" {
+			ours[id] = true
+		}
+	}
+	s.Plan = baits.Plan(s.cfg().User, ours)
 }

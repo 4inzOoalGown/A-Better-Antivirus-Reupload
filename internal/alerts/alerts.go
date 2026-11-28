@@ -473,20 +473,89 @@ func List(limit int) ([]*Alert, error) {
 	return out, nil
 }
 
-// Counts returns how many alerts there are, and how many of the latest 100
-// are still open.
+// Window is how many of the newest alerts the app's screens read, and the
+// counts in the status file anyone may read (the locked view) look at: the
+// same ones, so the two say the same. History's twelve weeks, many times over.
+const Window = 500
+
+// Counts returns how many alerts there are, and how many of the newest
+// (Window) are still open.
 func Counts() (total, open int) {
+	total, open, _, _ = CountsIn(nil)
+	return total, open
+}
+
+// CountsIn is Counts, how many of those open alerts wait for an answer
+// (see Answers), and how many have their program cut off in st now (see
+// CutOff); both 0 when st is nil.
+func CountsIn(st *config.State) (total, open, waiting, cutOff int) {
 	all, _ := ids()
-	total = len(all)
-	for i, id := range all {
-		if i >= 100 {
-			break
+	list, _ := List(Window)
+	open, waiting, cutOff = CountsOf(list, st)
+	return len(all), open, waiting, cutOff
+}
+
+// CountsOf is CountsIn's counts of the alerts in list.
+func CountsOf(list []*Alert, st *config.State) (open, waiting, cutOff int) {
+	for _, a := range list {
+		if a.Status != "open" {
+			continue
 		}
-		if a, err := Load(id); err == nil && a.Status == "open" {
-			open++
+		open++
+		if st != nil && CutOff(a, st) {
+			cutOff++
+		}
+		if st != nil && len(Answers(a, st)) > 0 {
+			waiting++
 		}
 	}
-	return total, open
+	return open, waiting, cutOff
+}
+
+// Answers are the answers alert a waits for, in order (the popup's and the
+// app's buttons): "kill", "resume", "trust", "release". None: it waits for
+// nothing (answered, a test, or nothing of it is held any more).
+func Answers(a *Alert, st *config.State) []string {
+	out := []string{}
+	if a.Status != "open" || a.Test || a.Process == nil {
+		return out
+	}
+	held := st.IsFrozen(a.ID)
+	for _, b := range st.Blocked {
+		held = held || b.AlertID == a.ID
+	}
+	isolated := st.Isolation != nil && st.Isolation.AlertID == a.ID
+	switch {
+	case a.Verdict.KeepRunning:
+		if held {
+			out = append(out, "resume")
+		}
+	case a.Verdict.Host, a.Kind == KindMiner:
+		if held {
+			out = append(out, "kill", "resume")
+		}
+	case a.Kind == KindRead || a.Kind == KindClipper || a.Kind == KindWrite || a.Kind == KindDelete:
+		if a.Process.Image == "" {
+			break
+		}
+		if held {
+			out = append(out, "kill", "resume")
+		}
+		out = append(out, "trust")
+	}
+	if isolated {
+		out = append(out, "release")
+	}
+	return out
+}
+
+// CutOff reports whether a is waiting for an answer while its program's
+// internet is cut (it isn't frozen, but it's held: "Something is frozen").
+// The app's Home and its locked view both decide by this, so they agree. A
+// test is never waiting; a program you killed stays cut off for good, but
+// its alert is answered.
+func CutOff(a *Alert, st *config.State) bool {
+	return a.Status == "open" && !a.Test && a.Process != nil && a.Process.Image != "" && st.IsBlocked(a.Process.Image)
 }
 
 // Update loads, modifies and saves an alert.

@@ -102,7 +102,7 @@ func (s *server) syncRecorder(st *config.State) {
 		if cfg.NoRecorder {
 			s.rec.SetStores(nil, nil)
 			s.watchStores(nil)
-			s.netOff("it's switched off (`aba recorder on`)")
+			s.netOff("it's switched off (turn it on " + hint("Settings > Traps", "aba recorder on") + ")")
 			return
 		}
 		s.netOn()
@@ -147,7 +147,7 @@ func (s *server) recorderHealth(add func(name string, ok bool, detail string)) {
 	switch {
 	case cfg == nil:
 	case cfg.NoRecorder:
-		add("Flight recorder", true, "off (`aba recorder on` to switch it on): after a catch, ABA can't say whether the program had been at your real data")
+		add("Flight recorder", true, "off (turn it on "+hint("Settings > Traps", "aba recorder on")+"): after a catch, ABA can't say whether the program had been at your real data")
 	case s.recWhy != "":
 		add("Flight recorder", false, s.recWhy)
 	default:
@@ -207,7 +207,7 @@ func (s *server) Autopsy(c autopsy.Case) *alerts.Autopsy {
 		res := s.rec.Query(q)
 		switch {
 		case cfg.NoRecorder:
-			return res, "it's switched off (`aba recorder on`)"
+			return res, "it's switched off (turn it on " + hint("Settings > Traps", "aba recorder on") + ")"
 		case s.recWhy != "":
 			return res, s.recWhy
 		}
@@ -216,7 +216,7 @@ func (s *server) Autopsy(c autopsy.Case) *alerts.Autopsy {
 	h.Network = func(q netrec.Query) (netrec.Result, string) {
 		res := s.netRec.Query(q)
 		if cfg.NoRecorder {
-			return res, "it's switched off (`aba recorder on`)"
+			return res, "it's switched off (turn it on " + hint("Settings > Traps", "aba recorder on") + ")"
 		}
 		return res, ""
 	}

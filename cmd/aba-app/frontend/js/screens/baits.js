@@ -2,7 +2,7 @@
 // doing, what touched it, and (for the ones with text) what's inside.
 import { h, $, fill, ago, day, bytes, plural, baseName } from '../dom.js';
 import { tile, line, baitColor, COLORS } from '../icons.js';
-import { enter, button, dialog, toast } from '../ui.js';
+import { enter, button, dialog, toast, confirmDialog } from '../ui.js';
 import { MAX_BAITS } from '../gfx.js';
 
 const lower = t => /^(Today|Yesterday)$/.test(t) ? t.toLowerCase() : 'on ' + t;
@@ -15,7 +15,8 @@ const KIND = {
 export function createBaits(app) {
   const el = $('#baits');
   const sub = h('p'), detail = h('div.panel.b-detail'), health = h('div.panel.b-health'), others = h('div.b-others');
-  el.append(enter(h('div.hd', h('h1', 'Baits'), sub), 'left', .1), enter(detail, 'right', .3), enter(health, 'up', .42), others);
+  const addBtn = button('Add a bait', { icon: 'plus', cls: 'sm ice', onClick: async () => app.go('catalog') });
+  el.append(enter(h('div.hd', h('h1', 'Baits'), sub, h('div.hd-btns', addBtn)), 'left', .1), enter(detail, 'right', .3), enter(health, 'up', .42), others);
 
   let B = null, last = '', sel = '';
   function update(b) {
@@ -56,7 +57,8 @@ export function createBaits(app) {
           h('div', tile(kic, COLORS.ice, 't-sm'), h('p', h('b', it.custom ? 'Your own bait' : kt), it.custom ? 'A file you chose to make a bait.' : kd)),
           h('div', tile('doc', COLORS.ice, 't-sm'), h('p', h('b', plural(it.files.length, 'file')), it.createdAt ? `Planted ${lower(day(it.createdAt))}.` : ''))),
         // "Replant" isn't there yet (absent: replant)
-        it.hasText ? h('div.bd-btns', button("See what's inside", { cls: 'sm', onClick: () => inside(it) })) : null);
+        h('div.bd-btns', it.hasText ? button("See what's inside", { cls: 'sm', onClick: () => inside(it) }) : null,
+          button('Remove', { icon: 'trash', cls: 'sm ghost', title: 'Take this bait away', onClick: () => remove(it) })));
     }
 
     // baits beyond what the web has room for
@@ -70,7 +72,16 @@ export function createBaits(app) {
       h('div.bh-txt', h('strong', b.total === 0 ? 'Nothing planted' : all ? `All ${b.total} in place` : `${b.healthy} of ${b.total} in place`),
         h('span', !b.serviceRunning ? "ABA's service isn't running: nothing is watching them." : b.lastCheck ? `Health check ${all ? 'passed' : 'ran'} ${ago(b.lastCheck)}` : 'Not checked yet')),
       h('div.bh-checks', b.checks.slice(0, 4).map(c => h('span', { class: c.ok ? '' : 'bad', title: c.detail || null }, line(c.ok ? 'check' : 'warn'), c.name))),
-      button('Refresh', { cls: 'sm', onClick: () => app.reload('baits') }));
+      h('div.bh-btns', button('Refresh', { cls: 'sm', onClick: () => app.reload('baits') }),
+        b.total ? button('New names', { icon: 'tag', cls: 'sm ghost', title: 'Give every bait new file names', onClick: rename }) : null));
+  }
+  async function remove(it) {
+    await confirmDialog(`Remove ${it.label}?`, it.custom ? ['It stops being a bait: ABA no longer watches it.', 'If ABA made the file (it wasn’t there before) and nothing changed it since, ABA takes it away too.'] : ['ABA takes the fake files of this bait away.', 'You can plant it again from Add a bait.'],
+      { yes: 'Remove it', icon: it.icon, color: baitColor(it.icon), doIt: async () => { const r = await app.bridge.act('bait-remove', it.id); if (r.ok) { toast(r.message || `Removed ${it.label}.`, 'ok'); sel = ''; await app.reload('baits'); } return r; } });
+  }
+  async function rename() {
+    await confirmDialog('Give every bait new file names?', ['Each bait gets a new, just as tempting name. Worth doing if a thief may have learned the old ones (after a catch, or if you shared screenshots).', 'Nothing else changes.'],
+      { yes: 'Rename them', icon: 'tag', color: COLORS.teal, doIt: async () => { const r = await app.bridge.act('bait-rename'); if (r.ok) { toast(r.message || 'Every bait has new file names.', 'ok'); await app.reload('baits'); } return r; } });
   }
   function ring(frac) {
     const NS = 'http://www.w3.org/2000/svg'; const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 80 80');

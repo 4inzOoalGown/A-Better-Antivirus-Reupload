@@ -19,6 +19,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
@@ -64,6 +65,9 @@ type server struct {
 
 	said  map[string]time.Time // warnings raised lately, so each is raised once
 	pubMu sync.Mutex
+	// pubQueued: a publishSoon is waiting for its turn (it reads the state
+	// once it has it, so it covers every change before then).
+	pubQueued atomic.Bool
 	// retireLater: decoys to retire once their genuine app has closed (bait
 	// ID -> why). Their files are the app's open profile meanwhile.
 	retireLater map[string]string
@@ -282,19 +286,47 @@ func (s *server) refreshDial(ctx context.Context) {
 
 // publish refreshes the status file anyone may read (see config.Public).
 func (s *server) publish() {
+	s.pubMu.Lock()
+	defer s.pubMu.Unlock()
+	s.publishLocked()
+}
+
+// publishSoon is publish in the background: any number of calls while one
+// waits make that one (each reads up to alerts.Window alerts).
+func (s *server) publishSoon() {
+	if !s.pubQueued.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		s.pubMu.Lock()
+		defer s.pubMu.Unlock()
+		s.pubQueued.Store(false) // changes from now on queue another
+		s.publishLocked()
+	}()
+}
+
+func (s *server) publishLocked() {
 	s.mu.Lock()
 	cfg := s.cfg
 	s.mu.Unlock()
 	if cfg == nil {
 		return
 	}
-	s.pubMu.Lock()
-	defer s.pubMu.Unlock()
 	st, _ := config.LoadState()
-	total, open := alerts.Counts()
-	if err := config.SavePublic(config.MakePublic(cfg, st, Version, total, open)); err != nil {
+	total, open, waiting, cut := alerts.CountsIn(st)
+	p := config.MakePublic(cfg, st, Version, total, open)
+	p.Waiting, p.CutOff = &waiting, &cut
+	if err := config.SavePublic(p); err != nil {
 		s.log.Printf("status file: %v", err)
 	}
+}
+
+// afterRelease: the CLI took frozen programs off the record (resumed,
+// killed, released): let go of the holds on them, and say so in the status
+// anyone may read right away (the locked view reads only that).
+func (s *server) afterRelease() {
+	s.safe("holds", s.reconcileHolds)
+	s.publish()
 }
 
 // once reports whether the warning named key is due: true at most once per every.
@@ -380,7 +412,11 @@ func (s *server) suspendTree(pid uint32) ([]uint32, error) {
 }
 
 func (s *server) UpdateState(fn func(*config.State) error) error {
-	return config.UpdateState(fn)
+	err := config.UpdateState(fn)
+	// What anyone may see follows at once (a frozen program let go, a test
+	// reader taken off the frozen list), not at the next heartbeat.
+	s.publishSoon()
+	return err
 }
 func (s *server) Logf(f string, a ...any) { s.log.Printf(f, a...) }
 
@@ -388,7 +424,7 @@ func (s *server) SaveAlert(a *alerts.Alert) error {
 	// Saved again later (the autopsy, more of what it did): keep what you
 	// answered through the CLI meanwhile (see alerts.Merge).
 	err := alerts.SaveFromService(a)
-	go s.publish()
+	s.publishSoon()
 	return err
 }
 

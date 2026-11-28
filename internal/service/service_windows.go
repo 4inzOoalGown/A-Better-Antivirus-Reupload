@@ -104,7 +104,7 @@ func (h *handler) Execute(args []string, req <-chan svc.ChangeRequest, status ch
 			case svcctl.ControlReleased:
 				// Right away, not when the main loop gets to it: someone is
 				// waiting for their program to run again.
-				go s.safe("holds", s.reconcileHolds)
+				go s.afterRelease()
 			}
 		case err := <-done:
 			if err != nil {

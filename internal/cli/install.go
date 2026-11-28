@@ -293,10 +293,23 @@ func uninstallCmd() *cobra.Command {
 				}
 				fmt.Println()
 			}
+			links := install.CanaryLinks() // (gone with the secrets file afterwards)
 			if err := ui.RunSteps("Removing A Better Antivirus", install.UninstallSteps(purge)); err != nil {
 				return err
 			}
 			fmt.Println("\n" + ui.Good.Render(ui.IconOK) + " " + ui.Bold.Render("A Better Antivirus is uninstalled.") + ui.Dim.Render(words.uninstallDone))
+			if len(links) > 0 {
+				if jsonMode {
+					// Each link manages its token: the app shows them in a window
+					// of its own, never on its page (appapi keepLinks).
+					setDetails(map[string]any{"canaryLinks": links})
+				} else {
+					fmt.Println("\n" + ui.Warn.Render("!") + " Your canary tokens still alert until you turn them off. Open each link (and keep them to yourself):")
+					for _, l := range links {
+						fmt.Println("  " + l)
+					}
+				}
+			}
 			return nil
 		},
 	}

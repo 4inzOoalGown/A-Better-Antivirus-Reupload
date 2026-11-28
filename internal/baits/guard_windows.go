@@ -1,0 +1,728 @@
+package baits
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+
+	"github.com/vulnix0x4/a-better-antivirus/internal/config"
+	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
+	"github.com/vulnix0x4/a-better-antivirus/internal/sysenv"
+	"github.com/vulnix0x4/a-better-antivirus/internal/winsec"
+)
+
+// Bait files on Windows: every change ABA makes to a bait or to a folder it
+// made for one, and every read of a file it adopts, goes through handles
+// opened one folder at a time from a folder that is the person's own (their
+// profile, from the machine's list of profiles), never through a junction,
+// a symbolic link or anything else that leads somewhere else, and never by
+// a path Windows would read differently (8.3 short names, devices, streams).
+//
+// Why: ABA does these things as an administrator (the CLI) or as SYSTEM (the
+// service), in folders the person, and so any program running as them, can
+// change. Any user can make a junction in a folder of theirs (no privilege
+// needed): one planted on the way to a bait would turn an administrator's
+// write into a DLL dropped in Program Files, an owner change into someone
+// else's file handed to the person, an adopted file into an admin-only file
+// read back through `aba bait show`, and a cleanup into an arbitrary folder
+// deleted (which is all it takes to become SYSTEM). Taking on the person's
+// identity instead isn't possible here: the CLI may be another account's
+// (an administrator's password typed for a standard user) and the service
+// has no token of theirs when they're signed out.
+//
+// So: a path is split into its parts below a root (refused if it isn't below
+// one), each part opened relative to the folder before it with
+// FILE_OPEN_REPARSE_POINT and refused if it's a junction or link; the work
+// is then done on the handle, so nothing renamed or swapped meanwhile can
+// send it elsewhere. A file ABA reads or rewrites (instead of making it)
+// must be the person's (its owner) and have no other name (a hard link to a
+// file elsewhere). Enumerating a folder (to age or remove it) still goes by
+// path, but only after the folder checked out this way, and whatever it
+// finds is changed through here again.
+
+// bfs does the file work for baits (see above); newFS gives one for a person.
+type bfs struct {
+	sid    *windows.SID   // the person: what ABA makes is handed to them
+	owners []*windows.SID // whose a file must be for ABA to read or rewrite it
+	roots  []fsRoot
+}
+
+type fsRoot struct {
+	path string
+	// owned: a user folder of the person's outside their profile (Documents
+	// moved to D:\…): used only while it belongs to them.
+	owned bool
+}
+
+func newFS(u config.UserInfo) *bfs {
+	f := &bfs{}
+	if s, err := windows.StringToSid(u.SID); err == nil {
+		f.sid = s
+		f.owners = []*windows.SID{s}
+	}
+	prof := sysenv.ProfileDir(u.SID)
+	if prof == "" && u.SID == "" && testing.Testing() {
+		// Tests plant baits in a folder of their own, as whoever runs them
+		// (an elevated process's files belong to Administrators).
+		prof = u.Profile
+		if tu, err := windows.GetCurrentProcessToken().GetTokenUser(); err == nil {
+			f.owners = append(f.owners, tu.User.Sid)
+		}
+		if a, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid); err == nil {
+			f.owners = append(f.owners, a)
+		}
+	}
+	if prof != "" {
+		f.roots = append(f.roots, fsRoot{path: filepath.Clean(prof)})
+	}
+	if f.sid != nil {
+		for _, d := range []string{u.Desktop, u.Documents, u.Downloads, u.LocalAppData, u.RoamingAppData} {
+			if d == "" || !filepath.IsAbs(d) {
+				continue
+			}
+			if _, ok := below(d, prof); !ok && !paths.Same(d, prof) {
+				f.roots = append(f.roots, fsRoot{path: filepath.Clean(d), owned: true})
+			}
+		}
+	}
+	return f
+}
+
+// ErrRedirect is what a junction, a symbolic link or a hard link on the way
+// to a bait gets.
+var ErrRedirect = errors.New("leads somewhere else (a junction or link)")
+
+// below returns p's parts below root, if p is below it (or is it: none).
+func below(p, root string) ([]string, bool) {
+	if root == "" {
+		return nil, false
+	}
+	root = strings.TrimRight(root, `\`)
+	if len(p) == len(root) && strings.EqualFold(p, root) {
+		return nil, true
+	}
+	if len(p) <= len(root)+1 || !strings.EqualFold(p[:len(root)], root) || p[len(root)] != '\\' {
+		return nil, false
+	}
+	return strings.Split(p[len(root)+1:], `\`), true
+}
+
+// winPath checks the shape of a path ABA works on: a full path on a drive
+// ("C:\…"), not a device, network or \\?\ path, nothing Windows would tidy
+// into something else, every part a plain name (paths.WinName).
+func winPath(p string) error {
+	if len(p) < 4 || len(p) > 2000 || p[1] != ':' || p[2] != '\\' || !(p[0] >= 'A' && p[0] <= 'Z' || p[0] >= 'a' && p[0] <= 'z') {
+		return fmt.Errorf("%q isn't a full path on a drive of this PC (C:\\…)", p)
+	}
+	if strings.Contains(p, "/") || filepath.Clean(p) != p {
+		return fmt.Errorf("%q isn't written plainly (doubled \\, a . or .. part, a / or a trailing \\)", p)
+	}
+	for _, part := range strings.Split(p[3:], `\`) {
+		if err := paths.WinName(part); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// resolve finds the root p is below and p's parts below it.
+func (f *bfs) resolve(p string) (fsRoot, []string, error) {
+	if err := winPath(p); err != nil {
+		return fsRoot{}, nil, err
+	}
+	for _, r := range f.roots {
+		for _, base := range []string{r.path, paths.Long(r.path)} {
+			if parts, ok := below(p, base); ok {
+				return r, parts, nil
+			}
+		}
+	}
+	return fsRoot{}, nil, fmt.Errorf("%s isn't in your own user folder: ABA only puts baits there", p)
+}
+
+func (f *bfs) openRoot(r fsRoot) (windows.Handle, error) {
+	u, err := windows.UTF16PtrFromString(r.path)
+	if err != nil {
+		return 0, err
+	}
+	h, err := windows.CreateFile(u, windows.FILE_TRAVERSE|windows.FILE_READ_ATTRIBUTES|windows.READ_CONTROL|windows.SYNCHRONIZE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", r.path, err)
+	}
+	var fi windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &fi); err != nil || fi.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
+		windows.CloseHandle(h)
+		return 0, fmt.Errorf("%s isn't a folder", r.path)
+	}
+	if r.owned && !f.ownedByPerson(h) {
+		windows.CloseHandle(h)
+		return 0, fmt.Errorf("%s doesn't belong to you, so ABA puts no baits there", r.path)
+	}
+	return h, nil
+}
+
+const (
+	fileCreated     = 2          // IO_STATUS_BLOCK.Information: FILE_CREATED
+	nameSurrogate   = 0x20000000 // a reparse tag's "this leads to another name" bit
+	shareAll        = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE
+	settableAttribs = windows.FILE_ATTRIBUTE_READONLY | windows.FILE_ATTRIBUTE_HIDDEN | windows.FILE_ATTRIBUTE_SYSTEM | windows.FILE_ATTRIBUTE_ARCHIVE |
+		windows.FILE_ATTRIBUTE_TEMPORARY | windows.FILE_ATTRIBUTE_OFFLINE | windows.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED
+)
+
+// ntOpen opens name in dir (one part, relative to the handle). Unless plain,
+// a reparse point at name is opened itself, not followed.
+func ntOpen(dir windows.Handle, name string, access, disposition, options uint32, plain bool) (windows.Handle, uintptr, error) {
+	u, err := windows.NewNTUnicodeString(name)
+	if err != nil {
+		return 0, 0, err
+	}
+	oa := windows.OBJECT_ATTRIBUTES{RootDirectory: dir, ObjectName: u, Attributes: windows.OBJ_CASE_INSENSITIVE}
+	oa.Length = uint32(unsafe.Sizeof(oa))
+	options |= windows.FILE_SYNCHRONOUS_IO_NONALERT
+	if !plain {
+		options |= windows.FILE_OPEN_REPARSE_POINT
+	}
+	var iosb windows.IO_STATUS_BLOCK
+	var h windows.Handle
+	st := windows.NtCreateFile(&h, access|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE, &oa, &iosb, nil, windows.FILE_ATTRIBUTE_NORMAL, shareAll, disposition, options, 0, 0)
+	if st != nil {
+		s, ok := st.(windows.NTStatus)
+		if !ok {
+			return 0, 0, st
+		}
+		if uint32(s) >= 0x80000000 || h == 0 { // not a success or information status
+			return 0, 0, s.Errno()
+		}
+	}
+	return h, iosb.Information, nil
+}
+
+type attrTag struct{ Attributes, ReparseTag uint32 }
+
+func attrs(h windows.Handle) (attrTag, error) {
+	var t attrTag
+	err := windows.GetFileInformationByHandleEx(h, windows.FileAttributeTagInfo, (*byte)(unsafe.Pointer(&t)), uint32(unsafe.Sizeof(t)))
+	return t, err
+}
+
+// noRedirect: what h is isn't a junction or link (OneDrive's placeholders
+// and the like are reparse points too, but lead nowhere else: fine).
+func noRedirect(h windows.Handle, p string) error {
+	t, err := attrs(h)
+	if err != nil {
+		return fmt.Errorf("%s: %w", p, err)
+	}
+	if t.Attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 && t.ReparseTag&nameSurrogate != 0 {
+		return fmt.Errorf("%s %w: ABA doesn't follow it", p, ErrRedirect)
+	}
+	return nil
+}
+
+// oneName: h (a file) has no other names, i.e. isn't a hard link to a file
+// somewhere else. Folders can't be.
+func oneName(h windows.Handle) bool {
+	var fi windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(h, &fi) != nil {
+		return false
+	}
+	return fi.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 || fi.NumberOfLinks == 1
+}
+
+func sameFile(a, b windows.Handle) bool {
+	var x, y windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(a, &x) != nil || windows.GetFileInformationByHandle(b, &y) != nil {
+		return false
+	}
+	return x.VolumeSerialNumber == y.VolumeSerialNumber && x.FileIndexHigh == y.FileIndexHigh && x.FileIndexLow == y.FileIndexLow
+}
+
+func owner(h windows.Handle) *windows.SID {
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return nil
+	}
+	o, _, err := sd.Owner()
+	if err != nil {
+		return nil
+	}
+	return o
+}
+
+func (f *bfs) ownedByPerson(h windows.Handle) bool {
+	o := owner(h)
+	return o != nil && f.sid != nil && o.Equals(f.sid)
+}
+
+// dirs opens the folders parts name below r, one after the other (making
+// them with mkdir; made gets the paths of those it made), and returns the
+// last one. p is r's path plus parts, for messages.
+func (f *bfs) dirs(r fsRoot, parts []string, mkdir bool) (h windows.Handle, made []string, err error) {
+	h, err = f.openRoot(r)
+	if err != nil {
+		return 0, nil, err
+	}
+	cur := r.path
+	disposition := uint32(windows.FILE_OPEN)
+	if mkdir {
+		disposition = windows.FILE_OPEN_IF
+	}
+	for _, part := range parts {
+		cur += `\` + part
+		next, info, err := ntOpen(h, part, windows.FILE_TRAVERSE, disposition, windows.FILE_DIRECTORY_FILE, false)
+		windows.CloseHandle(h)
+		if err != nil {
+			return 0, made, fmt.Errorf("%s: %w", cur, err)
+		}
+		h = next
+		if info == fileCreated {
+			made = append(made, cur)
+		}
+		if err := noRedirect(h, cur); err != nil {
+			windows.CloseHandle(h)
+			return 0, made, err
+		}
+	}
+	return h, made, nil
+}
+
+// parent opens p's folder (checked all the way) and gives p's own name.
+func (f *bfs) parent(p string) (windows.Handle, string, error) {
+	r, parts, err := f.resolve(p)
+	if err != nil {
+		return 0, "", err
+	}
+	if len(parts) == 0 {
+		return 0, "", fmt.Errorf("%s is a user folder itself", p)
+	}
+	h, _, err := f.dirs(r, parts[:len(parts)-1], false)
+	return h, parts[len(parts)-1], err
+}
+
+// open opens p itself (a file or a folder, as options say), checked all the
+// way, and not followed if it's a junction or link (refused).
+func (f *bfs) open(p string, access, disposition, options uint32) (windows.Handle, uintptr, error) {
+	dir, name, err := f.parent(p)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer windows.CloseHandle(dir)
+	h, info, err := ntOpen(dir, name, access, disposition, options, false)
+	if err != nil {
+		return 0, 0, fmt.Errorf("%s: %w", p, err)
+	}
+	if err := noRedirect(h, p); err != nil {
+		windows.CloseHandle(h)
+		return 0, 0, err
+	}
+	return h, info, nil
+}
+
+// openTheirs opens file p for access once it checked out as the person's own
+// with no other name.
+func (f *bfs) openTheirs(p string, access uint32) (windows.Handle, error) {
+	dir, name, err := f.parent(p)
+	if err != nil {
+		return 0, err
+	}
+	defer windows.CloseHandle(dir)
+	h, _, err := ntOpen(dir, name, windows.READ_CONTROL, windows.FILE_OPEN, windows.FILE_NON_DIRECTORY_FILE, false)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", p, err)
+	}
+	defer windows.CloseHandle(h)
+	if err := noRedirect(h, p); err != nil {
+		return 0, err
+	}
+	if !oneName(h) {
+		return 0, fmt.Errorf("%s %w (it has another name: a hard link): ABA won't use it", p, ErrRedirect)
+	}
+	if err := f.theirs(h, p); err != nil {
+		return 0, err
+	}
+	// A placeholder of OneDrive's and the like is opened the ordinary way for
+	// its contents (opened as itself, it may have none here yet); it must
+	// still be the very same file.
+	t, _ := attrs(h)
+	h2, _, err := ntOpen(dir, name, access, windows.FILE_OPEN, windows.FILE_NON_DIRECTORY_FILE, t.Attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", p, err)
+	}
+	if !sameFile(h, h2) {
+		windows.CloseHandle(h2)
+		return 0, fmt.Errorf("%s changed while ABA looked at it: left alone", p)
+	}
+	return h2, nil
+}
+
+func (f *bfs) theirs(h windows.Handle, p string) error {
+	o := owner(h)
+	if o == nil {
+		return fmt.Errorf("couldn't tell whose %s is: left alone", p)
+	}
+	for _, x := range f.owners {
+		if o.Equals(x) {
+			return nil
+		}
+	}
+	who := o.String()
+	if a, d, _, err := o.LookupAccount(""); err == nil {
+		who = d + `\` + a
+	}
+	return fmt.Errorf("%s isn't yours (it belongs to %s): ABA makes baits only of your own files", p, who)
+}
+
+// mkdirAll makes dir and the folders on the way, and returns the highest it
+// made ("" if none).
+func (f *bfs) mkdirAll(dir string) (string, error) {
+	r, parts, err := f.resolve(dir)
+	if err != nil {
+		return "", err
+	}
+	h, made, err := f.dirs(r, parts, true)
+	if err == nil {
+		windows.CloseHandle(h)
+	}
+	if len(made) > 0 {
+		return made[0], err
+	}
+	return "", err
+}
+
+// exists: p is there (not followed), without opening it.
+func (f *bfs) exists(p string) (bool, error) {
+	h, _, err := f.open(p, 0, windows.FILE_OPEN, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	windows.CloseHandle(h)
+	return true, nil
+}
+
+// readOwn reads a file you chose to make a bait: yours, with no other name,
+// and at most max bytes (a bigger one gives its size and no contents).
+func (f *bfs) readOwn(p string, max int64) ([]byte, int64, error) {
+	h, err := f.openTheirs(p, windows.FILE_READ_DATA)
+	if err != nil {
+		return nil, 0, err
+	}
+	file := os.NewFile(uintptr(h), p)
+	defer file.Close()
+	var fi windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &fi); err != nil {
+		return nil, 0, err
+	}
+	size := int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow)
+	if size > max {
+		return nil, size, nil
+	}
+	b := make([]byte, 0, size)
+	buf := make([]byte, 32<<10)
+	for int64(len(b)) <= max {
+		n, err := file.Read(buf)
+		b = append(b, buf[:n]...)
+		if err != nil {
+			break
+		}
+	}
+	if int64(len(b)) > max {
+		return nil, int64(len(b)), nil
+	}
+	return b, int64(len(b)), nil
+}
+
+func writeAll(h windows.Handle, data []byte) error {
+	for len(data) > 0 {
+		var n uint32
+		if err := windows.WriteFile(h, data, &n, nil); err != nil {
+			return err
+		}
+		data = data[n:]
+	}
+	return nil
+}
+
+// writeNew makes file p with data. It's never there already: if something
+// is by now, it's left as it is.
+func (f *bfs) writeNew(p string, data []byte) error {
+	h, _, err := f.open(p, windows.FILE_WRITE_DATA, windows.FILE_CREATE, windows.FILE_NON_DIRECTORY_FILE)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(h)
+	return writeAll(h, data)
+}
+
+// rewrite replaces what file p (a bait ABA made, handed to you since) holds.
+func (f *bfs) rewrite(p string, data []byte) error {
+	h, err := f.openTheirs(p, windows.FILE_WRITE_DATA)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(h)
+	if err := windows.Ftruncate(h, 0); err != nil {
+		return err
+	}
+	return writeAll(h, data)
+}
+
+func deleteOnHandle(h windows.Handle) error {
+	ex := uint32(windows.FILE_DISPOSITION_DELETE | windows.FILE_DISPOSITION_POSIX_SEMANTICS | windows.FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE)
+	err := windows.SetFileInformationByHandle(h, windows.FileDispositionInfoEx, (*byte)(unsafe.Pointer(&ex)), 4)
+	if err == nil || errors.Is(err, windows.ERROR_DIR_NOT_EMPTY) {
+		return err
+	}
+	del := byte(1) // FILE_DISPOSITION_INFO (volumes without POSIX deletes, e.g. FAT)
+	return windows.SetFileInformationByHandle(h, windows.FileDispositionInfo, &del, 1)
+}
+
+// remove deletes file p (a junction or link with its name is left alone).
+func (f *bfs) remove(p string) error {
+	h, _, err := f.open(p, windows.DELETE, windows.FILE_OPEN, windows.FILE_NON_DIRECTORY_FILE)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(h)
+	return deleteOnHandle(h)
+}
+
+// removeDir deletes folder p if it's empty.
+func (f *bfs) removeDir(p string) bool {
+	h, _, err := f.open(p, windows.DELETE, windows.FILE_OPEN, windows.FILE_DIRECTORY_FILE)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	return deleteOnHandle(h) == nil
+}
+
+// plainDir: p is a folder reached without a junction or link, so it's worth
+// listing.
+func (f *bfs) plainDir(p string) bool {
+	h, _, err := f.open(p, 0, windows.FILE_OPEN, windows.FILE_DIRECTORY_FILE)
+	if err != nil {
+		return false
+	}
+	windows.CloseHandle(h)
+	return true
+}
+
+func fileTime(t time.Time) *windows.Filetime {
+	ft := windows.NsecToFiletime(t.UnixNano())
+	return &ft
+}
+
+func (f *bfs) setTimes(p string, created, accessed, written time.Time) {
+	h, _, err := f.open(p, windows.FILE_WRITE_ATTRIBUTES, windows.FILE_OPEN, 0)
+	if err != nil {
+		return
+	}
+	defer windows.CloseHandle(h)
+	if oneName(h) {
+		windows.SetFileTime(h, fileTime(created), fileTime(accessed), fileTime(written))
+	}
+}
+
+// ownedBy makes the person the owner of p, when they aren't already. (Needs
+// the restore privilege, which an elevated installer and the service have.)
+func (f *bfs) ownedBy(p string) {
+	if f.sid == nil || winsec.EnablePrivilege("SeRestorePrivilege") != nil {
+		return
+	}
+	h, _, err := f.open(p, windows.WRITE_OWNER|windows.READ_CONTROL, windows.FILE_OPEN, windows.FILE_OPEN_FOR_BACKUP_INTENT)
+	if err != nil {
+		return
+	}
+	defer windows.CloseHandle(h)
+	if !oneName(h) || f.ownedByPerson(h) {
+		return
+	}
+	windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, f.sid, nil, nil, nil)
+}
+
+// fileBasicInfo is FILE_BASIC_INFO (a zero time: left as it is).
+type fileBasicInfo struct {
+	CreationTime, LastAccessTime, LastWriteTime, ChangeTime int64
+	FileAttributes                                          uint32
+	_                                                       uint32
+}
+
+// indexedLikeFolder gives a bait the same "index this file" setting as the
+// folder it's in (which is what any file created there gets).
+func (f *bfs) indexedLikeFolder(p string) {
+	dir, name, err := f.parent(p)
+	if err != nil {
+		return
+	}
+	defer windows.CloseHandle(dir)
+	h, _, err := ntOpen(dir, name, windows.FILE_WRITE_ATTRIBUTES, windows.FILE_OPEN, windows.FILE_NON_DIRECTORY_FILE, false)
+	if err != nil {
+		return
+	}
+	defer windows.CloseHandle(h)
+	if noRedirect(h, p) != nil || !oneName(h) {
+		return
+	}
+	fa, err1 := attrs(h)
+	da, err2 := attrs(dir)
+	const noIndex = windows.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED
+	if err1 != nil || err2 != nil || fa.Attributes&noIndex == da.Attributes&noIndex {
+		return
+	}
+	bi := fileBasicInfo{FileAttributes: (fa.Attributes&^noIndex | da.Attributes&noIndex) & settableAttribs}
+	if bi.FileAttributes == 0 {
+		bi.FileAttributes = windows.FILE_ATTRIBUTE_NORMAL
+	}
+	windows.SetFileInformationByHandle(h, windows.FileBasicInfo, (*byte)(unsafe.Pointer(&bi)), uint32(unsafe.Sizeof(bi)))
+}
+
+func (f *bfs) sacl(p string, set func(windows.Handle) error) error {
+	if err := winsec.EnablePrivilege(winsec.SeSecurityPrivilege); err != nil {
+		return err
+	}
+	// (SetSecurityInfo reads what's there first: READ_CONTROL too.)
+	h, _, err := f.open(p, windows.ACCESS_SYSTEM_SECURITY|windows.READ_CONTROL, windows.FILE_OPEN, windows.FILE_NON_DIRECTORY_FILE)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(h)
+	if !oneName(h) {
+		return fmt.Errorf("%s %w (it has another name: a hard link): ABA won't use it", p, ErrRedirect)
+	}
+	return set(h)
+}
+
+func (f *bfs) setTripwire(p string) error   { return f.sacl(p, winsec.SetBaitAuditHandle) }
+func (f *bfs) clearTripwire(p string) error { return f.sacl(p, winsec.ClearAuditHandle) }
+
+// asOwner runs fn, which plants or removes files at or around path. On
+// Windows ABA doesn't take on the person's identity for this (see bfs):
+// every change fn makes goes through bfs instead.
+func asOwner(path string, fn func()) error {
+	fn()
+	return nil
+}
+
+// CustomPath checks file p (a full path) before it's made a bait, and gives
+// it as ABA keeps it: short (8.3) names spelled out. It has to be in your own
+// user folder, reached without junctions or links, not a folder, and if it's
+// there already, yours, with no other name (a hard link).
+func CustomPath(p string, u config.UserInfo) (string, error) {
+	if err := winPath(p); err != nil {
+		return "", err
+	}
+	// Spell out short names in the part that's there (Lstat: nothing opened).
+	have := p
+	for {
+		if _, err := os.Lstat(have); err == nil {
+			break
+		}
+		up := filepath.Dir(have)
+		if up == have {
+			break
+		}
+		have = up
+	}
+	long := p
+	if l := paths.Long(have); l != have {
+		long = l + p[len(have):]
+	}
+	if err := winPath(long); err != nil {
+		return "", err
+	}
+	f := newFS(u)
+	r, parts, err := f.resolve(long)
+	if err != nil {
+		return "", err
+	}
+	if len(parts) == 0 {
+		return "", fmt.Errorf("%s is a folder: a bait is a file", long)
+	}
+	h, err := f.openRoot(r)
+	if err != nil {
+		return "", err
+	}
+	cur := r.path
+	for i, part := range parts {
+		cur += `\` + part
+		options := uint32(windows.FILE_DIRECTORY_FILE)
+		if i == len(parts)-1 {
+			options = 0
+		}
+		next, _, err := ntOpen(h, part, windows.READ_CONTROL, windows.FILE_OPEN, options, false)
+		windows.CloseHandle(h)
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
+			return long, nil // made when it's planted (and checked again then)
+		}
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", cur, err)
+		}
+		h = next
+		if err := noRedirect(h, cur); err != nil {
+			windows.CloseHandle(h)
+			return "", err
+		}
+	}
+	defer windows.CloseHandle(h)
+	t, _ := attrs(h)
+	if t.Attributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 {
+		return "", fmt.Errorf("%s is a folder: a bait is a file", long)
+	}
+	if !oneName(h) {
+		return "", fmt.Errorf("%s %w (it has another name: a hard link): ABA won't use it", long, ErrRedirect)
+	}
+	if err := f.theirs(h, long); err != nil {
+		return "", err
+	}
+	return long, nil
+}
+
+// busy: a delete that failed with err may work in a moment (a program has
+// the file open without letting others delete it, or it's on its way out).
+func busy(err error) bool {
+	return errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_LOCK_VIOLATION)
+}
+
+// WriteNewFile makes file p (in a user folder of u's) with data, the way
+// baits are made: no junction or link on the way, never over something
+// that's there already (os.ErrExist), then handed to u.
+func WriteNewFile(u config.UserInfo, p string, data []byte) error {
+	fs := newFS(u)
+	if err := fs.writeNew(p, data); err != nil {
+		return err
+	}
+	fs.ownedBy(p)
+	return nil
+}
+
+// RemoveFile deletes file p in a user folder of u's, the same way.
+func RemoveFile(u config.UserInfo, p string) error { return newFS(u).remove(p) }
+
+// Downloads is u's Downloads folder, inside their profile: where Windows
+// keeps it for them if that's in their profile (it's theirs to move), else
+// the usual place. "" if their profile isn't known.
+func Downloads(u config.UserInfo) string {
+	prof := sysenv.ProfileDir(u.SID)
+	if prof == "" && u.SID == "" && testing.Testing() {
+		prof = u.Profile
+	}
+	if prof == "" {
+		return ""
+	}
+	if d := filepath.Clean(u.Downloads); u.Downloads != "" {
+		if parts, ok := below(d, prof); ok && len(parts) > 0 {
+			return d
+		}
+	}
+	return filepath.Join(prof, "Downloads")
+}
