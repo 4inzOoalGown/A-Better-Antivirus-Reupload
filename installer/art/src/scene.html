@@ -176,7 +176,7 @@ function icon(sz, opt) {
   scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .8;
   const camera = new THREE.PerspectiveCamera(22, 1, .1, 50); camera.position.set(0, .35, 8.2); camera.lookAt(0, 0, 0);
   const hg = gemGeometry(); const m = new THREE.Mesh(hg, iceMaterial()); m.rotation.set(opt.rx, opt.ry, 0); m.scale.setScalar(opt.s); scene.add(m);
-  const shell = new THREE.Mesh(hg, new THREE.ShaderMaterial({ uniforms: { uC: { value: ICE.clone() }, uI: { value: .6 }, uP: { value: 2.2 } }, vertexShader: fresVS, fragmentShader: fresFS, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const shell = new THREE.Mesh(hg, new THREE.ShaderMaterial({ uniforms: { uC: { value: ICE.clone() }, uI: { value: opt.rim }, uP: { value: 1.6 } }, vertexShader: fresVS, fragmentShader: fresFS, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
   shell.rotation.copy(m.rotation); shell.scale.setScalar(opt.s * 1.02); scene.add(shell);
   const key = new THREE.DirectionalLight(0xeaf6ff, 2.2); key.position.set(-3, 5, 4); scene.add(key);
   const rim = new THREE.PointLight(0xa6dbff, 30, 10); rim.position.set(2.5, -.5, -2); scene.add(rim);
@@ -196,7 +196,7 @@ window.renderWelcome = (w, h, o) => welcome(w, h, Object.assign({
   web: 1, bloom: .55, fadeR: .8, wireR: .007, baitGlow: .22, thr: .3, shell: .3, keyI: 2.2,
   baits: [[2.2, 30], [2.4, 150], [2.0, 260], [3.9, 85], [4.3, 210], [4.0, 330], [6.2, 120], [6.5, 20], [6.0, 250], [8.2, 70], [8.5, 160], [8.0, 300]],
 }, o || {}));
-window.renderIcon = (sz, o) => icon(sz, Object.assign({ rx: -.12, ry: .42, s: 1.05, glow: .32 }, o || {}));
+window.renderIcon = (sz, o) => icon(sz, Object.assign({ rx: -.12, ry: .42, s: 1.05, glow: .32, rim: .6 }, o || {}));
 window.__ready = true;
 </script>
 </body></html>
