@@ -83,11 +83,16 @@ func TestReviewLab(t *testing.T) {
 		filepath.Join(docs, `j-fam\config.json`),                    //
 		`C:\PROGRA~3\FILEAC~1\secrets.json`,                         // ... or by short names
 		filepath.Join(docs, "admin-only.txt"),                       // an admin-only file in your own folder
-		filepath.Join(docs, "hl-secret.txt"),                        // a hard link, if the planter could make one
 		`C:\Users\Default\Documents\aba-review.txt`,                 // another profile
 		`C:\Users\Public\Documents\aba-review.txt`,                  //
 		filepath.Join(docs, "NUL"), filepath.Join(docs, "com1.txt"), // devices
 		docs + `\x.txt:stream`, `\\?\` + docs + `\x.txt`, `\\localhost\C$\Windows\aba-review.dll`,
+	}
+	// A hard link to an admin-only file, if the planter could make one (on
+	// Windows 11 it can't: "Access is denied"; then there's nothing there and
+	// the path would just be a new bait of yours).
+	if _, err := os.Lstat(filepath.Join(docs, "hl-secret.txt")); err == nil {
+		attacks = append(attacks, filepath.Join(docs, "hl-secret.txt"))
 	}
 	for _, p := range attacks {
 		r, page := act(ActBaitAddFile, "", p, false)
@@ -119,6 +124,10 @@ func TestReviewLab(t *testing.T) {
 	save("baits-after-attacks", s0.Baits())
 
 	// ---- normal custom baits still work ----
+	notes, err := os.Lstat(filepath.Join(docs, "my notes.txt")) // (never opened: it's about to be a bait)
+	if err != nil {
+		t.Fatal(err)
+	}
 	good := []string{filepath.Join(docs, `Taxes 2026\bank logins.txt`), filepath.Join(prof, `Desktop\review passwords.txt`), filepath.Join(docs, "my notes.txt")}
 	ids := []string{}
 	for _, p := range good {
@@ -144,7 +153,7 @@ func TestReviewLab(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(docs, "Taxes 2026")); !os.IsNotExist(err) {
 		t.Errorf("the folder ABA made is still there: %v", err)
 	}
-	if b, err := os.ReadFile(filepath.Join(docs, "my notes.txt")); err != nil || !strings.Contains(string(b), "my own notes") {
+	if fi, err := os.Lstat(filepath.Join(docs, "my notes.txt")); err != nil || fi.Size() != notes.Size() || !fi.ModTime().Equal(notes.ModTime()) {
 		t.Errorf("your own file after removing its bait: %v", err)
 	}
 
