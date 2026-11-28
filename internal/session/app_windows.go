@@ -11,13 +11,45 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/appsec"
+	"github.com/vulnix0x4/a-better-antivirus/internal/sysenv"
 )
 
-// AppLaunch is how the desktop app was started in one session.
+// AppLaunch is how the desktop app was started in one session. It holds the
+// process open (to see whether it ended, and how): Close it.
 type AppLaunch struct {
 	Session uint32
 	PID     uint32
 	Pick    TokenPick
+	proc    windows.Handle
+}
+
+// Exited reports whether the app has ended, and its exit code if so.
+func (l AppLaunch) Exited() (bool, uint32) {
+	if l.proc == 0 {
+		return false, 0
+	}
+	if ev, err := windows.WaitForSingleObject(l.proc, 0); err != nil || ev != windows.WAIT_OBJECT_0 {
+		return false, 0
+	}
+	var code uint32
+	if windows.GetExitCodeProcess(l.proc, &code) != nil {
+		return true, 1
+	}
+	return true, code
+}
+
+// Terminate ends the app (one that never showed its window).
+func (l AppLaunch) Terminate() {
+	if l.proc != 0 {
+		windows.TerminateProcess(l.proc, 1)
+	}
+}
+
+// Close lets go of the process.
+func (l AppLaunch) Close() {
+	if l.proc != 0 {
+		windows.CloseHandle(l.proc)
+	}
 }
 
 // LaunchApp starts the desktop app (exe, with args) on the desktop of every
@@ -83,7 +115,7 @@ func launchAppIn(sessionID uint32, exe string, args []string) (AppLaunch, error)
 		return l, fmt.Errorf("CreateProcessAsUser: %w", err)
 	}
 	windows.CloseHandle(pi.Thread)
-	windows.CloseHandle(pi.Process)
+	l.proc = pi.Process
 	l.PID = pi.ProcessId
 	return l, nil
 }
@@ -121,15 +153,20 @@ func appToken(user windows.Token) (windows.Token, TokenPick, error) {
 	return linked, pick, nil
 }
 
-// appEnvironment is the person's environment for tok, minus WEBVIEW2_*
-// (which the person may set in HKCU\Environment to steer the elevated app's
-// browser engine; the app scrubs them itself too), as a UTF-16 block.
+// appEnvironment is the person's environment for tok, as a UTF-16 block,
+// minus WEBVIEW2_* (which the person may set in HKCU\Environment to steer
+// the elevated app's browser engine), and with the machine's own Windows,
+// Program Files and ProgramData folders, PATH, and the person's folders
+// from the machine's list of profiles, whatever HKCU\Environment says
+// (sysenv.Clean: an elevated app reading ABA's data from a folder the person
+// chose is theirs to steer). The app cleans its own environment too.
 func appEnvironment(tok windows.Token) ([]uint16, error) {
 	env, err := tok.Environ(false)
 	if err != nil {
 		return nil, fmt.Errorf("environment: %w", err)
 	}
 	keep, _ := appsec.ScrubWebView2Env(env)
+	keep = sysenv.Clean(keep, sysenv.Machine(), sysenv.TokenProfile(tok))
 	var block []uint16
 	for _, kv := range keep {
 		u, err := windows.UTF16FromString(kv)

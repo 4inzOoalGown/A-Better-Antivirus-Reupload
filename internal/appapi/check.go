@@ -80,6 +80,11 @@ var protectedDirs = []string{
 	`c:\$recycle.bin`, `c:\system volume information`, `c:\recovery`, `c:\boot`,
 }
 
+// machineDirs are this PC's own Windows, program and ABA folders, from
+// where only administrators can set them (sysenv), never the environment
+// (check_windows.go).
+var machineDirs func() []string
+
 // localPath checks an absolute path on a local drive: "C:\…", no ".." or
 // "." parts, no doubled separators, no alternate data streams, no device or
 // network paths, no wildcards.
@@ -123,6 +128,13 @@ func CustomBaitPath(p string) error {
 	for _, d := range protectedDirs { // on any drive
 		if strings.HasPrefix(low[2:], d[2:]+`\`) {
 			return errors.New("a bait can't go in Windows' or programs' own folders")
+		}
+	}
+	if machineDirs != nil {
+		for _, d := range machineDirs() { // where this PC really has them
+			if d = strings.TrimRight(strings.ToLower(d), `\`); len(d) > 3 && strings.HasPrefix(low, d+`\`) {
+				return errors.New("a bait can't go in Windows', programs' or ABA's own folders")
+			}
 		}
 	}
 	return nil
