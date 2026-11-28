@@ -2,6 +2,7 @@ package appapi
 
 import (
 	"net/url"
+	"sort"
 	"strings"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
@@ -139,9 +140,10 @@ func (s *Source) Trusted() *Trusted {
 		return out
 	}
 	out := &Trusted{Schema: Schema, Rules: []TrustRule{}, Suggestions: []TrustSuggestion{}, Builtin: builtinTrusted}
+	hide := s.baitPaths()
 	for _, r := range cfg.Ignore {
-		out.Rules = append(out.Rules, TrustRule{ID: r.ID(), Path: r.Path, Signer: r.Signer, SHA256: r.SHA256, CommandLine: r.CommandLine,
-			Dir: r.Dir, Baits: refs(r.Baits), Tricks: r.Tricks, Note: r.Note, Says: trust.Describe(r, names)})
+		out.Rules = append(out.Rules, TrustRule{ID: r.ID(), Path: r.Path, Signer: r.Signer, SHA256: r.SHA256, CommandLine: hide(r.CommandLine),
+			Dir: hide(r.Dir), Baits: refs(r.Baits), Tricks: r.Tricks, Note: r.Note, Says: hide(trust.Describe(r, names))})
 	}
 	for _, sg := range trust.Suggest(s.Alerts, cfg.Ignore) {
 		out.Suggestions = append(out.Suggestions, TrustSuggestion{ID: sg.ID, Program: base(sg.Rule.Path), Path: sg.Rule.Path,
@@ -153,6 +155,38 @@ func (s *Source) Trusted() *Trusted {
 		out.Learning.Until = tp(cfg.LearningUntil)
 	}
 	return out
+}
+
+// baitPaths gives a function that writes each bait file's path in text as
+// the bait's name instead ("‹passwords.txt on the Desktop›"): a trusted
+// command can name a bait (a backup tool's), and the page has no need to
+// say where one is there.
+func (s *Source) baitPaths() func(string) string {
+	type hit struct{ low, name string }
+	var hits []hit
+	for _, bs := range s.state().Baits {
+		if bs.Status == "retired" {
+			continue
+		}
+		for _, f := range bs.Files {
+			if len(f.Path) > 3 {
+				hits = append(hits, hit{strings.ToLower(f.Path), "‹" + bs.Name + "›"})
+			}
+		}
+	}
+	sort.Slice(hits, func(i, j int) bool { return len(hits[i].low) > len(hits[j].low) })
+	return func(text string) string {
+		for _, h := range hits {
+			for {
+				i := strings.Index(strings.ToLower(text), h.low)
+				if i < 0 || len(strings.ToLower(text)) != len(text) { // (a case change that moved bytes: leave it)
+					break
+				}
+				text = text[:i] + h.name + text[i+len(h.low):]
+			}
+		}
+		return text
+	}
 }
 
 // builtinTrusted: what's never alerted on, rule or not.
