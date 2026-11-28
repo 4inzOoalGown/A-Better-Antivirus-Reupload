@@ -93,17 +93,22 @@ for (const home of ['protected', 'frozen']) {
       await o.page.evaluate(id => window.__aba.screens.baits.select(id), it.id);
       const d = await text(o.page, '.b-detail');
       assert.ok(d.includes(it.label) && d.includes(it.description), it.id);
-      assert.equal(await o.page.locator('.bd-btns button').count(), it.hasText ? 1 : 0, it.id + ': see what is inside');
+      assert.equal(await o.page.locator('.bd-btns button', { hasText: "See what's inside" }).count(), it.hasText ? 1 : 0, it.id + ': see what is inside');
     }
     await o.done();
 
     o = await open(`home=${home}&screen=settings&tier=light`);
     t = await screenText(o.page);
     for (const p of st.presets) { assert.ok(t.includes(p.name)); assert.ok(t.includes(p.says)); }
-    for (const w of ['Instant freeze', 'Clipboard bait', 'Miner trap', 'Flight recorder', 'Phone alerts', 'On, by ntfy', 'Send a test', 'Updates install themselves', 'v0.10.2', 'Check now', 'Run the safe test']) assert.ok(t.includes(w), w);
+    for (const w of ['Protection', 'Traps', 'Phone alerts', 'Updates', 'Upkeep', 'Run the safe test']) assert.ok(t.includes(w), w);
     assert.equal(await o.page.locator('#settings .dial').count(), 1, 'the same rotary knob as Home');
     assert.equal(await o.page.locator('#settings .dial').getAttribute('aria-valuetext'), 'Balanced');
-    assert.equal(await o.page.locator('#settings .tog[aria-checked=true]').count(), 5);
+    for (const [tab, words, on] of [['traps', ['Instant freeze', 'Clipboard bait', 'Miner trap', 'Flight recorder'], 5], ['phone', ['On, by ntfy', 'Send a test'], 0], ['updates', ['Install updates by themselves', 'v0.10.2', 'Check now'], 1]]) {
+      await o.page.locator(`.s-tabs button[data-tab=${tab}]`).click();
+      t = await screenText(o.page);
+      for (const w of words) assert.ok(t.includes(w), w);
+      assert.equal(await o.page.locator(`#sp-${tab} .tog[aria-checked=true]`).count(), on, tab);
+    }
     await o.done();
   });
 }
@@ -202,7 +207,7 @@ test('hostile strings render as plain text', async () => {
   // a bait's contents are text too
   const { page, settle, done } = await open('home=protected&screen=baits&tier=light');
   await page.evaluate(() => window.__aba.screens.baits.select('desktop-passwords'));
-  await page.locator('.bd-btns button').click(); await page.waitForSelector('.dlg pre'); await settle(9, 11);
+  await page.locator('.bd-btns button', { hasText: "See what's inside" }).click(); await page.waitForSelector('.dlg pre'); await settle(9, 11);
   assert.ok((await text(page, '.dlg')).includes('<img src=x onerror=alert(9)> <script>alert(10)</script>'));
   assert.equal(await page.locator('.dlg img, .dlg script').count(), 0);
   await page.keyboard.press('Escape'); assert.equal(await page.locator('.dlg').count(), 0, 'Escape closes it');
@@ -242,6 +247,7 @@ test('absent parts are hidden, with no empty boxes', async () => {
 
   // a trap this system doesn't have isn't offered
   o = await open('home=protected&screen=settings&tier=light&nosupport=1');
+  await o.page.locator('.s-tabs button[data-tab=traps]').click();
   t = await screenText(o.page);
   assert.ok(!/Clipboard bait|Miner trap/.test(t)); assert.match(t, /Instant freeze/); assert.match(t, /Flight recorder/);
   await o.done();
@@ -285,14 +291,17 @@ test('settings: knob, switches, phone test, updates', async () => {
   await page.locator('button[data-preset=alert]').click();
   await page.waitForFunction(() => document.querySelector('button[data-preset=alert]').classList.contains('on'));
   assert.equal(await page.locator('#settings .dial').getAttribute('aria-valuetext'), 'Alert only');
+  await page.locator('.s-tabs button[data-tab=traps]').click();
   await page.locator('.trap .tog').first().click();
   await page.waitForFunction(() => document.querySelector('.trap .tog').getAttribute('aria-checked') === 'false');
-  await page.getByRole('button', { name: 'Send a test' }).click(); await page.waitForSelector('.toast >> text=Check your phone');
+  await page.locator('.s-tabs button[data-tab=phone]').click();
+  await page.getByRole('button', { name: 'Send a test', exact: true }).click(); await page.waitForSelector('.toast >> text=Check your phone');
+  await page.locator('.s-tabs button[data-tab=updates]').click();
   await page.getByRole('button', { name: 'Check now' }).click(); await page.waitForSelector('.toast >> text=v0.10.3 is available');
   await page.getByRole('button', { name: 'Install v0.10.3' }).click(); await page.waitForSelector('.toast >> text=Updated to v0.10.3');
   await settle(9, 11);
   assert.deepEqual(await calls(), ['preset  strict', 'preset  alert', 'instant  off', 'phone-test', 'update-check', 'update']);
-  assert.match(await text(page, '.s-upd'), /You have v0\.10\.3, the newest/);
+  assert.match(await text(page, '.s-uhero'), /v0\.10\.3[\s\S]*The newest/);
   await done();
   // Home's knob is the same control, and shows the same level
   const o = await open('home=protected&screen=home&tier=light');
@@ -359,7 +368,7 @@ test('keyboard: focus order is sane and stays on what is shown', async () => {
   // and backwards from the heading: the rail, last screen first
   await o.page.locator('#home h1').focus();
   const back = []; for (let i = 0; i < 4; i++) { await o.page.keyboard.press('Shift+Tab'); back.push(await o.page.evaluate(() => document.activeElement.textContent.trim())); }
-  assert.deepEqual(back, ['Settings', 'Baits', 'History', 'Home']);
+  assert.deepEqual(back, ['Settings', 'Trusted', 'Baits', 'History']);
   await o.page.keyboard.press('Enter'); // a rail button works from the keyboard
   await o.done();
 
@@ -376,7 +385,7 @@ test('keyboard: focus order is sane and stays on what is shown', async () => {
   await o.done();
 
   // every control has a name
-  for (const screen of ['home', 'caught', 'report', 'history', 'baits', 'settings']) {
+  for (const screen of ['home', 'caught', 'report', 'history', 'baits', 'catalog', 'trusted', 'settings']) {
     o = await open(`home=frozen&screen=${screen}&tier=light`);
     const nameless = await o.page.evaluate(() => [...document.querySelectorAll('button, [role=slider], [role=switch]')].filter(e => e.offsetParent && !(e.getAttribute('aria-label') || e.textContent.trim())).map(e => e.className));
     assert.deepEqual(nameless, [], screen);
@@ -418,7 +427,7 @@ test('3D icons are drawn with a margin all round', async () => {
   const { page, done } = await open('home=protected&screen=settings&tier=light');
   const res = await page.evaluate(async () => {
     const { icon3, COLORS } = await import('./js/icons.js');
-    const names = ['home', 'history', 'hook', 'sliders', 'discord', 'chrome', 'firefox', 'globe', 'wallet', 'vault', 'key', 'telegram', 'doc', 'server', 'cloud', 'git', 'grid', 'hashi', 'clipboard', 'pick', 'phone', 'shield', 'snow', 'bell', 'netoff', 'update', 'warn', 'cookie', 'up', 'zip', 'eye', 'pc', 'lock', 'tape', 'virus'];
+    const names = ['home', 'history', 'hook', 'sliders', 'discord', 'chrome', 'firefox', 'globe', 'wallet', 'vault', 'key', 'telegram', 'doc', 'server', 'cloud', 'git', 'grid', 'hashi', 'clipboard', 'pick', 'phone', 'shield', 'snow', 'bell', 'netoff', 'update', 'warn', 'cookie', 'up', 'zip', 'eye', 'pc', 'lock', 'tape', 'virus', 'plus', 'trash', 'mail', 'wrench', 'power', 'bird', 'unlock', 'pulse', 'code', 'folder', 'tag', 'star'];
     const out = {};
     for (const n of names) for (const level of n === 'shield' ? [0, 1, 2] : [1]) {
       const el = icon3(n, COLORS.green, { level }); const cv = el.querySelector('canvas'); if (!cv) { out[n] = 'flat'; continue; }

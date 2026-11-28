@@ -94,7 +94,7 @@ if (mode === 'shots') {
     if (what === 'full') { await step(page, 0, 2); const hgt = await page.evaluate(() => { window.__aba.revealAll(); return window.__aba.reportHeight(); }); await page.context().close(); page = await open(q + '&stageh=856', 2, hgt + 44); await page.evaluate(() => window.__aba.revealAll()); }
     await step(page, 0, 9);
     if (what === 'kill') { await page.click('button[data-act=kill]'); await page.waitForSelector('.c-result[data-kind=ok]'); await settle(page); await step(page, 9, 13); }
-    if (what === 'inside') { await page.evaluate(() => window.__aba.screens.baits.select('desktop-passwords')); await step(page, 9, 10); await page.click('.bd-btns button'); await page.waitForSelector('.dlg'); await step(page, 10, 12); }
+    if (what === 'inside') { await page.evaluate(() => window.__aba.screens.baits.select('desktop-passwords')); await step(page, 9, 10); await page.click('.bd-btns button:first-child'); await page.waitForSelector('.dlg'); await step(page, 10, 12); }
     if (what === 'test') { await page.evaluate(() => { window.__aba.app.runTest(); }); await page.waitForSelector('.tc-steps li:nth-child(2)'); await step(page, 9, 11.6); }
     if (what === 'strict') { await page.click('button[data-preset=strict]'); await settle(page); await step(page, 9, 12); }
     if (what === 'alertonly') { await page.focus('.dial'); await page.keyboard.press('ArrowLeft'); await settle(page); await step(page, 9, 12); }
