@@ -146,6 +146,7 @@ async function go(name, params = {}) {
     if (on && (!same || params.replay) && !params.hold) { s.classList.remove('enter'); void s.offsetWidth; s.classList.add('enter'); }
   }
   entered();
+  if (S.welcomeOwed && name !== 'caught' && name !== 'report' && !(S.snap && S.snap.waiting.length)) { S.welcomeOwed = false; setTimeout(() => screens.welcome.show(), 900); }
   if (!params.keepScene) syncCatch();
   if (scene) scene.go(name, { d: params.d });
   if (name === 'report') screens.report.enterScreen();
@@ -319,8 +320,9 @@ async function startFull(info) {
 
   if (!gfx.manual) setInterval(poll, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { ticks = 4; poll(); } });
-  // The first time ABA opens after it's installed: the tour (not over a catch: that comes first, and the tour waits for next time).
-  if ((info.welcome && !a && !want) || (dev && dev.tour)) screens.welcome.show();
+  // The first time ABA opens after it's installed: the tour. Not over a catch (Setup ends with the safe
+  // test, which opens the app on its catch): that comes first, and the tour follows once you leave it.
+  if (info.welcome && !want) { if (a) S.welcomeOwed = true; else screens.welcome.show(); }
 }
 
 (async () => {

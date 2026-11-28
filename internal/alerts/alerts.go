@@ -476,13 +476,14 @@ func List(limit int) ([]*Alert, error) {
 // Counts returns how many alerts there are, and how many of the latest 100
 // are still open.
 func Counts() (total, open int) {
-	total, open, _ = CountsIn(nil)
+	total, open, _, _ = CountsIn(nil)
 	return total, open
 }
 
-// CountsIn is Counts, and how many of those open alerts have their program
-// cut off in st now (see CutOff; 0 when st is nil).
-func CountsIn(st *config.State) (total, open, cutOff int) {
+// CountsIn is Counts, how many of those open alerts wait for an answer
+// (see Answers), and how many have their program cut off in st now (see
+// CutOff); both 0 when st is nil.
+func CountsIn(st *config.State) (total, open, waiting, cutOff int) {
 	all, _ := ids()
 	total = len(all)
 	for i, id := range all {
@@ -494,9 +495,49 @@ func CountsIn(st *config.State) (total, open, cutOff int) {
 			if st != nil && CutOff(a, st) {
 				cutOff++
 			}
+			if st != nil && len(Answers(a, st)) > 0 {
+				waiting++
+			}
 		}
 	}
-	return total, open, cutOff
+	return total, open, waiting, cutOff
+}
+
+// Answers are the answers alert a waits for, in order (the popup's and the
+// app's buttons): "kill", "resume", "trust", "release". None: it waits for
+// nothing (answered, a test, or nothing of it is held any more).
+func Answers(a *Alert, st *config.State) []string {
+	out := []string{}
+	if a.Status != "open" || a.Test || a.Process == nil {
+		return out
+	}
+	held := st.IsFrozen(a.ID)
+	for _, b := range st.Blocked {
+		held = held || b.AlertID == a.ID
+	}
+	isolated := st.Isolation != nil && st.Isolation.AlertID == a.ID
+	switch {
+	case a.Verdict.KeepRunning:
+		if held {
+			out = append(out, "resume")
+		}
+	case a.Verdict.Host, a.Kind == KindMiner:
+		if held {
+			out = append(out, "kill", "resume")
+		}
+	case a.Kind == KindRead || a.Kind == KindClipper || a.Kind == KindWrite || a.Kind == KindDelete:
+		if a.Process.Image == "" {
+			break
+		}
+		if held {
+			out = append(out, "kill", "resume")
+		}
+		out = append(out, "trust")
+	}
+	if isolated {
+		out = append(out, "release")
+	}
+	return out
 }
 
 // CutOff reports whether a is waiting for an answer while its program's

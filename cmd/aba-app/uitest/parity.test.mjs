@@ -404,6 +404,12 @@ test('welcome tour: first run only, five steps, quick phone setup, traps, skip, 
   assert.equal(await o.page.evaluate(() => document.body.dataset.screen), 'caught'); assert.equal(await o.page.locator('#welcome').isVisible(), false);
   assert.equal(await o.page.evaluate(() => window.__abaDev.calls.filter(c => c[0] === 'WelcomeDone').length), 0, 'still owed');
   await o.done();
+  // opened on Setup's safe test: the tour follows once you leave the catch
+  o = await open('home=protected&alert=test&welcome=1&open=1');
+  assert.equal(await o.page.evaluate(() => document.body.dataset.screen), 'caught'); assert.equal(await o.page.locator('#welcome').isVisible(), false);
+  await o.page.locator('#rail button[data-nav=home]').click();
+  await o.page.waitForSelector('#welcome:not([hidden])');
+  await o.done();
   // every step fits the window at any size
   for (const [w, hgt] of [[1440, 900], [1100, 720]]) {
     o = await open('home=protected&welcome=1&nophone=1', { width: w, height: hgt });

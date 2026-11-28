@@ -83,8 +83,14 @@ func publicOf(src *Source) *config.Public {
 			}
 		}
 	}
+	waiting := 0
+	for _, a := range src.Alerts {
+		if len(alerts.Answers(a, src.State)) > 0 {
+			waiting++
+		}
+	}
 	p := config.MakePublic(src.Config, src.State, "v1", len(src.Alerts), open)
-	p.CutOff = &cut
+	p.CutOff, p.Waiting = &cut, &waiting
 	return p
 }
 
@@ -118,10 +124,15 @@ func TestLockedAgreesWithHome(t *testing.T) {
 		{"frozen now", func() *Source { s, _ := frozenSource(alerts.SentSome); return s }(), "frozen"},
 		{"cut off, waiting for an answer", cutOffWaiting(), "frozen"},
 	} {
-		home := c.src.Snapshot().Protection.State
+		sn := c.src.Snapshot()
+		home := sn.Protection.State
 		l := LockedView(publicOf(c.src), "v1", "", now)
 		if home != c.state || l.State != c.state || l.SomethingFrozen != (c.state == "frozen") {
 			t.Errorf("%s: Home %q, locked %q (somethingFrozen %v), want %q", c.name, home, l.State, l.SomethingFrozen, c.state)
+		}
+		// "ABA caught something: an administrator needs to decide" only when Home has something waiting
+		if l.OpenAlerts != len(sn.Waiting) {
+			t.Errorf("%s: locked view says %d waiting, Home %d", c.name, l.OpenAlerts, len(sn.Waiting))
 		}
 	}
 	// A status file from an older service (no cut-off count) still works.

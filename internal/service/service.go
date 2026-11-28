@@ -291,9 +291,9 @@ func (s *server) publish() {
 	s.pubMu.Lock()
 	defer s.pubMu.Unlock()
 	st, _ := config.LoadState()
-	total, open, cut := alerts.CountsIn(st)
+	total, open, waiting, cut := alerts.CountsIn(st)
 	p := config.MakePublic(cfg, st, Version, total, open)
-	p.CutOff = &cut
+	p.Waiting, p.CutOff = &waiting, &cut
 	if err := config.SavePublic(p); err != nil {
 		s.log.Printf("status file: %v", err)
 	}
