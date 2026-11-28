@@ -48,7 +48,8 @@ export function createCatalog(app) {
     if (cat === 'Custom') { fill(grid, ownCard()); return; }
     const items = c.items.filter(i => cat === 'All' || i.category === cat);
     // what can be added first (recommended first), then what's planted, then what doesn't fit here
-    const rank = i => i.planted ? 2 : i.available ? (i.recommended ? 0 : 1) : 3;
+    // (the one just planted stays where it was looked at: first, with its link to the web)
+    const rank = i => i.id === lastPlanted ? -1 : i.planted ? 2 : i.available ? (i.recommended ? 0 : 1) : 3;
     fill(grid, items.slice().sort((a, b) => rank(a) - rank(b)).map((it, n) => card(it, n)), cat === 'All' ? ownCard() : null);
   }
   function tabKeys(e) {
@@ -80,7 +81,7 @@ export function createCatalog(app) {
   async function add(it) {
     const r = await app.bridge.act('bait-add', it.id);
     if (!r.ok) { toast(r.message || `Couldn't plant ${it.label}.`, 'bad'); return; }
-    lastPlanted = it.id;
+    lastPlanted = it.id; grid.scrollTop = 0;
     toast(r.message || `Planted ${it.label}. It’s on the web now.`, 'ok');
     await app.reload('catalog', true); await app.reload('baits', true); await app.refresh();
   }
@@ -92,7 +93,7 @@ export function createCatalog(app) {
     await app.reload('baits', true); await app.refresh(); app.go('baits');
   }
   async function remove(it) {
-    await confirmDialog(`Remove ${it.label}?`, ['ABA takes the bait away. Nothing of yours is touched: it was a fake.', 'You can plant it again any time.'],
+    await confirmDialog(`Remove ${it.label}?`, ['ABA takes the fake files of this bait away. You can plant it again any time.'],
       { yes: 'Remove it', icon: it.icon, color: baitColor(it.icon), doIt: async () => { const r = await app.bridge.act('bait-remove', it.id); if (r.ok) { toast(r.message || `Removed ${it.label}.`, 'ok'); await app.reload('catalog', true); await app.reload('baits', true); await app.refresh(); } return r; } });
   }
 

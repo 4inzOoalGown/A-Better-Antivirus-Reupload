@@ -90,11 +90,11 @@ export function createWelcome(app) {
     const n = sn ? sn.baits.total : 0;
     return {
       body: [h('p.wl-kick', 'A Better Antivirus'), h('h2', 'Welcome to ABA'),
-        h('p.wl-text', 'Stealers go straight for your passwords, cookies and wallets. ABA plants fakes of them, baits, on a web of tripwires. The moment a program goes for one, ABA freezes it in ice and asks you what to do.'),
+        h('p.wl-text', 'Stealers go straight for your passwords, cookies and wallets. ABA plants fakes of them, baits, on a web of tripwires. When a program goes for one, ABA freezes it in ice, cuts its internet and asks you what to do (you choose how strict it is in Settings).'),
         h('div.wl-facts',
           h('div', tile('hook', COLORS.green, 't-lg', { live: true }), h('b', n ? String(n) : 'Your'), h('span', n ? plural(n, 'bait', 'baits').replace(/^\d+ /, '') + ' planted' : 'baits')),
-          h('div', tile('snow', COLORS.ice, 't-lg', { live: true }), h('b', '0.1 s'), h('span', 'to freeze it')),
-          h('div', tile('lock', COLORS.teal, 't-lg', { live: true }), h('b', 'Nothing'), h('span', 'of yours leaves this PC')))],
+          h('div', tile('snow', COLORS.ice, 't-lg', { live: true }), h('b', '~0.1 s'), h('span', 'to freeze it, as a rule')),
+          h('div', tile('shield', COLORS.green, 't-lg', { live: true }), h('b', 'Your call'), h('span', 'kill it, or let it go')))],
     };
   }
 
@@ -109,7 +109,7 @@ export function createWelcome(app) {
     } });
     return {
       body: [h('p.wl-kick', 'Optional'), h('h2', 'Alerts on your phone'),
-        on ? [h('p.wl-text', 'Phone alerts are on: ', h('b', ph.describe || ph.via), '. When ABA freezes something, your phone knows a second later.'),
+        on ? [h('p.wl-text', 'Phone alerts are on: ', h('b', ph.describe || ph.via), '. When ABA catches something, your phone hears about it within seconds.'),
           h('div.wl-done', line('check'), 'All set. Change it any time in Settings › Phone alerts.')]
           : [h('p.wl-text', 'Away from the PC? ABA can tell your phone the moment it freezes something. The quickest way is ntfy: a free app, no account.'),
             h('ol.wl-how', h('li', h('b', '1'), 'Install ntfy on your phone (App Store or Google Play).'), h('li', h('b', '2'), 'Subscribe to this topic in it:')),

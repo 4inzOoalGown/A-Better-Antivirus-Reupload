@@ -76,7 +76,7 @@ export function createBaits(app) {
         b.total ? button('New names', { icon: 'tag', cls: 'sm ghost', title: 'Give every bait new file names', onClick: rename }) : null));
   }
   async function remove(it) {
-    await confirmDialog(`Remove ${it.label}?`, ['ABA takes the bait away. Nothing of yours is touched: it was a fake.', it.custom ? 'Your own file stays where it is; it just isn’t a bait any more.' : 'You can plant it again from Add a bait.'],
+    await confirmDialog(`Remove ${it.label}?`, it.custom ? ['It stops being a bait: ABA no longer watches it.', 'If ABA made the file (it wasn’t there before) and nothing changed it since, ABA takes it away too.'] : ['ABA takes the fake files of this bait away.', 'You can plant it again from Add a bait.'],
       { yes: 'Remove it', icon: it.icon, color: baitColor(it.icon), doIt: async () => { const r = await app.bridge.act('bait-remove', it.id); if (r.ok) { toast(r.message || `Removed ${it.label}.`, 'ok'); sel = ''; await app.reload('baits'); } return r; } });
   }
   async function rename() {

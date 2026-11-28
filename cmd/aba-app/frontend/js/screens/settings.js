@@ -286,12 +286,12 @@ export function createSettings(app) {
     const j = phoneJSON(); if (!j) return;
     status('run', 'Saving, then sending a test…');
     const r = await app.bridge.act('phone-set', '', JSON.stringify(j));
-    clearSecrets(); // sent (or refused): never kept in the page
+    clearSecrets(); f.topic.clear(); // sent (or refused): never kept in the page (the topic is stored masked: "Show my topic")
     if (!r.ok) { status('bad', r.message || "Couldn't save them."); return; }
     const d = r.details || {};
     if (d.testError) status('warn', r.message || `Saved, but the test didn't arrive: ${d.testError}`);
     else status('ok', d.tested ? 'Saved. A test is on its way: check your phone.' : r.message || 'Saved.');
-    for (const k2 of ['topic', 'host', 'port', 'user', 'from', 'to']) f[k2].value = f[k2].value; // (no longer "typed over")
+    for (const k2 of ['host', 'port', 'user', 'from', 'to']) f[k2].value = f[k2].value; // (no longer "typed over")
     app.reload('settings', true);
   }
   async function phoneOff() {
@@ -389,7 +389,7 @@ export function createSettings(app) {
   h('div.rl-btns', button('Show it again', { icon: 'play', cls: 'sm', onClick: () => app.openWelcome() })));
   const purge = tick(false, 'Also delete the alert history');
   fill(danger, h('div.dz-l', tile('power', COLORS.red, 't-lg'), h('div', h('h3', 'Danger zone'), h('b', 'Remove ABA from this PC'),
-    h('p', 'Takes away every bait, the service, the traps and this app. Your real files are never touched.'))),
+    h('p', 'Takes away the baits ABA planted, the service, the traps and this app. Nothing watches for stealers after that.'))),
   h('div.dz-r', h('label.dz-p', purge, h('span', 'Also delete the alert history')), button('Remove ABA…', { icon: 'trash', cls: 'kill sm', onClick: uninstall })));
   async function uninstall() {
     const all = purge.getAttribute('aria-checked') === 'true';
