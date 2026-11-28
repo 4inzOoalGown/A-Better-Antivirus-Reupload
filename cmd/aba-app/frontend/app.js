@@ -18,7 +18,7 @@ import { createLocked } from './js/screens/locked.js';
 
 window.__abaStarted = true;
 const dev = window.__abaDev || null;
-const SCREENS = ['home', 'caught', 'report', 'history', 'baits', 'settings'];
+const SCREENS = ['home', 'caught', 'report', 'history', 'baits', 'catalog', 'trusted', 'settings'];
 const TONE = { protected: 'ok', frozen: 'ice', isolated: 'ice', attention: 'warn', stopped: 'bad' };
 
 /* ---------------- the window: one design size, scaled to fit ---------------- */
@@ -45,7 +45,10 @@ addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', 
 const S = { info: null, snap: null, screen: '', alert: null, alertId: '', testing: false, presented: new Set(), sceneCatch: '' };
 const screens = {};
 const app = {
-  bridge, go, openAlert, runTest, setPreset, answer, reload, watchProgress,
+  bridge, go, openAlert, runTest, setPreset, answer, reload, watchProgress, replay, goodbye,
+  refresh: () => loadSnap(), refreshAlert: id => loadAlert(id),
+  openWelcome: () => screens.welcome && screens.welcome.show(),
+  sceneGo: name => { if (scene) scene.go(name || S.screen, { force: true }); },
   onFrame: f => { frameHooks.push(f); }, hasScene: () => !!scene, sceneTime: () => scene ? scene.time : 0,
   setScroll: y => scene && scene.setScroll(y), selectBait: id => scene && scene.select(id), currentAlert: () => S.alert,
 };
@@ -53,7 +56,7 @@ const app = {
 /* ---------------- frame: the title bar, the rail ---------------- */
 const railIcons = {};
 function buildRail() {
-  const names = { home: 'home', history: 'history', baits: 'hook', settings: 'sliders' };
+  const names = { home: 'home', history: 'history', baits: 'hook', trusted: 'shield', settings: 'sliders' };
   for (const b of $$('#rail button')) {
     const n = b.dataset.nav; const ic = icon3(names[n], COLORS.dim); railIcons[n] = ic; b.querySelector('.ri').replaceWith(ic);
     b.addEventListener('click', () => go(n));
@@ -62,7 +65,7 @@ function buildRail() {
 function paintFrame() {
   const p = S.snap && S.snap.protection;
   const icy = document.body.classList.contains('icy');
-  const on = S.screen === 'caught' || S.screen === 'report' ? 'home' : S.screen;
+  const on = S.screen === 'caught' || S.screen === 'report' ? 'home' : S.screen === 'catalog' ? 'baits' : S.screen;
   for (const b of $$('#rail button')) {
     const is = b.dataset.nav === on; b.classList.toggle('on', is); if (is) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     const col = is ? (icy ? COLORS.ice : COLORS.green) : COLORS.dim;
@@ -91,6 +94,8 @@ const loaders = {
   history: async () => screens.history.update(await bridge.history()),
   baits: async () => screens.baits.update(await bridge.baits()),
   settings: async () => screens.settings.update(await bridge.settings()),
+  catalog: async () => screens.catalog.update(await bridge.catalog()),
+  trusted: async () => screens.trusted.update(await bridge.trusted()),
 };
 async function reload(name, quiet) {
   try { if (loaders[name]) await loaders[name](); if (!quiet) await loadSnap(); } catch (e) { if (!quiet) toast(String(e && e.message || e), 'bad'); }
@@ -141,12 +146,15 @@ async function go(name, params = {}) {
     if (on && (!same || params.replay) && !params.hold) { s.classList.remove('enter'); void s.offsetWidth; s.classList.add('enter'); }
   }
   entered();
+  if (S.welcomeOwed && name !== 'caught' && name !== 'report' && !(S.snap && S.snap.waiting.length)) { S.welcomeOwed = false; setTimeout(() => screens.welcome.show(), 900); }
   if (!params.keepScene) syncCatch();
   if (scene) scene.go(name, { d: params.d });
   if (name === 'report') screens.report.enterScreen();
   if (name === 'baits' && params.bait) screens.baits.select(params.bait);
+  if (name === 'settings' && params.tab) screens.settings.tab(params.tab);
   paintFrame();
-  if (loaders[name]) reload(name, true);
+  if (loaders[name] && name !== 'catalog') reload(name, true);
+  if (name === 'catalog' && !same) reload('catalog', true); // (it looks at the disk: once per visit)
   if (name === 'home' || name === 'baits') loadSnap();
   const focusTo = $(`#${name} h1`); if (!same && focusTo && !params.quiet) { focusTo.tabIndex = -1; focusTo.focus({ preventScroll: true }); }
 }
@@ -155,6 +163,17 @@ function openAlert(id) { return go('caught', { id }); }
 function entered() {
   clearTimeout(enterTimer);
   enterTimer = setTimeout(() => { for (const s of $$('.screen.enter')) s.classList.toggle('enter', false); }, 4200);
+}
+// Play a screen's entrance again (a tab changed), or only part of it.
+function replay(name, sel) {
+  const s = $('#' + name); if (!s || !s.classList.contains('on')) return;
+  if (sel) { const p = s.querySelector(sel); if (p) { p.classList.remove('again'); void p.offsetWidth; p.classList.add('again'); } return; }
+  s.classList.remove('enter'); void s.offsetWidth; s.classList.add('enter'); entered();
+}
+// ABA was removed: say so, then the app closes (the Go side quits it).
+function goodbye(msg) {
+  const b = $('#bye'); fill(b, h('div.bye-c', h('span.mark.big'), h('h1', 'ABA is removed'), h('p', msg), h('p.fine', 'This window closes in a moment.')));
+  b.hidden = false; document.body.classList.add('gone');
 }
 // A screen that was held back (shown, but empty) comes in now.
 function reveal(name) {
@@ -240,7 +259,7 @@ async function poll() {
     if ((S.screen === 'caught' || S.screen === 'report') && S.alertId) {
       const a = S.alert, hot = a && (a.frozenNow || (a.report && a.report.pending));
       if (ticks % (hot ? 3 : 10) === 0) { await loadAlert(S.alertId); syncCatch(); }
-    } else if (loaders[S.screen] && ticks % 12 === 0) await reload(S.screen, true);
+    } else if (loaders[S.screen] && S.screen !== 'catalog' && ticks % 12 === 0) await reload(S.screen, true);
   } finally { polling = false; }
 }
 
@@ -253,9 +272,10 @@ async function startLocked(info) {
 }
 
 async function startFull(info) {
-  const [home, caught, report, history, baits, settings] = await Promise.all([
+  const [home, caught, report, history, baits, settings, catalog, trusted, welcome] = await Promise.all([
     import('./js/screens/home.js'), import('./js/screens/caught.js'), import('./js/screens/report.js'),
-    import('./js/screens/history.js'), import('./js/screens/baits.js'), import('./js/screens/settings.js')]);
+    import('./js/screens/history.js'), import('./js/screens/baits.js'), import('./js/screens/settings.js'),
+    import('./js/screens/catalog.js'), import('./js/screens/trusted.js'), import('./js/screens/welcome.js')]);
   // The scene first (the screens hook into its clock); without WebGL there is none.
   if (gfx.tier !== 'none') {
     try {
@@ -277,6 +297,7 @@ async function startFull(info) {
   buildRail();
   screens.home = home.createHome(app); screens.caught = caught.createCaught(app); screens.report = report.createReport(app);
   screens.history = history.createHistory(app); screens.baits = baits.createBaits(app); screens.settings = settings.createSettings(app);
+  screens.catalog = catalog.createCatalog(app); screens.trusted = trusted.createTrusted(app); screens.welcome = welcome.createWelcome(app);
 
   const sn = await loadSnap();
   S.started = Date.now() - 5000;
@@ -299,6 +320,9 @@ async function startFull(info) {
 
   if (!gfx.manual) setInterval(poll, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { ticks = 4; poll(); } });
+  // The first time ABA opens after it's installed: the tour. Not over a catch (Setup ends with the safe
+  // test, which opens the app on its catch): that comes first, and the tour follows once you leave it.
+  if (info.welcome && !want) { if (a) S.welcomeOwed = true; else screens.welcome.show(); }
 }
 
 (async () => {

@@ -61,6 +61,11 @@ func AppShownFile(session uint32, id string) string {
 	return filepath.Join(AppDir(), fmt.Sprintf("shown-%d-%s", session, id))
 }
 
+// AppWelcomedFile is there once the app's welcome tour was seen (or
+// skipped) on this PC. In the admin-only folder: nothing running as the
+// person can make the tour come back, or keep it away.
+func AppWelcomedFile() string { return filepath.Join(AppDir(), "welcomed") }
+
 // AppOpenRequestFile is where a second start of the app in a session leaves
 // its alert for the copy already open there.
 func AppOpenRequestFile(session uint32) string {
@@ -102,3 +107,41 @@ func Key(p string) string { return Clean(Long(p)) }
 // FoldsCase reports whether this operating system's file names ignore case
 // (so a command line naming them does too).
 func FoldsCase() bool { return foldCase }
+
+// WinName reports what's wrong with name as one part of a Windows path ABA
+// makes or changes as administrator: empty, "." or "..", a character Windows
+// doesn't allow (":" would name an alternate data stream), a trailing dot or
+// space (Windows drops them, so the name isn't what it looks like), or a
+// device's name (NUL, COM1, CON.txt…, which Windows opens as the device).
+// Pure: tested on every system.
+func WinName(name string) error {
+	if name == "" || name == "." || name == ".." {
+		return fmt.Errorf("the path has an empty or odd part (%q)", name)
+	}
+	if len(name) > 255 {
+		return fmt.Errorf("%q is too long for a file name", name)
+	}
+	for _, r := range name {
+		if r < 0x20 || strings.ContainsRune(`<>:"/\|?*`, r) {
+			return fmt.Errorf("%q has a character a file name can't have", name)
+		}
+	}
+	if strings.TrimRight(name, ". ") != name {
+		return fmt.Errorf("%q ends in a dot or a space", name)
+	}
+	base := name
+	if i := strings.IndexByte(base, '.'); i >= 0 {
+		base = base[:i]
+	}
+	base = strings.ToUpper(strings.TrimRight(base, " "))
+	switch base {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$":
+		return fmt.Errorf("%q is the name of a device on Windows", name)
+	}
+	if len(base) >= 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) {
+		if n := base[3:]; n == "¹" || n == "²" || n == "³" || (len(n) == 1 && n[0] >= '0' && n[0] <= '9') {
+			return fmt.Errorf("%q is the name of a device on Windows", name)
+		}
+	}
+	return nil
+}

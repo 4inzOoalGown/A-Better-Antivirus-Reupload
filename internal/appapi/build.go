@@ -8,6 +8,7 @@ import (
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
 	"github.com/vulnix0x4/a-better-antivirus/internal/autopsy"
+	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/trust"
 )
@@ -24,6 +25,11 @@ type Source struct {
 	ServiceRunning bool
 	// PhoneVia is the kind of phone alerts set up ("" when off).
 	PhoneVia string
+	// Secrets are the phone and canary settings (nil: none). The models
+	// show only what isn't secret (see Phone).
+	Secrets *config.Secrets
+	// Plan is the bait catalog for this PC (baits.Plan), for Catalog.
+	Plan []baits.Availability
 	// ClipboardSupported and MinersSupported: the traps exist on this system.
 	ClipboardSupported bool
 	MinersSupported    bool
@@ -102,7 +108,7 @@ func (s *Source) Snapshot() *Snapshot {
 	if !since.IsZero() && !s.Now.Before(since) {
 		out.QuietDays = int(s.Now.Sub(since) / (24 * time.Hour))
 	}
-	out.Protection = s.protection(out.Baits, len(out.Waiting) > 0)
+	out.Protection = s.protection(out.Baits)
 	return out
 }
 
@@ -122,7 +128,7 @@ func caught(a *alerts.Alert, outcome string) bool {
 	return a.Tier == config.TierCritical
 }
 
-func (s *Source) protection(b BaitsSummary, waiting bool) Protection {
+func (s *Source) protection(b BaitsSummary) Protection {
 	cfg, st := s.cfg(), s.state()
 	p := Protection{ServiceRunning: s.ServiceRunning, Heartbeat: tp(st.Heartbeat), Problems: []string{},
 		Health: healthItems(st.Health), Learning: cfg.Learning(s.Now)}
@@ -157,7 +163,7 @@ func (s *Source) protection(b BaitsSummary, waiting bool) Protection {
 	}
 	cutOff := false
 	for _, a := range s.Alerts {
-		if a.Status == "open" && st.IsBlocked(imageOf(a)) {
+		if alerts.CutOff(a, st) {
 			cutOff = true
 			break
 		}
@@ -167,7 +173,7 @@ func (s *Source) protection(b BaitsSummary, waiting bool) Protection {
 		p.State, p.Headline = "stopped", "Not running"
 	case st.Isolation != nil:
 		p.State, p.Headline = "isolated", "Offline: something was caught"
-	case len(st.Frozen) > 0 || (waiting && cutOff):
+	case len(st.Frozen) > 0 || cutOff: // the same rule as the locked view (LockedView)
 		p.State, p.Headline = "frozen", "Something is frozen"
 	case len(p.Problems) > 0:
 		p.State, p.Headline = "attention", "Needs a look"
@@ -175,13 +181,6 @@ func (s *Source) protection(b BaitsSummary, waiting bool) Protection {
 		p.State, p.Headline = "protected", "Protected"
 	}
 	return p
-}
-
-func imageOf(a *alerts.Alert) string {
-	if a.Process == nil {
-		return ""
-	}
-	return a.Process.Image
 }
 
 func healthItems(in []config.HealthItem) []HealthItem {
@@ -434,41 +433,10 @@ func blockedFor(st *config.State, id string) bool {
 	return false
 }
 
-// buttons are the answers an alert takes (the popup's choices).
+// buttons are the answers an alert takes (the popup's choices): see
+// alerts.Answers, which the locked view's count of waiting alerts shares.
 func (s *Source) buttons(a *alerts.Alert) []string {
-	out := []string{}
-	if a.Status != "open" || a.Test || a.Process == nil {
-		return out
-	}
-	st := s.state()
-	held := st.IsFrozen(a.ID) || blockedFor(st, a.ID)
-	isolated := st.Isolation != nil && st.Isolation.AlertID == a.ID
-	switch {
-	case a.Verdict.KeepRunning:
-		if held {
-			out = append(out, ButtonResume)
-		}
-	case a.Verdict.Host:
-		if held {
-			out = append(out, ButtonKill, ButtonResume)
-		}
-	case a.Kind == alerts.KindMiner:
-		if held {
-			out = append(out, ButtonKill, ButtonResume)
-		}
-	case a.Kind == alerts.KindRead || a.Kind == alerts.KindClipper || a.Kind == alerts.KindWrite || a.Kind == alerts.KindDelete:
-		if a.Process.Image == "" {
-			break
-		}
-		if held {
-			out = append(out, ButtonKill, ButtonResume)
-		}
-		out = append(out, ButtonTrust)
-	}
-	if isolated {
-		out = append(out, ButtonRelease)
-	}
-	return out
+	return alerts.Answers(a, s.state())
 }
 
 // ---- Caught + Full report ----
@@ -835,6 +803,7 @@ func (s *Source) Settings() *Settings {
 	for _, id := range []string{"alert", "balanced", "strict"} {
 		out.Presets = append(out.Presets, presetWords[id])
 	}
+	s.moreSettings(out)
 	return out
 }
 
@@ -851,12 +820,23 @@ func LockedView(p *config.Public, version, alertID string, now time.Time) *Locke
 		out.Version = p.Version
 	}
 	out.Baits, out.BaitsHealthy, out.OpenAlerts = p.Baits, p.BaitsHealthy, p.OpenAlerts
+	if p.Waiting != nil {
+		// Alerts waiting for an answer, as Home counts them: an open test
+		// alert waits for nothing (the old count had them all).
+		out.OpenAlerts = *p.Waiting
+	}
 	out.Heartbeat = tp(p.Heartbeat)
 	out.Health = healthItems(p.Health)
 	out.Isolated = p.IsolatedSince != nil
-	// A program you killed stays cut off for good: a block alone means
-	// something waits only while an alert is still unanswered.
-	out.SomethingFrozen = p.Frozen > 0 || (p.Blocked > 0 && p.OpenAlerts > 0)
+	// The same rule as Home (protection): frozen now, or an unanswered
+	// alert's program cut off (alerts.CutOff). A program you killed stays
+	// cut off for good, and an open test alert waits for nothing: neither
+	// counts. (An older service's file has no count: guess from the blocks.)
+	if p.CutOff != nil {
+		out.SomethingFrozen = p.Frozen > 0 || *p.CutOff > 0
+	} else {
+		out.SomethingFrozen = p.Frozen > 0 || (p.Blocked > 0 && p.OpenAlerts > 0)
+	}
 	bad := p.Baits == 0 || p.BaitsHealthy < p.Baits
 	for _, h := range p.Health {
 		bad = bad || !h.OK

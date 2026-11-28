@@ -1,7 +1,7 @@
 // Shared controls: the rotary protection knob, switches, buttons that show
 // they're working, toasts, a dialog.
 import { h, $, clamp } from './dom.js';
-import { icon3, setIcon, line, COLORS } from './icons.js';
+import { icon3, setIcon, line, tile, COLORS } from './icons.js';
 
 // Entrance: el slides in `kind` (up | left | right | pop) after `delay` seconds
 // when its screen is entered.
@@ -96,16 +96,16 @@ export function knob({ onChange, big = false, live = true } = {}) {
 }
 
 /* ---------------- dialog ---------------- */
-export function dialog(title, body, { wide = false } = {}) {
+export function dialog(title, body, { wide = false, cls = '', onClose } = {}) {
   const host = $('#overlay'); const prev = document.activeElement;
-  const close = () => { wrap.remove(); document.removeEventListener('keydown', onKey, true); if (prev && prev.isConnected) prev.focus(); };
+  const close = () => { if (!wrap.isConnected) return; wrap.remove(); document.removeEventListener('keydown', onKey, true); if (onClose) onClose(); if (prev && prev.isConnected) prev.focus(); };
   const x = h('button.dlg-x', { type: 'button', 'aria-label': 'Close this', on: { click: close } }, line('x')); // (not "Close": that's the window's)
-  const box = h('div.dlg.panel', { class: wide ? 'wide' : '', role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, h('div.dlg-h', h('h2', title), x), h('div.dlg-b', body));
+  const box = h('div.dlg.panel', { class: (wide ? 'wide ' : '') + cls, role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, h('div.dlg-h', h('h2', title), x), h('div.dlg-b', body));
   const wrap = h('div.dlg-wrap', { on: { mousedown: e => { if (e.target === wrap) close(); } } }, box);
   const onKey = e => {
     if (e.key === 'Escape') { e.stopPropagation(); close(); return; }
     if (e.key !== 'Tab') return; // keep the focus inside
-    const f = [...box.querySelectorAll('button:not([disabled]),[tabindex="0"]')]; if (!f.length) return;
+    const f = [...box.querySelectorAll('button:not([disabled]),input:not([disabled]),[tabindex="0"]')].filter(e => e.offsetParent); if (!f.length) return;
     const i = f.indexOf(document.activeElement);
     if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
   };
@@ -124,4 +124,87 @@ export function copyButton(bridge, getText, label = 'Copy', cls = 'sm') {
     setTimeout(() => { s.textContent = was; b.classList.remove('done'); }, 1600);
   });
   return b;
+}
+
+/* ---------------- asking first ---------------- */
+// A question with two answers. Resolves true when the answer was yes; the
+// yes button runs `doIt` (if given) and shows it working, and the dialog
+// stays open with the message when it fails.
+export function confirmDialog(title, text, { yes = 'Yes', no = 'Cancel', danger = false, icon = '', color = COLORS.amber, extra = null, doIt = null } = {}) {
+  return new Promise(resolve => {
+    let done = false;
+    const err = h('p.dlg-err', { role: 'alert', hidden: true });
+    const yb = button(yes, { cls: danger ? 'kill sm' : 'primary sm' }), nb = button(no, { cls: 'sm' });
+    const d = dialog(title, [h('div.cf', icon ? tile(icon, color, 't-lg', { live: true }) : null, h('div.cf-t', (Array.isArray(text) ? text : [text]).map(t => h('p', t)), extra)), err, h('div.cf-btns', nb, yb)],
+      { cls: danger ? 'danger' : '', onClose: () => { if (!done) resolve(false); } });
+    nb.addEventListener('click', () => d.close());
+    action(yb, async () => {
+      if (!doIt) { done = true; resolve(true); d.close(); return; }
+      err.hidden = true; nb.disabled = true;
+      let r; try { r = await doIt(); } catch (e) { r = { ok: false, message: String(e && e.message || e) }; }
+      nb.disabled = false;
+      if (r && r.ok === false) { err.textContent = r.message || "That didn't work."; err.hidden = false; return; }
+      done = true; resolve(r || true); d.close();
+    });
+    yb.focus();
+  });
+}
+
+/* ---------------- typing things in ---------------- */
+// A labelled input. Secrets (secret: true) are password fields: what's typed
+// is never shown, never put back, and cleared as soon as it has been sent.
+let fieldN = 0;
+export function field(label, { value = '', placeholder = '', hint = '', secret = false, mono = false, max = 400, kind = 'text', check = null, onEnter = null, cls = '' } = {}) {
+  const id = 'f' + (++fieldN);
+  const input = h('input', { id, type: secret ? 'password' : 'text', placeholder, autocomplete: secret ? 'new-password' : 'off', spellcheck: 'false', maxlength: String(max), inputmode: kind === 'number' ? 'numeric' : kind === 'email' ? 'email' : null, class: mono ? 'mono' : '' });
+  input.value = value;
+  const msg = h('span.fl-msg', { 'aria-live': 'polite' });
+  const wrap = h('label.fl', { for: id, class: cls }, h('span.fl-l', label), h('span.fl-in', input), hint ? h('span.fl-hint', hint) : null, msg);
+  let dirty = false;
+  input.addEventListener('input', () => { dirty = true; wrap.classList.remove('bad'); msg.textContent = ''; });
+  if (onEnter) input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); onEnter(); } });
+  const f = {
+    el: wrap, input,
+    get value() { return input.value.trim(); },
+    set value(v) { input.value = v; dirty = false; },
+    get dirty() { return dirty; },
+    // Show the stored value only while the person hasn't typed over it.
+    sync(v) { if (!dirty && document.activeElement !== input) input.value = v || ''; },
+    clear() { input.value = ''; dirty = false; },
+    error(t) { wrap.classList.toggle('bad', !!t); msg.textContent = t || ''; if (t) input.focus(); return !t; },
+    // The page's own check (for a quick answer); ABA checks again.
+    ok() { const t = check ? check(f.value) : ''; return f.error(t); },
+  };
+  return f;
+}
+
+// A row of choices, one picked (role radiogroup; arrow keys move).
+export function segmented(label, options, value, onPick, { cls = '' } = {}) {
+  const btns = options.map(o => h('button', { type: 'button', role: 'radio', data: { v: o.id }, title: o.title || null }, o.icon ? tile(o.icon, o.color || COLORS.green, 't-sm') : null, h('span', o.label)));
+  const el = h('div.seg', { role: 'radiogroup', 'aria-label': label, class: cls }, btns);
+  let cur = null;
+  const set = v => { cur = v; for (const b of btns) { const on = b.dataset.v === v; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); b.tabIndex = on || (!options.some(o => o.id === v) && b === btns[0]) ? 0 : -1; } };
+  btns.forEach((b, i) => {
+    b.addEventListener('click', () => { if (b.disabled) return; set(b.dataset.v); if (onPick) onPick(b.dataset.v); });
+    b.addEventListener('keydown', e => {
+      const d = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key]; if (!d) return;
+      e.preventDefault(); const n = btns[(i + d + btns.length) % btns.length]; n.focus(); n.click();
+    });
+  });
+  set(value);
+  return { el, set, get value() { return cur; }, buttons: btns };
+}
+
+// A tick box (role checkbox), for lists of things to pick.
+export function tick(on, label, onChange) {
+  const b = h('button.tick', { type: 'button', role: 'checkbox', 'aria-checked': on ? 'true' : 'false', 'aria-label': label, class: on ? 'on' : '' }, line('check'));
+  b.addEventListener('click', () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(v)); b.classList.toggle('on', v); if (onChange) onChange(v); });
+  b.set = v => { b.setAttribute('aria-checked', String(v)); b.classList.toggle('on', v); };
+  return b;
+}
+
+// What an action said: a toast, and true when it worked.
+export function said(r, okWords, badWords) {
+  toast(r.message || (r.ok ? okWords : badWords), r.ok ? 'ok' : 'bad');
+  return r.ok;
 }

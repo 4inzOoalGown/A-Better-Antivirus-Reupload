@@ -11,7 +11,8 @@ export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 // Attributes h() may set. No style strings, no handlers, nothing that takes a URL.
-const ATTR = new Set(['id', 'role', 'tabindex', 'title', 'type', 'disabled', 'hidden', 'for', 'lang', 'dir']);
+const ATTR = new Set(['id', 'role', 'tabindex', 'title', 'type', 'disabled', 'hidden', 'for', 'lang', 'dir',
+  'placeholder', 'autocomplete', 'spellcheck', 'maxlength', 'inputmode', 'min', 'max', 'step']);
 
 function append(el, kids) {
   for (const k of kids) {

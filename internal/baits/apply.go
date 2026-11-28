@@ -31,8 +31,8 @@ func hasLegacyMarker(b []byte) bool {
 //
 // Create, Repair, Blend and Remove change files in folders that belong to the
 // user while running as administrator. Each does its work through asOwner
-// (blend_<os>.go), which is how an operating system keeps that from being
-// turned against it.
+// and bfs (blend_<os>.go, guard_<os>.go), which is how an operating system
+// keeps that from being turned against it.
 func Create(s Spec, u config.UserInfo, g *Gen) (bs *config.BaitState, err error) {
 	files := s.Files(u)
 	if len(files) == 0 {
@@ -44,21 +44,30 @@ func Create(s Spec, u config.UserInfo, g *Gen) (bs *config.BaitState, err error)
 	return bs, err
 }
 
+// maxAdoptText is the most of a file you make a bait that ABA keeps a copy
+// of (to put it back if it's deleted, and for `aba bait show`). A bigger one
+// is still a bait; it just isn't read.
+const maxAdoptText = 64 << 10
+
 func create(s Spec, u config.UserInfo, g *Gen) (*config.BaitState, error) {
+	fs := newFS(u)
 	bs := &config.BaitState{ID: s.ID, Name: s.Name, Kind: s.Kind, Status: "ok", CreatedAt: time.Now()}
 	created := map[string]bool{}
 	for _, f := range s.Files(u) {
 		dir := filepath.Dir(f.Path)
-		if top := topMissingDir(dir); top != "" && !created[top] {
+		top, err := fs.mkdirAll(dir)
+		if top != "" && !created[top] {
 			created[top] = true
 			bs.CreatedDirs = append(bs.CreatedDirs, top)
 		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return bs, fmt.Errorf("%s: %w", dir, err)
+		if err != nil {
+			return bs, err
 		}
 		bf := config.BaitFile{Path: f.Path, Audit: f.Audit}
-		_, statErr := os.Lstat(f.Path)
-		there := !errors.Is(statErr, os.ErrNotExist)
+		there, err := fs.exists(f.Path)
+		if err != nil {
+			return bs, err
+		}
 		if there && !s.Adopt {
 			// Something of yours is here already (Settle and Plan keep baits
 			// away from such files; this is for one that appeared since). It is
@@ -67,29 +76,30 @@ func create(s Spec, u config.UserInfo, g *Gen) (*config.BaitState, error) {
 			return bs, fmt.Errorf("%s is already there and isn't ABA's: left as it is, and %s wasn't planted", f.Path, s.Name)
 		}
 		if there {
-			// Take over the file you chose yourself (`aba bait add <path>`).
-			b, err := os.ReadFile(f.Path)
+			// Take over the file you chose yourself (`aba bait add <path>`):
+			// only one of yours (see bfs.readOwn).
+			b, _, err := fs.readOwn(f.Path, maxAdoptText)
 			if err != nil {
-				return bs, fmt.Errorf("%s: %w", f.Path, err)
+				return bs, err
 			}
-			if f.Text {
+			if f.Text && b != nil {
 				bf.Text = string(b)
 			}
 			bf.Created = hasLegacyMarker(b) // the original honeypot script's: cleaned up as ABA's
 		} else {
 			data := f.Gen(g)
-			if err := os.WriteFile(f.Path, data, 0o644); err != nil {
-				return bs, fmt.Errorf("%s: %w", f.Path, err)
+			if err := fs.writeNew(f.Path, data); err != nil {
+				return bs, err
 			}
 			bf.Created = true
 			if f.Text {
 				bf.Text = string(data)
 			}
-			ageFile(f.Path)
-			ownedBy(f.Path, u.SID)
+			ageFile(fs, f.Path)
+			fs.ownedBy(f.Path)
 		}
 		if f.Audit {
-			if err := SetTripwire(f.Path); err != nil {
+			if err := fs.setTripwire(f.Path); err != nil {
 				return bs, fmt.Errorf("audit rule on %s: %w", f.Path, err)
 			}
 		}
@@ -101,7 +111,7 @@ func create(s Spec, u config.UserInfo, g *Gen) (*config.BaitState, error) {
 	// Folders ABA made: owned by you and older than what's in them, like a
 	// real app's. (Last, because creating a file updates its folder's dates.)
 	for _, d := range bs.CreatedDirs {
-		ageTree(d, u.SID)
+		ageTree(fs, d)
 	}
 	return bs, nil
 }
@@ -145,19 +155,22 @@ func jitter() time.Duration { return time.Duration(rint(1_000_000_000)) } // up 
 
 // ageFile backdates a new bait: created 1 to 14 months ago, last changed some
 // time after that, last opened later still.
-func ageFile(path string) {
+func ageFile(fs *bfs, path string) {
 	now := time.Now()
 	created := now.Add(-time.Duration(30+rint(400))*24*time.Hour - time.Duration(rint(86400))*time.Second - jitter())
 	age := now.Sub(created)
 	written := created.Add(time.Duration(rint(int(age.Hours())*3/4+1))*time.Hour + jitter())
 	accessed := written.Add(time.Duration(rint(int(now.Sub(written).Hours())/2+1))*time.Hour + jitter())
-	setTimes(path, created, accessed, written)
+	fs.setTimes(path, created, accessed, written)
 }
 
 // ageTree makes a folder ABA created (and the folders inside it) look as old
 // as its contents: created a while before its oldest entry, last changed when
 // its newest was. It returns the folder's creation time.
-func ageTree(dir, ownerSID string) time.Time {
+func ageTree(fs *bfs, dir string) time.Time {
+	if !fs.plainDir(dir) {
+		return time.Time{}
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return time.Time{}
@@ -174,7 +187,7 @@ func ageTree(dir, ownerSID string) time.Time {
 	for _, e := range entries {
 		p := filepath.Join(dir, e.Name())
 		if e.IsDir() {
-			c := ageTree(p, ownerSID)
+			c := ageTree(fs, p)
 			note(c, c)
 			continue
 		}
@@ -186,8 +199,8 @@ func ageTree(dir, ownerSID string) time.Time {
 		return time.Time{}
 	}
 	created := oldest.Add(-time.Duration(1+rint(30*24*60))*time.Minute - jitter())
-	setTimes(dir, created, newest.Add(jitter()), newest.Add(jitter()))
-	ownedBy(dir, ownerSID)
+	fs.setTimes(dir, created, newest.Add(jitter()), newest.Add(jitter()))
+	fs.ownedBy(dir)
 	return created
 }
 
@@ -208,6 +221,7 @@ func Blend(bs *config.BaitState, s Spec, u config.UserInfo, g *Gen) (changed boo
 }
 
 func blend(bs *config.BaitState, s Spec, u config.UserInfo, g *Gen) (changed bool) {
+	fs := newFS(u)
 	gens := map[string]FileSpec{}
 	if s.Files != nil {
 		for _, f := range s.Files(u) {
@@ -223,13 +237,13 @@ func blend(bs *config.BaitState, s Spec, u config.UserInfo, g *Gen) (changed boo
 		if err != nil {
 			continue
 		}
-		ownedBy(f.Path, u.SID)
-		indexedLikeFolder(f.Path)
+		fs.ownedBy(f.Path)
+		fs.indexedLikeFolder(f.Path)
 		untouched := fi.Size() == f.Size && fi.ModTime().Equal(f.ModTime)
 		// Older versions gave a bait one timestamp for created, modified and
 		// opened alike: spread them out.
 		if c, w, ok := getTimes(f.Path); ok && untouched && c.Equal(w) {
-			ageFile(f.Path)
+			ageFile(fs, f.Path)
 			if fi2, err := os.Stat(f.Path); err == nil {
 				f.ModTime, fi = fi2.ModTime(), fi2
 				changed = true
@@ -244,10 +258,10 @@ func blend(bs *config.BaitState, s Spec, u config.UserInfo, g *Gen) (changed boo
 			continue
 		}
 		// Written in place: the file keeps its audit rule.
-		if os.WriteFile(f.Path, data, 0o644) != nil {
+		if fs.rewrite(f.Path, data) != nil {
 			continue
 		}
-		ageFile(f.Path)
+		ageFile(fs, f.Path)
 		if fi, err := os.Stat(f.Path); err == nil {
 			f.Size, f.ModTime = fi.Size(), fi.ModTime()
 		}
@@ -256,13 +270,16 @@ func blend(bs *config.BaitState, s Spec, u config.UserInfo, g *Gen) (changed boo
 	for _, d := range bs.CreatedDirs {
 		// A folder newer than something in it is one ABA made in a hurry.
 		newer := false
+		if !fs.plainDir(d) {
+			continue
+		}
 		dc, _, ok := getTimes(d)
 		filepath.Walk(d, func(p string, fi os.FileInfo, err error) error {
 			if err != nil {
 				return nil
 			}
 			if fi.IsDir() {
-				ownedBy(p, u.SID)
+				fs.ownedBy(p)
 			}
 			if c, _, ok2 := getTimes(p); ok && ok2 && p != d && c.Before(dc) {
 				newer = true
@@ -270,7 +287,7 @@ func blend(bs *config.BaitState, s Spec, u config.UserInfo, g *Gen) (changed boo
 			return nil
 		})
 		if newer {
-			ageTree(d, u.SID)
+			ageTree(fs, d)
 		}
 	}
 	return changed
@@ -319,6 +336,7 @@ func Repair(bs *config.BaitState, s Spec, u config.UserInfo, g *Gen, probs []Pro
 }
 
 func repair(bs *config.BaitState, s Spec, u config.UserInfo, g *Gen, probs []Problem) error {
+	fs := newFS(u)
 	specs := map[string]FileSpec{}
 	for _, f := range s.Files(u) {
 		specs[strings.ToLower(f.Path)] = f
@@ -337,31 +355,36 @@ func repair(bs *config.BaitState, s Spec, u config.UserInfo, g *Gen, probs []Pro
 		bf := &bs.Files[idx]
 		switch p.Kind {
 		case "missing":
-			fs, ok := specs[strings.ToLower(p.File)]
+			spec, ok := specs[strings.ToLower(p.File)]
 			if !ok {
 				continue
 			}
-			os.MkdirAll(filepath.Dir(p.File), 0o755)
+			// Put back the way it was planted: through bfs, so a junction
+			// planted since leads nowhere.
+			_, err := fs.mkdirAll(filepath.Dir(p.File))
 			data := []byte(bf.Text)
-			if data == nil || !fs.Text {
-				data = fs.Gen(g)
+			if bf.Text == "" || !spec.Text {
+				data = spec.Gen(g)
 			}
-			if err := os.WriteFile(p.File, data, 0o644); err != nil {
+			if err == nil {
+				err = fs.writeNew(p.File, data)
+			}
+			if err != nil {
 				if firstErr == nil {
 					firstErr = err
 				}
 				continue
 			}
-			ageFile(p.File)
-			ownedBy(p.File, u.SID)
+			ageFile(fs, p.File)
+			fs.ownedBy(p.File)
 			bf.Created = true
-			if fs.Text {
+			if spec.Text {
 				bf.Text = string(data)
 			}
 			fallthrough
 		case "no-audit":
 			if bf.Audit {
-				if err := SetTripwire(p.File); err != nil && firstErr == nil {
+				if err := fs.setTripwire(p.File); err != nil && firstErr == nil {
 					firstErr = err
 				}
 			}
@@ -382,28 +405,30 @@ func repair(bs *config.BaitState, s Spec, u config.UserInfo, g *Gen, probs []Pro
 
 // Remove takes a bait away: audit rules first (so deleting doesn't alert),
 // then files ABA created, then folders it created if they're now empty.
-// Adopted files the user made themselves are kept.
-func Remove(bs *config.BaitState) (err error) {
+// Adopted files the user made themselves are kept. u is the person whose
+// bait it is.
+func Remove(bs *config.BaitState, u config.UserInfo) (err error) {
 	if len(bs.Files) == 0 {
-		return remove(bs)
+		return remove(bs, u)
 	}
-	if e := asOwner(bs.Files[0].Path, func() { err = remove(bs) }); e != nil {
+	if e := asOwner(bs.Files[0].Path, func() { err = remove(bs, u) }); e != nil {
 		return e
 	}
 	return err
 }
 
-func remove(bs *config.BaitState) error {
+func remove(bs *config.BaitState, u config.UserInfo) error {
+	fs := newFS(u)
 	var firstErr error
 	for _, f := range bs.Files {
 		if f.Audit {
-			ClearTripwire(f.Path)
+			fs.clearTripwire(f.Path)
 		}
 		// Only delete a file if it's still exactly what we planted. If anything
 		// rewrote it (e.g. the real app moved in and saved its own data there),
 		// it's no longer ours: keep it.
 		if f.Created && unchanged(f) {
-			if err := removeFile(f.Path); err != nil && !errors.Is(err, os.ErrNotExist) && firstErr == nil {
+			if err := removeFile(fs, f.Path); err != nil && !errors.Is(err, os.ErrNotExist) && firstErr == nil {
 				firstErr = err
 			} else if err == nil {
 				// The name stays visible until every handle closes (the service's
@@ -435,7 +460,7 @@ func remove(bs *config.BaitState) error {
 	// closes (e.g. ABA's own instant-freeze guard letting go), so retry briefly.
 	for i := len(bs.CreatedDirs) - 1; i >= 0; i-- {
 		for try := 0; try < 5; try++ {
-			if removeEmptyTree(bs.CreatedDirs[i]) {
+			if removeEmptyTree(fs, bs.CreatedDirs[i]) {
 				break
 			}
 			if _, err := os.Stat(bs.CreatedDirs[i]); err != nil || !onlyPendingDeletes(bs.CreatedDirs[i], bs) {
@@ -453,10 +478,10 @@ func remove(bs *config.BaitState) error {
 // Go or C program's plain open), and the bait was often read just before it
 // is removed: by a reader that was frozen, then let go or killed, and is still
 // on its way out.
-func removeFile(path string) error {
+func removeFile(fs *bfs, path string) error {
 	var err error
 	for try := 0; try < 20; try++ {
-		if err = os.Remove(path); err == nil || errors.Is(err, os.ErrNotExist) {
+		if err = fs.remove(path); err == nil || errors.Is(err, os.ErrNotExist) || !busy(err) {
 			return err
 		}
 		time.Sleep(150 * time.Millisecond)
@@ -466,7 +491,10 @@ func removeFile(path string) error {
 
 // removeEmptyTree deletes dir and empty subdirectories, keeping anything with
 // files in it (e.g. if the real app has since moved in).
-func removeEmptyTree(dir string) bool {
+func removeEmptyTree(fs *bfs, dir string) bool {
+	if !fs.plainDir(dir) {
+		return false
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return false
@@ -476,13 +504,13 @@ func removeEmptyTree(dir string) bool {
 	// keeps the folder.
 	empty := true
 	for _, e := range entries {
-		if e.IsDir() && removeEmptyTree(filepath.Join(dir, e.Name())) {
+		if e.IsDir() && removeEmptyTree(fs, filepath.Join(dir, e.Name())) {
 			continue
 		}
 		empty = false
 	}
 	if empty {
-		return os.Remove(dir) == nil
+		return fs.removeDir(dir)
 	}
 	return false
 }
@@ -528,13 +556,13 @@ func Retire(st *config.State, u config.UserInfo, id, why string) []string {
 				continue
 			}
 			if paths.Under(other.Files[0].Path, root) {
-				Remove(other)
+				Remove(other, u)
 				other.Status, other.StatusNote, other.RetiredAt = "retired", HostRetired+why, time.Now()
 				out = append(out, otherID)
 			}
 		}
 	}
-	Remove(bs)
+	Remove(bs, u)
 	bs.Status, bs.StatusNote, bs.RetiredAt = "retired", why, time.Now()
 	return append(out, id)
 }

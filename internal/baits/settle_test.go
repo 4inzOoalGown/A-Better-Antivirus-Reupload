@@ -36,7 +36,7 @@ func write(t *testing.T, path, text string) {
 func TestBaitTakesAnotherNameWhenYoursIsThere(t *testing.T) {
 	dir := t.TempDir()
 	s := pooled(dir)
-	u := config.UserInfo{Variant: "a1b2c3"}
+	u := config.UserInfo{Variant: "a1b2c3", Profile: dir}
 	mine := s.Files(u)[0].Path
 	write(t, mine, yours)
 
@@ -127,10 +127,11 @@ func TestOwnBaitsAreNotInTheWay(t *testing.T) {
 
 // A bait you added yourself is the file you named, as it is.
 func TestABaitYouAddedTakesYourFile(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "notes.txt")
+	dir := t.TempDir()
+	p := filepath.Join(dir, "notes.txt")
 	write(t, p, yours)
 	s := CustomSpec("custom-x", p)
-	u := config.UserInfo{Variant: "a1b2c3"}
+	u := config.UserInfo{Variant: "a1b2c3", Profile: dir}
 	if in := Settle(s, &u, nil); len(in) != 0 {
 		t.Fatalf("in the way: %v", in)
 	}

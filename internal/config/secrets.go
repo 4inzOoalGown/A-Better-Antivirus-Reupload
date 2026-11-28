@@ -92,11 +92,16 @@ func (p PhoneConfig) Describe() string {
 	return "off"
 }
 
+// Mask shows a secret's first and last two characters only.
+func Mask(s string) string { return mask(s) }
+
+// mask shows a secret's last two characters at most (enough to tell two
+// apart), never its length or how it starts.
 func mask(s string) string {
-	if len(s) <= 4 {
-		return "****"
+	if len(s) < 10 {
+		return "********"
 	}
-	return s[:2] + strings.Repeat("*", len(s)-4) + s[len(s)-2:]
+	return "********" + s[len(s)-2:]
 }
 
 func LoadSecrets() (*Secrets, error) {

@@ -378,13 +378,17 @@ type Info struct {
 	Guard    GuardStatus `json:"guard"`
 	Selftest bool        `json:"selftest"`
 	Probe    bool        `json:"probe"`
+	// Welcome: the first time the full app opens on this PC (the welcome
+	// tour; WelcomeDone says it was seen).
+	Welcome bool `json:"welcome"`
 }
 
 func (p *API) Info() Info {
 	a := p.a
 	a.guard.wait(15 * time.Second)
 	return Info{Mode: a.mode, Elevated: a.elevated, Version: a.version, Alert: a.alert,
-		Runtime: filepath.Base(a.runtimeDir), Guard: a.guard.status(), Selftest: a.selftest, Probe: a.probe}
+		Runtime: filepath.Base(a.runtimeDir), Guard: a.guard.status(), Selftest: a.selftest, Probe: a.probe,
+		Welcome: a.mode == "full" && !a.selftest && !a.probe && !welcomed()}
 }
 
 // OpenElevated (locked view's "Open ABA") starts the app again with

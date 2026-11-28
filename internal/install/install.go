@@ -76,7 +76,6 @@ func Steps(o Options) []Step {
 	var cfg *config.Config
 	var sec *config.Secrets
 	self, _ := os.Executable()
-	warnings := []string{}
 	// What phone alerts were set to before, to only send a test when they change.
 	var prevPhone config.PhoneConfig
 	if old, err := config.LoadSecrets(); err == nil {
@@ -195,7 +194,10 @@ func Steps(o Options) []Step {
 				}
 			}
 			for _, p := range o.CustomBaits {
-				p = filepath.Clean(p)
+				p, err := baits.CustomPath(filepath.Clean(p), cfg.User)
+				if err != nil {
+					return "", fmt.Errorf("custom bait: %w", err)
+				}
 				cfg.Baits = append(cfg.Baits, config.BaitConfig{ID: CustomID(p), Path: p})
 			}
 			sec, _ = config.LoadSecrets()
@@ -216,41 +218,10 @@ func Steps(o Options) []Step {
 	steps = append(steps, detectionSteps()...)
 	if o.CanaryEmail != "" {
 		steps = append(steps, Step{Name: "Creating canary tokens", Soft: true, Run: func() (string, error) {
-			cfg.CanaryEnabled = true
-			sec.Canary.Email = o.CanaryEmail
-			have := map[string]bool{}
-			for _, t := range sec.Canary.Tokens {
-				have[t.Kind] = true
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-			defer cancel()
-			made := 0
-			want := []struct{ kind, memo, bait string }{
-				{"aws_keys", "A Better Antivirus: someone used the AWS keys from a decoy ~/.aws/credentials file. Treat that " + platform.PC + " as compromised.", "aws"},
-				{"web", "A Better Antivirus: someone opened the link from a decoy passwords.txt. Treat that " + platform.PC + " as compromised.", "passwords"},
-			}
-			for _, w := range want {
-				if have[w.kind] {
-					continue
-				}
-				t, err := canary.Create(ctx, w.kind, o.CanaryEmail, w.memo, w.bait)
-				if err != nil {
-					warnings = append(warnings, err.Error())
-					continue
-				}
-				sec.Canary.Tokens = append(sec.Canary.Tokens, t)
-				made++
-			}
-			if err := config.SaveSecrets(sec); err != nil {
+			if _, err := MakeCanaryTokens(cfg, sec, o.CanaryEmail); err != nil {
 				return "", err
 			}
-			if err := config.SaveConfig(cfg); err != nil {
-				return "", err
-			}
-			if len(warnings) > 0 {
-				return "", errors.New(strings.Join(warnings, "; "))
-			}
-			return fmt.Sprintf("%d token(s), alerts go to %s", made+len(have), o.CanaryEmail), nil
+			return fmt.Sprintf("%d token(s), alerts go to %s", len(sec.Canary.Tokens), o.CanaryEmail), nil
 		}})
 	}
 	steps = append(steps,
@@ -276,6 +247,48 @@ func Steps(o Options) []Step {
 		}})
 	}
 	return steps
+}
+
+// MakeCanaryTokens makes the canary tokens sec doesn't have yet, emailing
+// email, and saves them (and cfg, marked as using them). It returns how many
+// it made; err says what failed (some may have been made all the same).
+func MakeCanaryTokens(cfg *config.Config, sec *config.Secrets, email string) (int, error) {
+	cfg.CanaryEnabled = true
+	sec.Canary.Email = email
+	have := map[string]bool{}
+	for _, t := range sec.Canary.Tokens {
+		have[t.Kind] = true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	made := 0
+	var warnings []string
+	want := []struct{ kind, memo, bait string }{
+		{"aws_keys", "A Better Antivirus: someone used the AWS keys from a decoy ~/.aws/credentials file. Treat that " + platform.PC + " as compromised.", "aws"},
+		{"web", "A Better Antivirus: someone opened the link from a decoy passwords.txt. Treat that " + platform.PC + " as compromised.", "passwords"},
+	}
+	for _, w := range want {
+		if have[w.kind] {
+			continue
+		}
+		t, err := canary.Create(ctx, w.kind, email, w.memo, w.bait)
+		if err != nil {
+			warnings = append(warnings, err.Error())
+			continue
+		}
+		sec.Canary.Tokens = append(sec.Canary.Tokens, t)
+		made++
+	}
+	if err := config.SaveSecrets(sec); err != nil {
+		return made, err
+	}
+	if err := config.SaveConfig(cfg); err != nil {
+		return made, err
+	}
+	if len(warnings) > 0 {
+		return made, errors.New(strings.Join(warnings, "; "))
+	}
+	return made, nil
 }
 
 // ClipboardBaitSupported reports whether the clipboard bait works here
@@ -414,7 +427,7 @@ func RenameBaits(cfg *config.Config) (string, error) {
 				if !ok || custom[id] || bs.Status == "retired" || (len(spec.RequiresAny) > 0) != dependentsFirst || !baits.Moved(bs, spec, cfg.User) {
 					continue
 				}
-				if baits.Remove(bs) != nil {
+				if baits.Remove(bs, cfg.User) != nil {
 					continue // stays where it is, and on record: see plantBaits
 				}
 				delete(st.Baits, id)
@@ -474,7 +487,7 @@ func plantBaits(cfg *config.Config, sec *config.Secrets) (string, error) {
 				if (len(spec.RequiresAny) > 0) != dependentsFirst || !drop(id) {
 					continue
 				}
-				if err := baits.Remove(bs); err != nil {
+				if err := baits.Remove(bs, cfg.User); err != nil {
 					// Keep it on record (and watched) rather than leave a decoy
 					// nobody knows about: the next change to the baits, or
 					// `aba bait remove` again, tries once more.
@@ -602,9 +615,24 @@ func CopyFile(src, dst string) error {
 
 // ---- Uninstall ----
 
-// UninstallSteps removes ABA. Alerts and logs are kept unless purge.
+// CanaryLinks are the pages where the canary tokens ABA made are turned off:
+// to show the person (privately: each link manages its token) before
+// uninstalling deletes them with the secrets file.
+func CanaryLinks() []string {
+	var out []string
+	if s, err := config.LoadSecrets(); err == nil {
+		for _, t := range s.Canary.Tokens {
+			if t.ManageURL != "" {
+				out = append(out, t.ManageURL)
+			}
+		}
+	}
+	return out
+}
+
+// UninstallSteps removes ABA. Alerts and logs are kept unless purge. (The
+// canary tokens' links: CanaryLinks, beforehand.)
 func UninstallSteps(purge bool) []Step {
-	var canaryLinks []string
 	steps := []Step{
 		{Name: "Stopping and removing the service", Run: func() (string, error) { return "", svcctl.Delete() }},
 		{Name: "Removing the miner trap", Run: func() (string, error) {
@@ -624,10 +652,9 @@ func UninstallSteps(purge bool) []Step {
 		}},
 		{Name: "Removing baits", Run: func() (string, error) {
 			n := 0
-			if s, err := config.LoadSecrets(); err == nil {
-				for _, t := range s.Canary.Tokens {
-					canaryLinks = append(canaryLinks, t.ManageURL)
-				}
+			var u config.UserInfo // whose baits (no config: they stay, see baits.Remove)
+			if cfg, err := config.LoadConfig(); err == nil {
+				u = cfg.User
 			}
 			err := config.UpdateState(func(st *config.State) error {
 				// Baits that live inside another one (MetaMask inside a fake
@@ -640,7 +667,7 @@ func UninstallSteps(purge bool) []Step {
 				inside := func(id string) bool { s, ok := baits.ByID(id); return ok && len(s.RequiresAny) > 0 }
 				sort.SliceStable(ids, func(i, j int) bool { return inside(ids[i]) && !inside(ids[j]) })
 				for _, id := range ids {
-					baits.Remove(st.Baits[id])
+					baits.Remove(st.Baits[id], u)
 					delete(st.Baits, id)
 					n++
 				}
@@ -660,14 +687,11 @@ func UninstallSteps(purge bool) []Step {
 			if purge {
 				return "everything deleted", os.RemoveAll(paths.DataDir())
 			}
-			for _, f := range []string{paths.ConfigFile(), paths.StateFile(), paths.SecretsFile(), paths.TestFile(), paths.ClipboardTestFile(), paths.PublicStatusFile()} {
+			for _, f := range []string{paths.ConfigFile(), paths.StateFile(), paths.SecretsFile(), paths.TestFile(), paths.ClipboardTestFile(), paths.PublicStatusFile(),
+				paths.AppWelcomedFile()} { // (a new install has its welcome tour again)
 				os.Remove(f)
 			}
-			msg := "kept alert history in " + paths.DataDir()
-			if len(canaryLinks) > 0 {
-				msg += ". Deactivate your canary tokens at: " + strings.Join(canaryLinks, " , ")
-			}
-			return msg, nil
+			return "kept alert history in " + paths.DataDir(), nil
 		}},
 	}...)
 	return steps

@@ -124,12 +124,19 @@ func plainMessage(out string) string {
 				l = strings.TrimSpace(strings.TrimPrefix(l, icon))
 			}
 		}
-		if l == "" || strings.HasPrefix(l, "Press Enter") {
+		if l == "" || strings.HasPrefix(l, "Press Enter") || banner(l) {
 			continue
 		}
 		lines = append(lines, l)
 	}
 	return strings.Join(lines, "\n")
+}
+
+// banner: a line of the block-letter "ABA" banner (ui.Banner), which says
+// nothing to a program.
+func banner(l string) bool {
+	f := strings.Fields(l)
+	return len(f) > 0 && strings.ContainsAny(f[0], "▄▀█") && strings.Trim(f[0], "▄▀█") == ""
 }
 
 // printJSON prints the result line.

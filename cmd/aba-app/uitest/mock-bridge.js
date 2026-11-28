@@ -13,7 +13,24 @@
   const pick = Q.get('alert') && F['alert-' + Q.get('alert')] ? clone(F['alert-' + Q.get('alert')]) : null;
   if (pick) alerts[pick.id] = pick;
   let snap = clone(F['home-' + (Q.get('home') === 'frozen' ? 'frozen' : 'protected')]);
-  const settings = clone(F.settings), history = clone(F.history), baits = clone(F.baits);
+  const settings = clone(Q.get('settings') === 'custom' ? F['settings-custom'] : F.settings), history = clone(F.history), baits = clone(F.baits);
+  const catalog = clone(F.catalog), trusted = clone(F.trusted);
+  if (Q.has('nophone')) settings.phone = { on: false, via: '', describe: '', minTier: 'warn' };
+  if (Q.has('nolearn')) { settings.learningMatters = false; trusted.learning = { on: false, matters: false }; }
+  if (Q.has('nosuggest')) trusted.suggestions = [];
+  let welcomed = !Q.has('welcome'), uninstalled = false;
+  // strings a caught program (or a planted file name) could choose: they must stay text
+  if (Q.has('hostile')) {
+    const H = '<img src=x onerror=alert(1)>';
+    trusted.rules[0].path = 'C:\\Tools\\' + H + '.exe'; trusted.rules[0].note = '<b>bold</b>'; trusted.rules[0].signer = 'Evil\u202eCorp';
+    trusted.suggestions[0].program = '<script>alert(2)</script>.exe'; trusted.suggestions[0].path = 'C:\\x\\<iframe src=javascript:alert(3)>.exe'; trusted.suggestions[0].signer = '';
+    catalog.items[1].label = H; catalog.items[1].description = '<u>under</u>'; catalog.items[5].reason = '<svg onload=alert(4)>';
+    settings.canary.email = '<b>evil</b>@example.com';
+    settings.phone.describe = 'ntfy (' + H + ')';
+    baits.items[0].label = '<img src=x onerror=alert(5)>';
+  }
+  // what a person typed as a secret reaches only phone-set / canary-on (the tests look)
+  const secretsSent = [];
   if (Q.has('empty')) { snap.baits.tags = []; snap.baits.total = snap.baits.healthy = 0; snap.traps.baits = 0; snap.recentQuiet = []; history.items = []; history.counts = { total: 0, caught: 0, frozen: 0, killed: 0, trusted: 0, quiet: 0, tests: 0 }; baits.items = []; baits.total = baits.healthy = 0; }
   if (Q.has('nosupport')) { for (const o of [snap.traps, settings]) { o.clipboard.supported = false; o.miners.supported = false; } }
   if (Q.has('update')) { for (const o of [snap.update, settings.update]) { o.latest = 'v0.10.3'; o.available = true; } }
@@ -26,6 +43,22 @@
     if (words) a.did.push({ action: outcome, ok: true, words, time: new Date().toISOString() });
     const p = clone(F['home-protected']); p.preset = snap.preset; p.traps = snap.traps; p.quietDays = 0; snap = p;
     const row = history.items.find(i => i.id === a.id); if (row) row.outcome = outcome;
+  }
+  const exported = {}; let fixedOnce = false;
+  function plant(c, path, custom) {
+    c.planted = true; c.health = 'ok';
+    const now = new Date(Date.parse(snap.now)).toISOString();
+    baits.items.push({ id: c.id, label: c.label, icon: c.icon, name: c.name, description: c.description, category: c.category, kind: c.kind, health: 'ok', custom: !!custom, createdAt: now, lastCheck: now, files: [{ path: path || 'C:\\Users\\sam\\AppData\\' + c.id, tripwire: true, size: 2048 }], hasText: c.kind === 'file', touchedBy: [] });
+    baits.total++; baits.healthy++; snap.baits.total++; snap.baits.healthy++; snap.traps.baits++;
+    snap.baits.tags.push({ id: c.id, label: c.label, icon: c.icon, health: 'ok' });
+  }
+  function phoneOn(j) {
+    const p = { on: true, via: j.kind, minTier: j.minTier || settings.phone.minTier || 'warn' };
+    if (j.kind === 'ntfy') { const t = j.ntfy.topic || 'kept-topic'; p.ntfy = { server: j.ntfy.server, topic: '********' + (t.length >= 10 ? t.slice(-2) : ''), hasToken: !!j.ntfy.token || !!(settings.phone.ntfy && settings.phone.ntfy.hasToken) }; p.describe = `ntfy (${j.ntfy.server}/${p.ntfy.topic})`; }
+    if (j.kind === 'discord') { p.discord = { host: 'discord.com' }; p.describe = 'Discord webhook'; }
+    if (j.kind === 'pushover') { p.pushover = { set: true }; p.describe = 'Pushover'; }
+    if (j.kind === 'email') { const e = j.email; p.email = { host: e.host, port: e.port, implicitTls: !!e.implicitTls, username: e.username || '', hasPassword: !!e.password || !!(settings.phone.email && settings.phone.email.hasPassword), from: e.from || '', to: e.to }; p.describe = 'Email to ' + e.to; }
+    settings.phone = p;
   }
   async function act(kind, id, arg) {
     calls.push(['Act', kind, id, arg]);
@@ -54,20 +87,74 @@
       }
       case 'update-check': await wait(900); return { ok: true, message: snap.update.available ? `${snap.update.latest} is available.` : 'You have the newest version.', details: { current: snap.update.version, latest: snap.update.latest, available: snap.update.available } };
       case 'update': progress = { running: true, kind, events: [] }; step('Downloading ' + snap.update.latest); await wait(1500); step('Installing and restarting the service'); await wait(1500); progress.running = false; for (const o of [snap.update, settings.update]) { o.version = o.latest; o.available = false; } return { ok: true, message: 'Updated to ' + snap.update.latest + '.' };
-      case 'phone-test': await wait(800); return { ok: true, message: 'Sent. Check your phone.' };
+      case 'phone-test': await wait(800); return settings.phone.on ? { ok: true, message: 'Sent. Check your phone.' } : { ok: false, message: 'Phone alerts are off.' };
+
+      // ---- the rest of the CLI (PARITY.md) ----
+      case 'alert-json': await wait(200); if (!a) break; return { ok: true, message: '', details: clone(a) };
+      case 'autopsy-now': await wait(1500); if (!a) break; if (!a.frozenNow) return { ok: false, message: 'It is no longer frozen: there is nothing to look into.' }; return { ok: true, message: 'Looked into it again. The report is up to date.' };
+      case 'export-ioc': { await wait(600); if (!a) break; const n = (exported[id] = (exported[id] || 0) + 1); const path = 'C:\\Users\\sam\\Downloads\\aba-ioc-' + id + (n > 1 ? ` (${n})` : '') + '.json';
+        return { ok: true, message: 'Saved to ' + path + '.', details: { path, ioc: { alert: id, program: a.program ? a.program.name : '', sha256: a.program ? a.program.sha256 : '', addresses: a.report ? a.report.addresses.map(x => x.value) : [] } } }; }
+      case 'doctor': case 'doctor-fix': {
+        await wait(kind === 'doctor' ? 1200 : 2000);
+        const checks = [
+          { level: 'ok', name: 'Service', detail: 'running, checked in 1 min ago' },
+          { level: 'ok', name: 'Instant freeze', detail: 'armed on 14 baits' },
+          { level: kind === 'doctor' && !fixedOnce ? 'warning' : 'ok', name: 'Windows auditing', detail: kind === 'doctor' && !fixedOnce ? 'file auditing is off: the backup watcher is blind' : 'on', fix: kind === 'doctor' && !fixedOnce ? 'ABA can turn it back on.' : '' },
+          { level: kind === 'doctor' && !fixedOnce ? 'problem' : 'ok', name: 'Discord login bait', detail: kind === 'doctor' && !fixedOnce ? 'missing: the file was deleted' : 'in place', fix: kind === 'doctor' && !fixedOnce ? 'ABA plants it again.' : '' },
+          { level: 'note', name: 'Clipboard bait', detail: 'waits until nobody is using the PC' },
+        ];
+        if (kind === 'doctor-fix') { fixedOnce = true; return { ok: true, message: 'Fixed 2 things.', details: { fixed: ['Turned Windows file auditing back on.', 'Planted the Discord login bait again.'], checks } }; }
+        return { ok: true, message: fixedOnce ? 'Everything looks right.' : '2 things need a look.', details: { checks } };
+      }
+      case 'learn-days': { await wait(400); const d = +arg; if (!(d >= 0 && d <= 30) || String(d) !== arg) break;
+        const until = d ? new Date(Date.parse(snap.now) + d * 86400000).toISOString() : undefined;
+        settings.learning = trusted.learning.on = snap.protection.learning = d > 0; settings.learningUntil = trusted.learning.until = snap.protection.learningUntil = until;
+        return { ok: true, message: d ? `Learning mode is on for ${d} day${d === 1 ? '' : 's'}.` : 'Learning mode is off.' }; }
+      case 'learn-trust': { await wait(600); const ids = arg.split(','); const picked = trusted.suggestions.filter(x => ids.includes(x.id)); if (!picked.length || picked.length !== ids.length) break;
+        for (const x of picked) trusted.rules.push({ id: x.id.split('').reverse().join(''), path: x.path, signer: x.signer, baits: x.baits, tricks: false, says: x.says });
+        trusted.suggestions = trusted.suggestions.filter(x => !ids.includes(x.id)); return { ok: true, message: `Trusted ${picked.length} program${picked.length === 1 ? '' : 's'}.` }; }
+      case 'ignore-add': { await wait(500); let j; try { j = JSON.parse(arg); } catch { break; }
+        if (!/^([A-Za-z]:\\|\*\*\\)/.test(j.path || '')) return { ok: false, message: 'The pattern must be a full path, like C:\\Program Files\\Backup\\*.exe.' };
+        trusted.rules.push({ id: 'c0ffee' + String(trusted.rules.length).padStart(6, '0'), path: j.path, signer: j.signer || '', baits: [], tricks: !!j.allowTricks, note: j.note || '', says: (j.signer ? 'signed by ' + j.signer + '; ' : '') + 'all baits' + (j.allowTricks ? '; also when it reads in ways that look like evasion' : '') });
+        return { ok: true, message: 'ABA leaves it alone from now on.' }; }
+      case 'ignore-remove': { await wait(400); const i = trusted.rules.findIndex(r => r.id === id); if (i < 0) break; trusted.rules.splice(i, 1); return { ok: true, message: 'Taken back. ABA watches it again.' }; }
+      case 'bait-add': { await wait(900); const c = catalog.items.find(x => x.id === id); if (!c || c.planted || !c.available) break; plant(c); return { ok: true, message: `Planted ${c.label}.` }; }
+      case 'bait-add-file': { await wait(900); if (!/^[A-Za-z]:\\[^*?"<>|]+$/.test(arg) || arg.includes('..')) return { ok: false, message: "That isn't a file ABA can use: give the full path, like C:\\Users\\sam\\Desktop\\bank logins.txt." };
+        const name = arg.split('\\').pop(); const c = { id: 'custom-' + (0xa11 + baits.items.length).toString(16), label: name, icon: 'doc', name, category: 'Custom', kind: 'file', description: 'Your own file' };
+        plant(c, arg, true); return { ok: true, message: `${name} is a bait now.` }; }
+      case 'bait-remove': { await wait(700); const i = baits.items.findIndex(x => x.id === id); if (i < 0) break; const [b] = baits.items.splice(i, 1);
+        baits.total--; baits.healthy -= b.health === 'ok' ? 1 : 0; snap.baits.tags = snap.baits.tags.filter(t => t.id !== id); snap.baits.total--; snap.baits.healthy -= b.health === 'ok' ? 1 : 0; snap.traps.baits--;
+        const c = catalog.items.find(x => x.id === id); if (c) { c.planted = false; delete c.health; } return { ok: true, message: `Removed ${b.label}.` }; }
+      case 'bait-rename': await wait(1400); return { ok: true, message: 'Every bait has new file names.' };
+      case 'responses': { await wait(500); let j; try { j = JSON.parse(arg); } catch { break; } settings.responses = { info: [], warn: j.warn || [], critical: j.critical || [] }; settings.preset = 'custom'; snap.preset = { id: 'custom', name: 'Custom', says: 'On a catch: your own response' }; return { ok: true, message: 'Your own response is set.' }; }
+      case 'recent': await wait(350); settings.cleanRecent = arg === 'on'; return { ok: true, message: '' };
+      case 'phone-set': { await wait(1300); let j; try { j = JSON.parse(arg); } catch { break; } secretsSent.push(arg);
+        if (Q.get('failtest') === '1') { phoneOn(j); return { ok: true, message: "Saved, but the test didn't arrive: the server said 401 Unauthorized.", details: { tested: false, testError: '401 Unauthorized' } }; }
+        phoneOn(j); return { ok: true, message: 'Saved. A test is on its way to your phone.', details: { tested: true } }; }
+      case 'phone-off': await wait(400); settings.phone = { on: false, via: '', describe: '', minTier: settings.phone.minTier }; return { ok: true, message: 'Phone alerts are off.' };
+      case 'phone-tier': await wait(350); settings.phone.minTier = arg; return { ok: true, message: '' };
+      case 'phone-reveal': await wait(300); if (settings.phone.via !== 'ntfy') return { ok: false, message: 'Phone alerts are not set up with ntfy.' }; return { ok: true, message: 'Shown in a window of its own.' };
+      case 'canary-on': { await wait(1500); let j; try { j = JSON.parse(arg); } catch { break; } secretsSent.push(arg); settings.canary = { on: true, email: j.email, tokens: [{ kind: 'aws_keys', bait: 'aws', label: 'Fake AWS keys' }, { kind: 'web', bait: 'passwords', label: 'A link in the password list' }] }; return { ok: true, message: 'Canary tokens made. Anyone who tries them is reported to you.' }; }
+      case 'clipboard-test': await wait(2500); return { ok: true, message: 'A harmless fake clipper in your Temp folder is about to swap the fake wallet address ABA puts on the clipboard. Don\'t touch the mouse or keyboard for a few seconds. Bait out… Caught critical: it swapped the fake wallet address. Frozen while ABA proved it was the one. Cleaned up: the fake clipper was killed. ABA caught the fake clipper. Your clipboard is back as it was.' };
+      case 'miners-test': await wait(2500); return { ok: true, message: 'ABA caught the fake miner at its fake pool.' };
+      case 'clipboard-key': await wait(300); if (!/^(bc1|[13]|0x|T)[A-Za-z0-9]{20,}$/.test(id)) return { ok: false, message: `${id} isn't an address ABA put out as a bait.` }; return { ok: true, message: 'Shown in a window of its own.' };
+      case 'uninstall': await wait(2500); uninstalled = true; return { ok: true, message: arg === 'purge' ? 'ABA is removed, and its history with it.' : 'ABA is removed. Your alert history is kept.' };
     }
     return { ok: false, message: `no such thing: ${kind} ${id}` };
   }
 
   const full = fn => (...a) => mode === 'full' ? fn(...a) : Promise.reject(new Error('this needs administrator rights: use Open ABA'));
   const API = {
-    Info: async () => ({ mode, elevated: mode === 'full', version: snap.version, alert: Q.has('open') ? (pick ? pick.id : snap.waiting[0] ? snap.waiting[0].id : '') : '', runtime: 'mock', guard: { ok: true }, selftest: false, probe: Q.has('probe') }),
+    Info: async () => ({ mode, elevated: mode === 'full', version: snap.version, alert: Q.has('open') ? (pick ? pick.id : snap.waiting[0] ? snap.waiting[0].id : '') : '', runtime: 'mock', guard: { ok: true }, selftest: false, probe: Q.has('probe'), welcome: mode === 'full' && !welcomed }),
     Snapshot: full(async () => { if (Q.has('nodata')) throw new Error('open C:\\ProgramData\\FileAccessMonitor\\config.json: Access is denied.'); return clone(snap); }),
     Alert: full(async id => { calls.push(['Alert', id]); if (!alerts[id]) throw new Error('no alert ' + id); return clone(alerts[id]); }),
     History: full(async () => clone(history)),
     Baits: full(async () => clone(baits)),
     Settings: full(async () => clone(settings)),
     Locked: async () => clone(F[Q.get('home') === 'frozen' ? 'locked-frozen' : 'locked']),
+    Catalog: full(async () => { calls.push(['Catalog']); return clone(catalog); }),
+    Trusted: full(async () => clone(trusted)),
+    WelcomeDone: async () => { calls.push(['WelcomeDone']); welcomed = true; return mode === 'full'; },
     Act: (kind, id, arg) => mode === 'full' ? act(kind, id, arg) : Promise.resolve({ ok: false, message: 'this needs administrator rights: use Open ABA' }),
     Progress: async () => clone(progress),
     OpenElevated: async () => { calls.push(['OpenElevated']); await wait(300); return Q.has('uac') ? '' : "Windows didn't start ABA as administrator (mock)."; },
@@ -82,6 +169,7 @@
     screen: Q.get('screen') || '', stageH: Number(Q.get('stageh')) || 0, alert: pick && !Q.has('open') ? pick.id : '', fixedNow: !Q.has('realnow'), calls,
     // a catch while the app is open: the alert goes into the snapshot and the open request
     catchNow(name = 'frozen-sent') { const a = clone(F['alert-' + name]); alerts[a.id] = a; const fz = clone(F['home-frozen']); fz.preset = snap.preset; snap = fz; pending.push(a.id); },
-    state: () => ({ snap, settings, alerts }),
+    state: () => ({ snap, settings, alerts, catalog, trusted, baits, uninstalled }),
+    secretsSent,
   };
 })();

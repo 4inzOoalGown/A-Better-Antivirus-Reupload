@@ -95,6 +95,14 @@ func TestCSP(t *testing.T) {
 // The frontend never parses data as HTML, and the Go side never asks Wails
 // to open a browser or a file dialog (elevated, both would be an
 // administrator's).
+// allowedAddressLiterals are the only string literals of the page's scripts
+// with an address in them (TestNoDangerousCalls).
+var allowedAddressLiterals = []string{
+	`'http://www.w3.org/2000/svg'`, `xmlns="http://www.w3.org/2000/svg"`,
+	`'https://ntfy.sh'`, `'A plain address, like https://ntfy.sh.'`,
+	`'https://discord.com/api/webhooks/…'`, `'Paste the whole webhook address: https://discord.com/api/webhooks/…'`,
+}
+
 func TestNoDangerousCalls(t *testing.T) {
 	// Every script of the page (not the vendored libraries, which are
 	// pinned by the manifest and never given data).
@@ -126,9 +134,17 @@ func TestNoDangerousCalls(t *testing.T) {
 			// self-test tries these on purpose (the guard and the CSP must
 			// stop them).
 			if p != "js/selftest.js" {
+				// (the SVG namespace is a name, not an address; the phone alert
+				// settings show the default ntfy server and the shape of a
+				// Discord webhook as text, and send them to the CLI as text:
+				// exactly these string literals, nothing built on them)
+				var allowed []string
+				for _, lit := range allowedAddressLiterals {
+					allowed = append(allowed, lit, "")
+				}
+				text := strings.NewReplacer(allowed...).Replace(src)
 				for _, bad := range []string{"fetch(", "XMLHttpRequest", "WebSocket", "EventSource", "sendBeacon", "window.open", "location.href", "location.assign", "location.replace", "importScripts", "http://", "https://"} {
-					// (the SVG namespace is a name, not an address)
-					if strings.Contains(strings.ReplaceAll(src, "http://www.w3.org/2000/svg", ""), bad) {
+					if strings.Contains(text, bad) {
 						t.Errorf("%s uses %s", p, bad)
 					}
 				}

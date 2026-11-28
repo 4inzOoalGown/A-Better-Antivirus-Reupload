@@ -4,7 +4,7 @@
 // text only.
 import { h, s, $, fill, bytes, offset, span, clock, dayTime, baseName, cap, clamp, plural } from '../dom.js';
 import { tile, line, COLORS, alertIcon } from '../icons.js';
-import { button, spinner, copyButton, toast } from '../ui.js';
+import { button, spinner, copyButton, toast, dialog } from '../ui.js';
 import { reduced } from '../gfx.js';
 import { didWhat } from './caught.js';
 
@@ -228,6 +228,33 @@ export function createReport(app) {
     return panel('r-full', 'The whole report, as text', tog, body);
   }
 
+  /* ---- share it, copy it raw, look again ---- */
+  function tools(a) {
+    const exp = button('Save a shareable file', { icon: 'save', cls: 'sm', onClick: () => exportIoc(a) });
+    const raw = button('Copy raw', { icon: 'code', cls: 'sm ghost', title: 'The alert file as it is (JSON), for whoever helps you', onClick: async b => {
+      const r = await app.bridge.act('alert-json', a.id);
+      const ok = r.ok && r.details && await app.bridge.copy(JSON.stringify(r.details, null, 2));
+      toast(ok ? 'Copied the alert as it is (JSON).' : r.message || "Couldn't copy it.", ok ? 'ok' : 'bad');
+    } });
+    const again = a.frozenNow && a.program ? button('Look again', { icon: 'refresh', cls: 'sm ghost', title: 'Look into it again while it’s frozen (about 30 s)', onClick: async () => {
+      toast('Looking into it again. This takes about half a minute.', 'info');
+      const r = await app.bridge.act('autopsy-now', a.id);
+      toast(r.message || (r.ok ? 'The report is up to date.' : "Couldn't look again."), r.ok ? 'ok' : 'bad');
+      await app.refreshAlert(a.id);
+    } }) : null;
+    return h('div.r-tools', exp, raw, again);
+  }
+  async function exportIoc(a) {
+    const r = await app.bridge.act('export-ioc', a.id);
+    if (!r.ok) { toast(r.message || "Couldn't save it.", 'bad'); return; }
+    const d = r.details || {}; const path = typeof d.path === 'string' ? d.path : ''; const text = d.ioc ? JSON.stringify(d.ioc, null, 2) : '';
+    dialog('Saved a shareable file', [
+      h('p.dlg-note', 'What’s safe to share about this catch (the program’s fingerprint, where it sent, what it is): for a security forum, your IT person or an antivirus company. Read it before you share it. Nothing was uploaded.'),
+      h('div.ex-where', tile('save', COLORS.green, 't-lg'), h('div', h('b', 'In your Downloads folder'), h('p.mono.sel', path)), copyButton(app.bridge, () => path, 'Copy path')),
+      text ? h('div.bf', h('div.bf-h', h('b', 'What’s in it'), copyButton(app.bridge, () => text, 'Copy it', 'sm ghost')), h('pre.well.sel', { tabindex: '0' }, text)) : null,
+    ], { wide: true });
+  }
+
   function update(a) {
     if (!a) return;
     const key = JSON.stringify(a); if (key === last) return; last = key;
@@ -240,6 +267,7 @@ export function createReport(app) {
       h('h1', { class: title.length > 30 ? 'long' : '' }, title),
       h('p', r && r.pending ? [spinner(), 'ABA is still looking at what it did. This fills in by itself.'] : ready ? [h('span', r.headline), n ? h('span', `${NUM[n] || n} thing${n === 1 ? '' : 's'} to do${r.stepsUrgent ? ' now' : ', to be safe'}.`) : null]
         : [h('span', p ? [h('b', p.name), didWhat(a)] : a.summary), h('span', 'ABA did not look further into this one.')]));
+    head.append(tools(a));
     const two = (cls, ...kids) => { kids = kids.filter(Boolean); return kids.length ? h('div.r-two', { class: cls + (kids.length === 1 ? ' one' : '') }, kids) : null; };
     flowBox = null; flowData = null;
     fill(wrap, head,

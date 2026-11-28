@@ -189,7 +189,8 @@ func TestMetamaskFollowsHostBrowser(t *testing.T) {
 // When a real app moves into a decoy's folder and saves its own data over our
 // fake files, retiring the decoy must not delete that data.
 func TestRemoveKeepsFilesTheRealAppRewrote(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "Telegram Desktop")
+	top := t.TempDir()
+	dir := filepath.Join(top, "Telegram Desktop")
 	os.MkdirAll(filepath.Join(dir, "tdata"), 0o755)
 	ours := filepath.Join(dir, "tdata", "D877F783D5D3EF8Cs")
 	theirs := filepath.Join(dir, "tdata", "key_datas")
@@ -205,7 +206,7 @@ func TestRemoveKeepsFilesTheRealAppRewrote(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	os.WriteFile(theirs, []byte("TDF$the user's real logged-in session"), 0o644)
 
-	Remove(bs)
+	Remove(bs, config.UserInfo{Profile: top})
 	if _, err := os.Stat(ours); !os.IsNotExist(err) {
 		t.Error("untouched decoy file should be deleted")
 	}
@@ -246,7 +247,8 @@ func TestRetireTakesDependentsWithIt(t *testing.T) {
 // A real app that moved into a decoy's folder keeps its files, including its
 // own database LOCK file, when the decoy is removed.
 func TestRemoveKeepsTheRealAppsLockFile(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "discord", "Local Storage", "leveldb")
+	top := t.TempDir()
+	dir := filepath.Join(top, "discord", "Local Storage", "leveldb")
 	os.MkdirAll(dir, 0o755)
 	ours := filepath.Join(dir, "000005.ldb")
 	os.WriteFile(ours, []byte("fake"), 0o644)
@@ -256,7 +258,7 @@ func TestRemoveKeepsTheRealAppsLockFile(t *testing.T) {
 	theirLock := filepath.Join(dir, "LOCK") // created by the real Discord, not us
 	os.WriteFile(theirLock, nil, 0o644)
 
-	Remove(bs)
+	Remove(bs, config.UserInfo{Profile: top})
 	if _, err := os.Stat(theirLock); err != nil {
 		t.Fatal("deleted the real app's LOCK file")
 	}

@@ -102,7 +102,7 @@ func (s *server) moveProfiles(ids map[string]string) bool {
 			if bs == nil || bs.Status == "retired" || !ok {
 				continue
 			}
-			if err := baits.Remove(bs); err != nil {
+			if err := baits.Remove(bs, c2.User); err != nil {
 				s.log.Printf("moving the fake %s: taking away %s: %v (it stays for now)", bs.Name, old, err)
 			}
 			nb, err := baits.Create(spec, c2.User, g)

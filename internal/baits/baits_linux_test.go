@@ -162,7 +162,7 @@ func TestPlantingAsTheOwner(t *testing.T) {
 	}
 
 	for _, b := range []*config.BaitState{bs, bs2} {
-		if err := Remove(b); err != nil {
+		if err := Remove(b, info); err != nil {
 			t.Errorf("Remove: %v", err)
 		}
 	}
