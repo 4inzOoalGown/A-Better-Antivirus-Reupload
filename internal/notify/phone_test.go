@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -86,5 +87,55 @@ func TestFromAlertNamesTheMachineAndTheDownload(t *testing.T) {
 	machineName = func() string { return "" }
 	if m := FromAlert(a); m.Title != a.Title {
 		t.Fatalf("no name: %q", m.Title)
+	}
+}
+
+// A send that fails says why, never the channel's secrets: the app shows the
+// error (phone set's testError, phone test's message) on its page.
+func TestFailedSendHidesSecrets(t *testing.T) {
+	const topic, token = "aba-secret-topic-7f3k", "tk_9s8d7f6g5h4j3k2l"
+	const hookID, hookToken = "123456789012345678", "AbCdEf-GhIjKlMnOpQrStUvWxYz_0123456789abcdefghijklmnopqrstuvwxyzAB"
+	// A server that echoes the request back in its error, and one that isn't there.
+	echo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "no such thing: "+r.URL.String()+" "+r.Header.Get("Authorization"), http.StatusNotFound)
+	}))
+	defer echo.Close()
+	dead := httptest.NewServer(http.NotFoundHandler())
+	deadURL := dead.URL
+	dead.Close()
+
+	m := Message{Title: "test", Body: "test"}
+	for _, base := range []string{echo.URL, deadURL} {
+		for _, p := range []config.PhoneConfig{
+			{Kind: "ntfy", Ntfy: config.NtfyConfig{Server: base, Topic: topic, Token: token}},
+			{Kind: "discord", Discord: config.DiscordConfig{WebhookURL: base + "/api/webhooks/" + hookID + "/" + hookToken}},
+		} {
+			err := NewSender(p, nil).Send(context.Background(), m)
+			if err == nil {
+				t.Fatalf("%s via %s: no error", p.Kind, base)
+			}
+			for _, sec := range []string{topic, token, hookID, hookToken} {
+				if strings.Contains(err.Error(), sec) {
+					t.Errorf("%s via %s: the error shows a secret: %v", p.Kind, base, err)
+				}
+			}
+			if !strings.Contains(err.Error(), "127.0.0.1") {
+				t.Errorf("%s via %s: the error should still say where: %v", p.Kind, base, err)
+			}
+		}
+	}
+	// A webhook URL that doesn't even parse (Go's error quotes it).
+	err := NewSender(config.PhoneConfig{Kind: "discord", Discord: config.DiscordConfig{WebhookURL: "https://discord.com/api/webhooks/" + hookID + "/" + hookToken + "\x7f"}}, nil).Send(context.Background(), m)
+	if err == nil || strings.Contains(err.Error(), hookToken) {
+		t.Errorf("unparsable webhook: %v", err)
+	}
+	// Pushover and email: their keys and password.
+	s := NewSender(config.PhoneConfig{Kind: "pushover", Pushover: config.PushoverConfig{AppToken: "a" + token, UserKey: "u" + token}}, nil)
+	if e := s.hidden(errors.New("bad token a" + token + " for user u" + token)); strings.Contains(e.Error(), token) {
+		t.Errorf("pushover: %v", e)
+	}
+	s = NewSender(config.PhoneConfig{Kind: "email", Email: config.EmailConfig{Host: "127.0.0.1", Port: 1, Password: "hunter2-hunter2"}}, nil)
+	if e := s.hidden(errors.New("535 bad password hunter2-hunter2")); strings.Contains(e.Error(), "hunter2") {
+		t.Errorf("email: %v", e)
 	}
 }

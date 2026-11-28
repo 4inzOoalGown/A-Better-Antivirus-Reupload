@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"net/smtp"
 	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -179,8 +181,17 @@ func ntfyServer(n config.NtfyConfig) string {
 	return strings.TrimSuffix(n.Server, "/")
 }
 
-// Send delivers m via the configured channel.
+// Send delivers m via the configured channel. What it returns never holds
+// the channel's secrets (topic, tokens, webhook, password): it's shown in
+// the app, which is no place for them (see hidden).
 func (s *Sender) Send(ctx context.Context, m Message) error {
+	if err := s.send(ctx, m); err != nil {
+		return s.hidden(err)
+	}
+	return nil
+}
+
+func (s *Sender) send(ctx context.Context, m Message) error {
 	switch s.Phone.Kind {
 	case "":
 		return nil
@@ -199,6 +210,12 @@ func (s *Sender) Send(ctx context.Context, m Message) error {
 func (s *Sender) do(req *http.Request) error {
 	resp, err := s.client().Do(req)
 	if err != nil {
+		// A *url.Error says the whole URL: a Discord webhook's token, an ntfy
+		// topic. Only its host and what went wrong.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			return &sendError{msg: req.URL.Host + ": " + ue.Err.Error(), err: ue.Err}
+		}
 		return err
 	}
 	defer resp.Body.Close()
@@ -408,4 +425,67 @@ func (c *DialCache) DialContext(ctx context.Context, network, addr string) (net.
 		lastErr = err
 	}
 	return nil, lastErr
+}
+
+// sendError is an error with what it says made safe to show.
+type sendError struct {
+	msg string
+	err error
+}
+
+func (e *sendError) Error() string { return e.msg }
+func (e *sendError) Unwrap() error { return e.err }
+
+// hidden is err with every secret of the channel's taken out of what it
+// says, wherever it came from (a URL in a Go error, a server echoing the
+// request back).
+func (s *Sender) hidden(err error) error {
+	msg := err.Error()
+	var ue *url.Error
+	if _, ok := err.(*sendError); !ok && errors.As(err, &ue) { // ("parse \"<the URL>\": …")
+		msg = "the address: " + ue.Err.Error()
+	}
+	for _, sec := range s.secrets() {
+		if len(sec) >= 4 {
+			msg = strings.ReplaceAll(msg, sec, "[hidden]")
+		}
+	}
+	return &sendError{msg: msg, err: err}
+}
+
+// secrets are what of the channel's settings only its owner may see, longest
+// first (a token inside a URL goes with the URL).
+func (s *Sender) secrets() []string {
+	p := s.Phone
+	var out []string
+	add := func(v ...string) {
+		for _, x := range v {
+			if x = strings.TrimSpace(x); x != "" {
+				out = append(out, x, url.PathEscape(x), url.QueryEscape(x))
+			}
+		}
+	}
+	switch p.Kind {
+	case "ntfy":
+		add(p.Ntfy.Topic, p.Ntfy.Token)
+	case "pushover":
+		add(p.Pushover.AppToken, p.Pushover.UserKey)
+	case "discord":
+		add(p.Discord.WebhookURL)
+		raw := p.Discord.WebhookURL
+		if i := strings.Index(raw, "://"); i >= 0 {
+			raw = raw[i+3:]
+		}
+		if i := strings.IndexByte(raw, '/'); i >= 0 { // past the host
+			for _, part := range strings.FieldsFunc(raw[i:], func(r rune) bool { return r == '/' || r == '?' || r == '&' || r == '=' }) {
+				if len(part) >= 8 && part != "webhooks" { // the webhook's ID and token
+					add(part)
+				}
+			}
+		}
+	case "email":
+		add(p.Email.Password)
+	}
+	sort.Slice(out, func(i, j int) bool { return len(out[i]) > len(out[j]) })
+	return out
 }
