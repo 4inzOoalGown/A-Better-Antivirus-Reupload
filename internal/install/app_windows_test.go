@@ -8,6 +8,7 @@ import (
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
+	"github.com/vulnix0x4/a-better-antivirus/internal/pehash"
 )
 
 // withApp is a test entry whose program folder holds the desktop app too.
@@ -323,5 +324,49 @@ func TestDeletedAppShortcutKeepsTheOthers(t *testing.T) {
 	}
 	if !exists(e.shortcut()) {
 		t.Error("the only ABA entry left was taken away")
+	}
+}
+
+// What's next to aba.exe when it installs is only installed if it is the
+// release's own app (the digest aba.exe carries): a program dropped into the
+// download folder while Windows asked for permission is refused.
+func TestCheckedAppOnlyTakesTheReleasesApp(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := pehash.Digest(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	app := filepath.Join(dir, "aba-app.exe")
+	os.WriteFile(app, b, 0o644)
+	planted := filepath.Join(dir, "planted.exe")
+	evil := append([]byte{}, b...)
+	evil[len(evil)-100] ^= 0xff
+	os.WriteFile(planted, evil, 0o644)
+
+	old := appSHA256
+	t.Cleanup(func() { appSHA256 = old })
+	appSHA256 = "amd64:" + d + ",arm64:" + d
+	if got, err := checkedApp(app, "v1.2.3"); err != nil || len(got) != len(b) {
+		t.Errorf("the release's own app: %d bytes, %v", len(got), err)
+	}
+	if _, err := checkedApp(planted, "v1.2.3"); err == nil {
+		t.Error("a planted app was taken")
+	}
+	// A release that doesn't know its app's digest takes none.
+	appSHA256 = ""
+	if _, err := checkedApp(app, "v1.2.3"); err == nil {
+		t.Error("a release without the app's digest took an app")
+	}
+	// A build of one's own (CI, dev) does.
+	if _, err := checkedApp(planted, "ci-abc"); err != nil {
+		t.Errorf("a dev build refused its app: %v", err)
 	}
 }

@@ -12,18 +12,24 @@ package install
 // (update.KeepApp, run by the service).
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	goruntime "runtime"
 	"strings"
 	"time"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
+	"github.com/vulnix0x4/a-better-antivirus/internal/pehash"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 )
 
@@ -104,8 +110,8 @@ func AppWanted() bool { return !fileExists(paths.AppOffFile()) }
 
 // InstallApp puts the app at src in place (a copy that's open is moved
 // aside, see CopyFile) and adds its Start menu entry if ABA never made one.
-// Whoever calls it has checked src: it came with this aba.exe, or its hash is
-// in a release's signed checksum list.
+// Whoever calls it has checked src: its hash is in a release's signed
+// checksum list (package update).
 func InstallApp(src string) error {
 	if err := os.MkdirAll(paths.InstallDir(), 0o755); err != nil {
 		return err
@@ -113,6 +119,10 @@ func InstallApp(src string) error {
 	if err := CopyFile(src, paths.InstalledApp()); err != nil {
 		return err
 	}
+	return appInPlace()
+}
+
+func appInPlace() error {
 	os.Remove(paths.AppOffFile())
 	e, err := systemAppEntry()
 	if err != nil {
@@ -121,10 +131,76 @@ func InstallApp(src string) error {
 	return e.appShortcutOnce()
 }
 
-// installApp installs the app that came with this aba.exe (next to it), or
-// leaves it out when install.ps1 was told to (aba-app.off next to it). With
-// neither, the install keeps what it has.
-func installApp(self string) (string, error) {
+// appSHA256 is the digest (pehash) of each architecture's aba-app.exe from
+// the same release, "amd64:<hex>,arm64:<hex>": set by the release build
+// (.goreleaser.yaml's ldflags, from scripts/apphash). Empty in a build of
+// one's own.
+var appSHA256 string
+
+// expectedApp is the digest of this release's app for arch ("" if unknown).
+func expectedApp(arch string) string {
+	for _, part := range strings.Split(appSHA256, ",") {
+		if a, d, ok := strings.Cut(part, ":"); ok && a == arch && len(d) == 64 {
+			return strings.ToLower(d)
+		}
+	}
+	return ""
+}
+
+var releaseTag = regexp.MustCompile(`^v\d+\.\d+\.\d+`)
+
+// maxApp: the app is about 15 MB.
+const maxApp = 128 << 20
+
+// checkedApp reads the aba-app.exe at src and checks it is this release's
+// own: what's next to aba.exe when it installs is in a folder the person
+// (and any program running as them) can write to, even while Windows asks
+// for permission, so it's whatever they left there until shown otherwise.
+// Read once, through a handle that lets nobody change it meanwhile; what
+// was checked is what gets installed. A build of one's own (not a release:
+// version isn't vX.Y.Z) knows no digest and takes the app as it is.
+func checkedApp(src, version string) ([]byte, error) {
+	want := expectedApp(goruntime.GOARCH)
+	if want == "" && releaseTag.MatchString(version) {
+		return nil, errors.New("this aba.exe doesn't know which app came with it, so it doesn't install the one next to it")
+	}
+	u, err := windows.UTF16PtrFromString(src)
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(u, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(h), src)
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxApp+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxApp {
+		return nil, fmt.Errorf("%s is too big to be the ABA app", src)
+	}
+	if want == "" {
+		return data, nil
+	}
+	got, err := pehash.Digest(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s isn't the ABA app: %w", src, err)
+	}
+	if got != want {
+		return nil, fmt.Errorf("%s isn't the app that came with this aba.exe (its hash doesn't match), so it wasn't installed", src)
+	}
+	return data, nil
+}
+
+// installApp installs the app that came with this aba.exe (next to it, and
+// matching the digest it carries), or leaves it out when install.ps1 was
+// told to (aba-app.off next to it). With neither, the install keeps what it
+// has. An app that doesn't match is refused: the service then fetches this
+// version's from the release, checked against its signed checksum list
+// (update.KeepApp).
+func installApp(self, version string) (string, error) {
 	dir := filepath.Dir(self)
 	if fileExists(filepath.Join(dir, paths.AppOffName)) && !paths.Same(dir, paths.InstallDir()) {
 		return "left out, as asked", leaveAppOut()
@@ -132,7 +208,20 @@ func installApp(self string) (string, error) {
 	src := filepath.Join(dir, paths.AppExe)
 	switch {
 	case fileExists(src) && !paths.Same(src, paths.InstalledApp()):
-		if err := InstallApp(src); err != nil {
+		data, err := checkedApp(src, version)
+		if err != nil {
+			if fileExists(paths.InstalledApp()) {
+				return "", fmt.Errorf("%w (kept the app already installed)", err)
+			}
+			return "", fmt.Errorf("%w (ABA fetches its own from the release in a few minutes)", err)
+		}
+		if err := os.MkdirAll(paths.InstallDir(), 0o755); err != nil {
+			return "", err
+		}
+		if err := copyInto(bytes.NewReader(data), paths.InstalledApp()); err != nil {
+			return "", err
+		}
+		if err := appInPlace(); err != nil {
 			return "", err
 		}
 		return "in the Start menu as \"" + AppShortcutName + "\"", nil
