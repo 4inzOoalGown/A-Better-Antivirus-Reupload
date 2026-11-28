@@ -54,7 +54,7 @@
   }
   function phoneOn(j) {
     const p = { on: true, via: j.kind, minTier: j.minTier || settings.phone.minTier || 'warn' };
-    if (j.kind === 'ntfy') { const t = j.ntfy.topic || 'kept-topic'; p.ntfy = { server: j.ntfy.server, topic: t.slice(0, 2) + '*'.repeat(Math.max(0, t.length - 4)) + t.slice(-2), hasToken: !!j.ntfy.token || !!(settings.phone.ntfy && settings.phone.ntfy.hasToken) }; p.describe = `ntfy (${j.ntfy.server}/${p.ntfy.topic})`; }
+    if (j.kind === 'ntfy') { const t = j.ntfy.topic || 'kept-topic'; p.ntfy = { server: j.ntfy.server, topic: '********' + (t.length >= 10 ? t.slice(-2) : ''), hasToken: !!j.ntfy.token || !!(settings.phone.ntfy && settings.phone.ntfy.hasToken) }; p.describe = `ntfy (${j.ntfy.server}/${p.ntfy.topic})`; }
     if (j.kind === 'discord') { p.discord = { host: 'discord.com' }; p.describe = 'Discord webhook'; }
     if (j.kind === 'pushover') { p.pushover = { set: true }; p.describe = 'Pushover'; }
     if (j.kind === 'email') { const e = j.email; p.email = { host: e.host, port: e.port, implicitTls: !!e.implicitTls, username: e.username || '', hasPassword: !!e.password || !!(settings.phone.email && settings.phone.email.hasPassword), from: e.from || '', to: e.to }; p.describe = 'Email to ' + e.to; }

@@ -202,8 +202,8 @@ The rest of `aba configure` (PARITY.md has every step):
 - `cleanRecent`: baits are kept out of Windows' Recent files.
 - `canary` {on, email, tokens[] {kind `aws_keys|web`, bait, label}}.
 - `phone`: {on, via `ntfy|discord|pushover|email`, describe ("ntfy
-  (https://ntfy.sh/ab******cd)"), minTier `info|warn|critical`, and for the
-  channel in use one of: `ntfy` {server, topic (masked), hasToken},
+  (https://ntfy.sh/********cd)"), minTier `info|warn|critical`, and for the
+  channel in use one of: `ntfy` {server, topic (masked: at most its last 2 characters), hasToken},
   `discord` {host}, `pushover` {set}, `email` {host, port, implicitTls,
   username, hasPassword, from, to}}. **No stored secret is ever in it**:
   "Show my topic" is Act `phone-reveal` (the app shows it in its own
