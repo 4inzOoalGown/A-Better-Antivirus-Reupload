@@ -135,7 +135,10 @@ test('traps: each test, Recent files, canary tokens, a bait wallet key', async (
   assert.match(await text(o.page, '.trap[data-trap=clipboard] .tr-res'), /Hands off/);
   await o.page.waitForSelector('.trap[data-trap=clipboard] .tr-res[data-s=ok]');
   await o.page.locator('.trap[data-trap=miners] .tr-t .btn').click(); await o.page.waitForSelector('.trap[data-trap=miners] .tr-res[data-s=ok]');
-  assert.match(await text(o.page, '.trap[data-trap=miners]'), /fake miner/);
+  assert.match(await text(o.page, '.trap[data-trap=miners]'), /The trap works/);
+  assert.match(await o.page.locator('.trap[data-trap=clipboard] .tr-res').getAttribute('title'), /Your clipboard is back/, 'the whole story on hover');
+  // however long the CLI's words, the cards stay above the panels under them
+  assert.ok(await o.page.evaluate(() => Math.max(...[...document.querySelectorAll('.trap')].map(t => t.getBoundingClientRect().bottom)) <= document.querySelector('.s-canary').getBoundingClientRect().top));
   await o.page.locator('.s-recent .tog').click(); await o.page.waitForFunction(() => document.querySelector('.s-recent .tog').getAttribute('aria-checked') === 'true');
   // canary: a bad address is caught here, a good one is asked about first
   await o.page.locator('.s-canary input').fill('not an address'); await o.page.locator('.s-canary .btn').click();

@@ -1006,3 +1006,7 @@ body.touring .stage .screen{opacity:0!important;visibility:hidden!important;tran
 .sg-why b{display:inline;font-size:inherit;margin-left:4px}
 .s-learn.small{height:220px}
 #sp-protection .s-learn.small~.s-test{top:362px;height:466px}
+.s-traps{grid-template-rows:minmax(0,1fr)}
+.trap{min-height:0;overflow:hidden}
+.tr-res span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.pf-status span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
