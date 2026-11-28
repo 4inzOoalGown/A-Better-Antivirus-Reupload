@@ -29,7 +29,19 @@ medium-integrity browser process talks to the elevated host: every bridge
 message is a lower program asking an administrator's process to act.
 
 What still holds: the host process itself, its native dialogs, and the UAC
-prompt are out of reach. So the design that survives is:
+prompt are out of reach: no program running as the person can *answer* them.
+They can still be *read*, though (probed 2026-11-28 for PR #57, evidence in
+`~/aba-vm-lab/app-parity/review-fixes/`): with a MessageBox shown exactly as
+the app's `showPrivate` does (elevated process, `MessageBoxW` with
+MB_OK|MB_ICONINFORMATION|MB_TOPMOST|MB_SETFOREGROUND), an ordinary
+medium-integrity PowerShell found it by its title and got its whole text
+three ways: `GetWindowText` on its Static control, `WM_GETTEXT` through
+`SendMessageTimeout` (UIPI lets these through), and UI Automation (the
+element's Name). So a secret shown in the app's own window (a bait wallet's
+key, the ntfy topic, the canary tokens' links after uninstall) is out of the
+page, but not out of reach of same-user malware that watches for that window
+while it's open. Not redesigned (owner's call); the window only shrinks the
+time and the ways it can be taken. So the design that survives is:
 
 - the WebView shows only what may be seen by programs running as the person
   (no bait paths, no evidence content);
