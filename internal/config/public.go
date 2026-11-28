@@ -37,6 +37,9 @@ type Public struct {
 	// CutOff: of the open alerts, how many have their program cut off now
 	// (alerts.CutOff). Absent in files from services before v0.11.
 	CutOff *int `json:"cutOff,omitempty"`
+	// Waiting: of the open alerts, how many wait for an answer
+	// (alerts.Answers; a test waits for nothing). Absent before v0.11.
+	Waiting *int `json:"waiting,omitempty"`
 }
 
 // MakePublic boils config and state down to what's safe to show.

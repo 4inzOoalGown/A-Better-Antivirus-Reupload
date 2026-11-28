@@ -433,41 +433,10 @@ func blockedFor(st *config.State, id string) bool {
 	return false
 }
 
-// buttons are the answers an alert takes (the popup's choices).
+// buttons are the answers an alert takes (the popup's choices): see
+// alerts.Answers, which the locked view's count of waiting alerts shares.
 func (s *Source) buttons(a *alerts.Alert) []string {
-	out := []string{}
-	if a.Status != "open" || a.Test || a.Process == nil {
-		return out
-	}
-	st := s.state()
-	held := st.IsFrozen(a.ID) || blockedFor(st, a.ID)
-	isolated := st.Isolation != nil && st.Isolation.AlertID == a.ID
-	switch {
-	case a.Verdict.KeepRunning:
-		if held {
-			out = append(out, ButtonResume)
-		}
-	case a.Verdict.Host:
-		if held {
-			out = append(out, ButtonKill, ButtonResume)
-		}
-	case a.Kind == alerts.KindMiner:
-		if held {
-			out = append(out, ButtonKill, ButtonResume)
-		}
-	case a.Kind == alerts.KindRead || a.Kind == alerts.KindClipper || a.Kind == alerts.KindWrite || a.Kind == alerts.KindDelete:
-		if a.Process.Image == "" {
-			break
-		}
-		if held {
-			out = append(out, ButtonKill, ButtonResume)
-		}
-		out = append(out, ButtonTrust)
-	}
-	if isolated {
-		out = append(out, ButtonRelease)
-	}
-	return out
+	return alerts.Answers(a, s.state())
 }
 
 // ---- Caught + Full report ----
@@ -851,6 +820,11 @@ func LockedView(p *config.Public, version, alertID string, now time.Time) *Locke
 		out.Version = p.Version
 	}
 	out.Baits, out.BaitsHealthy, out.OpenAlerts = p.Baits, p.BaitsHealthy, p.OpenAlerts
+	if p.Waiting != nil {
+		// Alerts waiting for an answer, as Home counts them: an open test
+		// alert waits for nothing (the old count had them all).
+		out.OpenAlerts = *p.Waiting
+	}
 	out.Heartbeat = tp(p.Heartbeat)
 	out.Health = healthItems(p.Health)
 	out.Isolated = p.IsolatedSince != nil

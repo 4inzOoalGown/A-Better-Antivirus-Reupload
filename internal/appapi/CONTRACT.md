@@ -232,7 +232,10 @@ available, reason (why it doesn't fit this PC), health (planted only:
 
 For a person without administrator rights: `mode` "locked", `version`,
 `state`/`headline` (as Protection), `somethingFrozen` ("An administrator
-needs to decide"), `isolated`, `baits`, `baitsHealthy`, `openAlerts`,
+needs to decide"), `isolated`, `baits`, `baitsHealthy`, `openAlerts` (the
+alerts waiting for an answer, as Home's `waiting`: a safe test's open alert
+waits for nothing; the same rules as Home decide `state` and
+`somethingFrozen`, from the status file the service keeps),
 `heartbeat`, `health[]`, `alert` (the ID the app was opened for, nothing
 else about it). One button: "Open ABA" → `OpenElevated()`.
 
