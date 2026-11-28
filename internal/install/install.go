@@ -194,7 +194,10 @@ func Steps(o Options) []Step {
 				}
 			}
 			for _, p := range o.CustomBaits {
-				p = filepath.Clean(p)
+				p, err := baits.CustomPath(filepath.Clean(p), cfg.User)
+				if err != nil {
+					return "", fmt.Errorf("custom bait: %w", err)
+				}
 				cfg.Baits = append(cfg.Baits, config.BaitConfig{ID: CustomID(p), Path: p})
 			}
 			sec, _ = config.LoadSecrets()
@@ -424,7 +427,7 @@ func RenameBaits(cfg *config.Config) (string, error) {
 				if !ok || custom[id] || bs.Status == "retired" || (len(spec.RequiresAny) > 0) != dependentsFirst || !baits.Moved(bs, spec, cfg.User) {
 					continue
 				}
-				if baits.Remove(bs) != nil {
+				if baits.Remove(bs, cfg.User) != nil {
 					continue // stays where it is, and on record: see plantBaits
 				}
 				delete(st.Baits, id)
@@ -484,7 +487,7 @@ func plantBaits(cfg *config.Config, sec *config.Secrets) (string, error) {
 				if (len(spec.RequiresAny) > 0) != dependentsFirst || !drop(id) {
 					continue
 				}
-				if err := baits.Remove(bs); err != nil {
+				if err := baits.Remove(bs, cfg.User); err != nil {
 					// Keep it on record (and watched) rather than leave a decoy
 					// nobody knows about: the next change to the baits, or
 					// `aba bait remove` again, tries once more.
@@ -639,6 +642,10 @@ func UninstallSteps(purge bool) []Step {
 					canaryLinks = append(canaryLinks, t.ManageURL)
 				}
 			}
+			var u config.UserInfo // whose baits (no config: they stay, see baits.Remove)
+			if cfg, err := config.LoadConfig(); err == nil {
+				u = cfg.User
+			}
 			err := config.UpdateState(func(st *config.State) error {
 				// Baits that live inside another one (MetaMask inside a fake
 				// browser) first: a folder ABA made is only removed once it's
@@ -650,7 +657,7 @@ func UninstallSteps(purge bool) []Step {
 				inside := func(id string) bool { s, ok := baits.ByID(id); return ok && len(s.RequiresAny) > 0 }
 				sort.SliceStable(ids, func(i, j int) bool { return inside(ids[i]) && !inside(ids[j]) })
 				for _, id := range ids {
-					baits.Remove(st.Baits[id])
+					baits.Remove(st.Baits[id], u)
 					delete(st.Baits, id)
 					n++
 				}

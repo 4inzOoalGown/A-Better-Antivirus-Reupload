@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
+	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 )
 
 // The actions of PARITY.md beyond the first screens': how each is checked
@@ -121,6 +122,13 @@ func CustomBaitPath(p string) error {
 	if len(p) > 260 {
 		return errors.New("the path is too long")
 	}
+	for _, part := range strings.Split(p[3:], `\`) {
+		if err := paths.WinName(part); err != nil { // devices (NUL, COM1…), streams
+			return err
+		}
+	}
+	// (The CLI checks the rest where it plants it: in your own user folder,
+	// no 8.3 short names, junctions or links on the way; see baits.CustomPath.)
 	low := strings.ToLower(p)
 	if strings.Count(low, `\`) < 2 {
 		return errors.New("a bait goes in a folder, not at the top of a drive")

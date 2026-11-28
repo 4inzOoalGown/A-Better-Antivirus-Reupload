@@ -69,14 +69,35 @@ func AccessMaskIsDelete(mask uint32) bool { return mask&accessDelete != 0 }
 // WriteData, AppendData, Execute and DELETE by Everyone". Requires SeSecurityPrivilege (admin). Malware running as
 // the user can neither see nor remove this rule.
 func SetBaitAudit(path string) error {
-	if err := EnablePrivilege(SeSecurityPrivilege); err != nil {
-		return err
-	}
-	everyone, err := windows.CreateWellKnownSid(windows.WinWorldSid)
+	sacl, err := baitSACL()
 	if err != nil {
 		return err
 	}
-	sacl, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
+	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
+		windows.SACL_SECURITY_INFORMATION|windows.PROTECTED_SACL_SECURITY_INFORMATION, nil, nil, nil, sacl)
+}
+
+// SetBaitAuditHandle is SetBaitAudit on a file opened with
+// ACCESS_SYSTEM_SECURITY (so the rule goes on that very file, whatever its
+// path leads to by now).
+func SetBaitAuditHandle(h windows.Handle) error {
+	sacl, err := baitSACL()
+	if err != nil {
+		return err
+	}
+	return windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT,
+		windows.SACL_SECURITY_INFORMATION|windows.PROTECTED_SACL_SECURITY_INFORMATION, nil, nil, nil, sacl)
+}
+
+func baitSACL() (*windows.ACL, error) {
+	if err := EnablePrivilege(SeSecurityPrivilege); err != nil {
+		return nil, err
+	}
+	everyone, err := windows.CreateWellKnownSid(windows.WinWorldSid)
+	if err != nil {
+		return nil, err
+	}
+	return windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
 		AccessPermissions: BaitAuditMask,
 		AccessMode:        windows.SET_AUDIT_SUCCESS,
 		Inheritance:       windows.NO_INHERITANCE,
@@ -86,11 +107,6 @@ func SetBaitAudit(path string) error {
 			TrusteeValue: windows.TrusteeValueFromSID(everyone),
 		},
 	}}, nil)
-	if err != nil {
-		return err
-	}
-	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
-		windows.SACL_SECURITY_INFORMATION|windows.PROTECTED_SACL_SECURITY_INFORMATION, nil, nil, nil, sacl)
 }
 
 // ClearAudit removes all audit entries from the file's SACL.
@@ -101,6 +117,15 @@ func ClearAudit(path string) error {
 	// ACLFromEntries(nil, nil) dereferences a NULL ACL, so build an empty one
 	// by hand: an 8-byte header with revision 2 and zero entries.
 	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
+		windows.SACL_SECURITY_INFORMATION|windows.UNPROTECTED_SACL_SECURITY_INFORMATION, nil, nil, nil, EmptyACL())
+}
+
+// ClearAuditHandle is ClearAudit on a file opened with ACCESS_SYSTEM_SECURITY.
+func ClearAuditHandle(h windows.Handle) error {
+	if err := EnablePrivilege(SeSecurityPrivilege); err != nil {
+		return err
+	}
+	return windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT,
 		windows.SACL_SECURITY_INFORMATION|windows.UNPROTECTED_SACL_SECURITY_INFORMATION, nil, nil, nil, EmptyACL())
 }
 

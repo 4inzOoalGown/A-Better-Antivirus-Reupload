@@ -36,3 +36,17 @@ func TestUnderAndSame(t *testing.T) {
 		t.Errorf("Key(%q) = %q", in, Key(in))
 	}
 }
+
+func TestWinName(t *testing.T) {
+	for _, ok := range []string{"passwords.txt", "wallet.dat", "CONFIG", "COMMIT.txt", "LPT", "nul2.txt", "a b", "ABC~1.TXT", "x.y.z"} {
+		if err := WinName(ok); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"", ".", "..", "NUL", "nul.txt", "Nul .txt", "COM1", "com9.log", "LPT1", "COM¹", "CON", "CONIN$", "aux.dll",
+		"a:b", "x.txt:secret", "a\\b", "a/b", "a*", "a?", "a<b", "a|b", `a"b`, "trail.", "trail ", "tab\tname", strings.Repeat("a", 256)} {
+		if err := WinName(bad); err == nil {
+			t.Errorf("%q: allowed", bad)
+		}
+	}
+}

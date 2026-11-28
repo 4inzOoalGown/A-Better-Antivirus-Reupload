@@ -45,7 +45,7 @@ func TestRemoveWaitsForAReaderToLetGo(t *testing.T) {
 	h := holdNoDelete(t, f.Path)
 	go func() { time.Sleep(500 * time.Millisecond); windows.CloseHandle(h) }()
 	bs := &config.BaitState{ID: "custom-x", Files: []config.BaitFile{f}}
-	if err := Remove(bs); err != nil {
+	if err := Remove(bs, config.UserInfo{Profile: dir}); err != nil {
 		t.Fatalf("Remove: %v", err)
 	}
 	if _, err := os.Lstat(f.Path); !os.IsNotExist(err) {
@@ -63,7 +63,7 @@ func TestRemoveThatFailsKeepsWhatIsLeft(t *testing.T) {
 	h := holdNoDelete(t, held.Path)
 	defer windows.CloseHandle(h)
 	bs := &config.BaitState{ID: "decoy-x", Files: []config.BaitFile{gone, held}}
-	if err := Remove(bs); err == nil {
+	if err := Remove(bs, config.UserInfo{Profile: dir}); err == nil {
 		t.Fatal("Remove succeeded while a program kept the file open without sharing delete")
 	}
 	if len(bs.Files) != 1 || bs.Files[0].Path != held.Path {
