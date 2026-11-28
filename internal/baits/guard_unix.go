@@ -93,3 +93,21 @@ func CustomPath(p string, u config.UserInfo) (string, error) { return filepath.C
 
 // busy: a delete that failed with err may work in a moment.
 func busy(err error) bool { return !errors.Is(err, ErrRedirect) }
+
+// WriteNewFile makes file p with data, never over something that's there
+// already (os.ErrExist). (Windows: see guard_windows.go.)
+func WriteNewFile(u config.UserInfo, p string, data []byte) error { return newFS(u).writeNew(p, data) }
+
+// RemoveFile deletes file p.
+func RemoveFile(u config.UserInfo, p string) error { return os.Remove(p) }
+
+// Downloads is u's Downloads folder.
+func Downloads(u config.UserInfo) string {
+	if u.Downloads != "" {
+		return u.Downloads
+	}
+	if u.Profile != "" {
+		return filepath.Join(u.Profile, "Downloads")
+	}
+	return ""
+}

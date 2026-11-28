@@ -691,3 +691,37 @@ func CustomPath(p string, u config.UserInfo) (string, error) {
 func busy(err error) bool {
 	return errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_LOCK_VIOLATION)
 }
+
+// WriteNewFile makes file p (in a user folder of u's) with data, the way
+// baits are made: no junction or link on the way, never over something
+// that's there already (os.ErrExist), then handed to u.
+func WriteNewFile(u config.UserInfo, p string, data []byte) error {
+	fs := newFS(u)
+	if err := fs.writeNew(p, data); err != nil {
+		return err
+	}
+	fs.ownedBy(p)
+	return nil
+}
+
+// RemoveFile deletes file p in a user folder of u's, the same way.
+func RemoveFile(u config.UserInfo, p string) error { return newFS(u).remove(p) }
+
+// Downloads is u's Downloads folder, inside their profile: where Windows
+// keeps it for them if that's in their profile (it's theirs to move), else
+// the usual place. "" if their profile isn't known.
+func Downloads(u config.UserInfo) string {
+	prof := sysenv.ProfileDir(u.SID)
+	if prof == "" && u.SID == "" && testing.Testing() {
+		prof = u.Profile
+	}
+	if prof == "" {
+		return ""
+	}
+	if d := filepath.Clean(u.Downloads); u.Downloads != "" {
+		if parts, ok := below(d, prof); ok && len(parts) > 0 {
+			return d
+		}
+	}
+	return filepath.Join(prof, "Downloads")
+}

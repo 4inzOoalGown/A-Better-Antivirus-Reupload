@@ -16,6 +16,7 @@ import (
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
 	"github.com/vulnix0x4/a-better-antivirus/internal/autopsy"
+	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/install"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
@@ -166,7 +167,7 @@ func exportIOCCmd() *cobra.Command {
 				if out != "" {
 					return exitf("--downloads and --output: one or the other")
 				}
-				if abs, err = writeNew(downloadsDir(u), "aba-ioc-"+a.ID, ".json", b); err != nil {
+				if abs, err = writeNew(u, baits.Downloads(u), "aba-ioc-"+a.ID, ".json", b); err != nil {
 					return err
 				}
 			} else {
@@ -233,21 +234,12 @@ func recorderCmd() *cobra.Command {
 	}
 }
 
-// downloadsDir is the protected person's Downloads folder.
-func downloadsDir(u config.UserInfo) string {
-	if u.Downloads != "" {
-		return u.Downloads
-	}
-	if u.Profile != "" {
-		return filepath.Join(u.Profile, "Downloads")
-	}
-	return ""
-}
-
-// writeNew writes b to a new file name+ext in dir (name (2)+ext and so on
-// when it's taken): it never opens a file that's already there, whatever it
-// is (a link someone left there included).
-func writeNew(dir, name, ext string, b []byte) (string, error) {
+// writeNew writes b to a new file name+ext in dir, a folder of u's (name
+// (2)+ext and so on when it's taken): it never opens a file that's already
+// there, whatever it is (a link someone left there included), and on Windows
+// never follows a junction or link on the way (baits.WriteNewFile: ABA is an
+// administrator here, the folder is the person's).
+func writeNew(u config.UserInfo, dir, name, ext string, b []byte) (string, error) {
 	if dir == "" || !filepath.IsAbs(dir) {
 		return "", exitf("ABA doesn't know your Downloads folder")
 	}
@@ -260,20 +252,13 @@ func writeNew(dir, name, ext string, b []byte) (string, error) {
 		if i > 1 {
 			p = filepath.Join(dir, fmt.Sprintf("%s (%d)%s", name, i, ext))
 		}
-		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		err := baits.WriteNewFile(u, p, b)
 		if errors.Is(err, os.ErrExist) {
 			continue
 		}
 		if err != nil {
+			baits.RemoveFile(u, p) // (if it was made: a short write)
 			return "", err
-		}
-		_, werr := f.Write(b)
-		if cerr := f.Close(); werr == nil {
-			werr = cerr
-		}
-		if werr != nil {
-			os.Remove(p)
-			return "", werr
 		}
 		return p, nil
 	}

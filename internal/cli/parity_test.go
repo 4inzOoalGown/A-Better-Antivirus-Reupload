@@ -152,7 +152,8 @@ func TestParseActions(t *testing.T) {
 
 func TestWriteNew(t *testing.T) {
 	dir := t.TempDir()
-	p1, err := writeNew(dir, "aba-ioc-x", ".json", []byte("1"))
+	u := config.UserInfo{Profile: dir}
+	p1, err := writeNew(u, dir, "aba-ioc-x", ".json", []byte("1"))
 	if err != nil || filepath.Base(p1) != "aba-ioc-x.json" {
 		t.Fatal(p1, err)
 	}
@@ -162,7 +163,7 @@ func TestWriteNew(t *testing.T) {
 	if err := os.Symlink(target, filepath.Join(dir, "aba-ioc-x (2).json")); err != nil {
 		t.Skip("no symlinks here:", err)
 	}
-	p3, err := writeNew(dir, "aba-ioc-x", ".json", []byte("3"))
+	p3, err := writeNew(u, dir, "aba-ioc-x", ".json", []byte("3"))
 	if err != nil || filepath.Base(p3) != "aba-ioc-x (3).json" {
 		t.Fatal(p3, err)
 	}
@@ -172,10 +173,10 @@ func TestWriteNew(t *testing.T) {
 	if b, _ := os.ReadFile(p1); string(b) != "1" {
 		t.Fatal("overwrote the first")
 	}
-	if _, err := writeNew(filepath.Join(dir, "nope"), "a", ".json", nil); err == nil {
+	if _, err := writeNew(u, filepath.Join(dir, "nope"), "a", ".json", nil); err == nil {
 		t.Fatal("no folder: written")
 	}
-	if _, err := writeNew("relative", "a", ".json", nil); err == nil {
+	if _, err := writeNew(u, "relative", "a", ".json", nil); err == nil {
 		t.Fatal("relative folder: written")
 	}
 }
