@@ -249,7 +249,7 @@ export function createReport(app) {
     if (!r.ok) { toast(r.message || "Couldn't save it.", 'bad'); return; }
     const d = r.details || {}; const path = typeof d.path === 'string' ? d.path : ''; const text = d.ioc ? JSON.stringify(d.ioc, null, 2) : '';
     dialog('Saved a shareable file', [
-      h('p.dlg-note', 'What’s safe to share about this catch (the program’s fingerprint, where it sent, what it is): for a security forum, your IT person or an antivirus company. Nothing of yours is in it, and nothing was uploaded.'),
+      h('p.dlg-note', 'What’s safe to share about this catch (the program’s fingerprint, where it sent, what it is): for a security forum, your IT person or an antivirus company. Read it before you share it. Nothing was uploaded.'),
       h('div.ex-where', tile('save', COLORS.green, 't-lg'), h('div', h('b', 'In your Downloads folder'), h('p.mono.sel', path)), copyButton(app.bridge, () => path, 'Copy path')),
       text ? h('div.bf', h('div.bf-h', h('b', 'What’s in it'), copyButton(app.bridge, () => text, 'Copy it', 'sm ghost')), h('pre.well.sel', { tabindex: '0' }, text)) : null,
     ], { wide: true });

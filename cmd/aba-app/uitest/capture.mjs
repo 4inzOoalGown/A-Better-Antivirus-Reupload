@@ -118,6 +118,14 @@ if (mode === 'videos') {
     // the app opening on a catch
     'v4-open-on-catch': { q: 'home=frozen&open=1', dur: 8 },
     // the knob: alert only -> balanced -> strict
+    // the welcome tour, the first time ABA opens
+    'v6-welcome-tour': { q: 'home=protected&welcome=1&nophone=1', dur: 24, ev: [[5, () => document.querySelector('.wl-foot .btn.primary').click()], [9.5, () => document.querySelector('.wl-foot .btn.primary').click()], [14, () => document.querySelector('.wl-foot .btn.primary').click()], [18, () => document.querySelector('.wl-foot .btn.primary').click()]] },
+    // add a bait from the catalog, then see its gem appear on the web
+    'v7-add-bait': { q: 'home=protected&screen=baits', dur: 14, pre: 5, ev: [[1, () => document.querySelector('#baits .hd-btns .btn').click()], [4.5, () => document.querySelector('.cc[data-bait=atomic] .btn.primary').click()], [8, () => document.querySelector('.cc[data-bait=atomic] .lnk').click()]] },
+    // phone alerts: pick ntfy, type a topic, save, the test arrives
+    'v8-phone-setup': { q: 'home=protected&screen=settings&nophone=1', dur: 12, pre: 4, ev: [[.6, () => document.querySelector('.s-tabs button[data-tab=phone]').click()], [2.4, () => document.querySelector('.seg.chan button[data-v=ntfy]').click()],
+      [4, () => { const i = [...document.querySelectorAll('#sp-phone label.fl')].find(l => /^Topic/.test(l.textContent)).querySelector('input'); i.value = 'aba-k3m9q2x7wd-alerts'; i.dispatchEvent(new Event('input')); }],
+      [5.5, () => document.querySelector('.seg.tier button[data-v=critical]').click()], [7, () => document.querySelector('.pf-foot .btn.primary').click()]] },
     'v5-knob': { q: 'home=protected&screen=settings', dur: 8, pre: 5, ev: [[.6, () => document.querySelector('button[data-preset=alert]').click()], [2.8, () => document.querySelector('button[data-preset=balanced]').click()], [5, () => document.querySelector('button[data-preset=strict]').click()]] },
   };
   for (const name of (rest.length ? rest : Object.keys(plans))) {

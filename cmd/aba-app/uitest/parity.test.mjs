@@ -175,6 +175,7 @@ test('phone alerts: every channel, secrets only to phone-set and never shown aga
   await inp('Topic').fill('aba-my-own-topic-42'); await inp('Access token').fill(SECRETS.token); await inp('Server').fill('https://ntfy.example.org');
   await save(); await o.page.waitForSelector('.pf-status[data-s=ok]');
   assert.equal(await inp('Access token').inputValue(), '', 'the token field is cleared');
+  assert.equal(await inp('Topic').inputValue(), '', 'and the topic (it is stored masked)');
   // Discord: a bad address is stopped here
   await pick('discord'); await inp('Webhook address').fill('https://example.com/hook'); await save();
   assert.match(await text(o.page, '#sp-phone .fl.bad'), /whole webhook address/);
@@ -200,7 +201,7 @@ test('phone alerts: every channel, secrets only to phone-set and never shown aga
   assert.deepEqual(JSON.parse(calls[3][2]), { kind: 'email', minTier: 'warn', email: { host: 'smtp.example.com', port: 465, implicitTls: true, username: 'me@example.com', password: SECRETS.pass, from: '', to: 'me@example.com' } });
   // the secrets went into phone-set only: not on screen, not in a field, not copied, not anywhere else
   const left = await o.page.evaluate(() => document.body.innerText + '|' + [...document.querySelectorAll('input')].map(i => i.value + i.placeholder + i.getAttribute('value')).join('|') + '|' + JSON.stringify(window.__abaDev.calls.filter(c => !(c[0] === 'Act' && c[1] === 'phone-set'))));
-  for (const v of Object.values(SECRETS)) assert.ok(!left.includes(v), 'left behind: ' + v);
+  for (const v of [...Object.values(SECRETS), 'aba-my-own-topic-42']) assert.ok(!left.includes(v), 'left behind: ' + v);
   assert.equal(await o.page.locator('#sp-phone input[type=password]').evaluateAll(es => es.filter(e => e.value).length), 0);
   await o.done();
 });
@@ -288,7 +289,7 @@ test('add a bait from the catalog, your own file, remove and rename', async () =
   assert.match(await text(o.page, '#baits .hd'), /15 planted/);
   assert.equal(await o.page.locator('#tags .btag[data-bait=atomic]').count(), 1, 'a gem on the web');
   // remove it from its details, asked first
-  await o.page.locator('.b-detail .btn', { hasText: 'Remove' }).click(); assert.match(await text(o.page, '.dlg'), /Nothing of yours is touched/);
+  await o.page.locator('.b-detail .btn', { hasText: 'Remove' }).click(); assert.match(await text(o.page, '.dlg'), /takes the fake files of this bait away/);
   await o.page.locator('.dlg .btn.primary').click(); await toast(o.page, /Removed Atomic wallet/);
   await o.page.waitForFunction(() => /14 planted/.test(document.querySelector('#baits .hd').innerText));
   // new names for every bait
