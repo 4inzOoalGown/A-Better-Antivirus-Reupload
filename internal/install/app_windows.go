@@ -21,6 +21,7 @@ import (
 
 	"golang.org/x/sys/windows/registry"
 
+	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
@@ -180,7 +181,9 @@ func (e appEntry) removeAppShortcut() error {
 }
 
 // closeApp ends the installed app if it's open (it is about to be removed).
-// Its WebView2 processes end with it.
+// Its WebView2 processes end with it. The app that asked for this uninstall
+// (SpareCallingApp) is left open: it still has to show the canary tokens'
+// links, and it closes itself right after.
 func closeApp() {
 	snap, err := procinfo.Snapshot()
 	if err != nil {
@@ -188,6 +191,9 @@ func closeApp() {
 	}
 	n := 0
 	for pid := range snap {
+		if pid == sparedApp {
+			continue
+		}
 		if img, err := procinfo.ImagePath(pid); err == nil && isApp(img) {
 			procinfo.Kill(pid)
 			n++
@@ -198,15 +204,43 @@ func closeApp() {
 	}
 }
 
+// sparedApp is the app that runs this uninstall (0: none).
+var sparedApp uint32
+
+// SpareCallingApp: this uninstall was asked for in the app (aba uninstall
+// --from-app), which waits for its result to show the canary tokens' links
+// in a window of its own. If the program that started this one is indeed
+// the installed app, closeApp leaves it open (the app quits itself once the
+// links were shown, and the program folder goes when it has). Anything else
+// claiming to be the app gets nothing: all apps are closed as usual.
+func SpareCallingApp() bool {
+	parent := procinfo.ParentPID(uint32(os.Getpid()))
+	if parent == 0 {
+		return false
+	}
+	img, err := procinfo.ImagePath(parent)
+	if err != nil || !isApp(img) {
+		return false
+	}
+	sparedApp = parent
+	return true
+}
+
 // removeAppData deletes the app's WebView2 profile (%LocalAppData%\ABA\webview,
 // see appsec.WebViewDir) for every person on this PC who may have opened it.
 // It holds nothing ABA needs: a cache and the page's own storage.
 func removeAppData() (string, error) {
 	closeApp()
 	var errs []error
-	n := 0
-	for _, dir := range localAppDataDirs() {
-		removed, err := removeWebViewProfile(dir)
+	n, busyLeft := 0, 0
+	for _, u := range localAppDataUsers() {
+		removed, err := removeWebViewProfile(u)
+		if err != nil && sparedApp != 0 && removed {
+			// Most likely the open app's own (its browser holds it): the app
+			// deletes it itself as it closes (appsec.RemoveWebViewDir).
+			busyLeft++
+			continue
+		}
 		if err != nil {
 			errs = append(errs, err)
 		}
@@ -214,58 +248,68 @@ func removeAppData() (string, error) {
 			n++
 		}
 	}
+	msg := fmt.Sprintf("%d profile(s)", n)
 	if n == 0 {
-		return "there was none", errors.Join(errs...)
+		msg = "there was none"
 	}
-	return fmt.Sprintf("%d profile(s)", n), errors.Join(errs...)
+	if busyLeft > 0 {
+		msg += "; the open app's own goes when it closes"
+	}
+	return msg, errors.Join(errs...)
 }
 
-// removeWebViewProfile deletes <localAppData>\ABA\webview, and ABA's folder
+// removeWebViewProfile deletes <u.LocalAppData>\ABA\webview, and ABA's folder
 // there once it's empty. That folder belongs to the person, who can put a
-// junction or link anywhere in it: an administrator deleting through one
-// would delete whatever it points at. os.Root refuses to leave localAppData,
-// whatever is in the way.
-func removeWebViewProfile(localAppData string) (bool, error) {
-	root, err := os.OpenRoot(localAppData)
-	if err != nil {
-		return false, nil // no such profile folder
-	}
-	defer root.Close()
-	profile := filepath.Join(paths.ProductName, "webview")
-	if _, err := root.Lstat(profile); err != nil {
+// junction or link anywhere in it (or on the way to it): an administrator
+// deleting through one would delete whatever it points at. So it goes
+// through handles from the person's profile (baits.RemoveTreeFor): a
+// junction on the way is refused, one inside is deleted itself.
+func removeWebViewProfile(u config.UserInfo) (bool, error) {
+	if u.LocalAppData == "" {
 		return false, nil
 	}
+	aba := filepath.Join(u.LocalAppData, paths.ProductName)
+	profile := filepath.Join(aba, "webview")
+	tries := 10
+	if sparedApp != 0 {
+		tries = 2 // (the open app's own stays busy: no use waiting)
+	}
+	var removed bool
+	var err error
 	// The browser processes can take a moment to end after the app.
 	for try := 0; ; try++ {
-		err = root.RemoveAll(profile)
-		if err == nil || try == 9 {
+		removed, err = baits.RemoveTreeFor(u, profile)
+		if err == nil || !removed || try == tries-1 {
 			break
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
 	if err != nil {
-		return false, fmt.Errorf("%s: %w", filepath.Join(localAppData, profile), err)
+		return removed, err
 	}
-	root.Remove(paths.ProductName) // only if nothing else is in it
-	return true, nil
+	if removed {
+		baits.RemoveDirFor(u, aba) // only if nothing else is in it
+	}
+	return removed, nil
 }
 
-// localAppDataDirs lists where each person's %LocalAppData% is: the
+// localAppDataUsers lists each person's %LocalAppData% (with their SID): the
 // protected person's as setup found it, and the usual place in every
 // person's profile Windows knows of (from the registry: no folder on the PC
 // is listed or searched).
-func localAppDataDirs() []string {
-	var out []string
+func localAppDataUsers() []config.UserInfo {
+	var out []config.UserInfo
 	seen := map[string]bool{}
-	add := func(p string) {
-		if p == "" || seen[strings.ToLower(filepath.Clean(p))] {
+	add := func(u config.UserInfo) {
+		p := u.LocalAppData
+		if p == "" || u.SID == "" || seen[strings.ToLower(filepath.Clean(p))] {
 			return
 		}
 		seen[strings.ToLower(filepath.Clean(p))] = true
-		out = append(out, p)
+		out = append(out, u)
 	}
 	if cfg, err := config.LoadConfig(); err == nil {
-		add(cfg.User.LocalAppData)
+		add(cfg.User)
 	}
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList`, registry.ENUMERATE_SUB_KEYS)
 	if err != nil {
@@ -289,7 +333,7 @@ func localAppDataDirs() []string {
 		if x, err := registry.ExpandString(dir); err == nil {
 			dir = x
 		}
-		add(filepath.Join(dir, "AppData", "Local"))
+		add(config.UserInfo{SID: sid, Profile: dir, LocalAppData: filepath.Join(dir, "AppData", "Local")})
 	}
 	return out
 }

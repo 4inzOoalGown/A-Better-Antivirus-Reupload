@@ -75,8 +75,8 @@ var ParityCases = []ParityCase{
 	{"clipboard-key", "TJCnKsPa7y5okkXvQAidZBzqx3QyQ6sxMW", "", []string{"clipboard", "key", "--json", "--yes", "--", "TJCnKsPa7y5okkXvQAidZBzqx3QyQ6sxMW"}, ""},
 	{"clipboard-key", "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2", "", []string{"clipboard", "key", "--json", "--yes", "--", "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2"}, ""},
 	{"miners-test", "", "", []string{"miners", "test", "--json", "--yes"}, ""},
-	{"uninstall", "", "", []string{"uninstall", "--json", "--yes"}, ""},
-	{"uninstall", "", "purge", []string{"uninstall", "--purge", "--json", "--yes"}, ""},
+	{"uninstall", "", "", []string{"uninstall", "--from-app", "--json", "--yes"}, ""},
+	{"uninstall", "", "purge", []string{"uninstall", "--purge", "--from-app", "--json", "--yes"}, ""},
 }
 
 func TestParityCommands(t *testing.T) {
