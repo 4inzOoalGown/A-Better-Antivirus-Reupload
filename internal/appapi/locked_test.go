@@ -2,6 +2,7 @@ package appapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -74,21 +75,12 @@ func TestLockedStates(t *testing.T) {
 
 // publicOf is the status file the service writes for src (service.publish).
 func publicOf(src *Source) *config.Public {
-	open, cut := 0, 0
-	for _, a := range src.Alerts {
-		if a.Status == "open" {
-			open++
-			if alerts.CutOff(a, src.State) {
-				cut++
-			}
-		}
+	// What the service writes (alerts.CountsIn), of what Load reads.
+	list := src.Alerts
+	if len(list) > alerts.Window {
+		list = list[:alerts.Window]
 	}
-	waiting := 0
-	for _, a := range src.Alerts {
-		if len(alerts.Answers(a, src.State)) > 0 {
-			waiting++
-		}
-	}
+	open, waiting, cut := alerts.CountsOf(list, src.State)
 	p := config.MakePublic(src.Config, src.State, "v1", len(src.Alerts), open)
 	p.CutOff, p.Waiting = &cut, &waiting
 	return p
@@ -114,11 +106,27 @@ func TestLockedAgreesWithHome(t *testing.T) {
 		s.State.Frozen = nil // ended by itself; its internet is still cut
 		return s
 	}
+	// One that waits, behind more quiet ones than the status file used to
+	// count (it looked at 100, the app at 500).
+	manyQuiet := func() *Source {
+		s, _ := frozenSource(alerts.SentSome)
+		s.State.Frozen = nil
+		for i := 0; i < 150; i++ {
+			q := testCatch()
+			q.ID, q.Status, q.Time = fmt.Sprintf("20261127-%06d-q%03d", 160000+i, i), "closed", now.Add(-time.Duration(i)*time.Second)
+			s.Alerts = append([]*alerts.Alert{q}, s.Alerts...)
+		}
+		return s
+	}
+	if alerts.Window != maxAlerts {
+		t.Fatalf("the status file counts %d alerts, the app reads %d", alerts.Window, maxAlerts)
+	}
 	for _, c := range []struct {
 		name  string
 		src   *Source
 		state string
 	}{
+		{"waiting, behind 150 quiet alerts", manyQuiet(), "frozen"},
 		{"protected", protectedSource(), "protected"},
 		{"right after a safe test", afterTest(), "protected"},
 		{"frozen now", func() *Source { s, _ := frozenSource(alerts.SentSome); return s }(), "frozen"},

@@ -473,8 +473,13 @@ func List(limit int) ([]*Alert, error) {
 	return out, nil
 }
 
-// Counts returns how many alerts there are, and how many of the latest 100
-// are still open.
+// Window is how many of the newest alerts the app's screens read, and the
+// counts in the status file anyone may read (the locked view) look at: the
+// same ones, so the two say the same. History's twelve weeks, many times over.
+const Window = 500
+
+// Counts returns how many alerts there are, and how many of the newest
+// (Window) are still open.
 func Counts() (total, open int) {
 	total, open, _, _ = CountsIn(nil)
 	return total, open
@@ -485,22 +490,26 @@ func Counts() (total, open int) {
 // CutOff); both 0 when st is nil.
 func CountsIn(st *config.State) (total, open, waiting, cutOff int) {
 	all, _ := ids()
-	total = len(all)
-	for i, id := range all {
-		if i >= 100 {
-			break
+	list, _ := List(Window)
+	open, waiting, cutOff = CountsOf(list, st)
+	return len(all), open, waiting, cutOff
+}
+
+// CountsOf is CountsIn's counts of the alerts in list.
+func CountsOf(list []*Alert, st *config.State) (open, waiting, cutOff int) {
+	for _, a := range list {
+		if a.Status != "open" {
+			continue
 		}
-		if a, err := Load(id); err == nil && a.Status == "open" {
-			open++
-			if st != nil && CutOff(a, st) {
-				cutOff++
-			}
-			if st != nil && len(Answers(a, st)) > 0 {
-				waiting++
-			}
+		open++
+		if st != nil && CutOff(a, st) {
+			cutOff++
+		}
+		if st != nil && len(Answers(a, st)) > 0 {
+			waiting++
 		}
 	}
-	return total, open, waiting, cutOff
+	return open, waiting, cutOff
 }
 
 // Answers are the answers alert a waits for, in order (the popup's and the

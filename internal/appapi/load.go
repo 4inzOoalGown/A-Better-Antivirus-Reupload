@@ -57,9 +57,9 @@ func parseVersion(v string) ([3]int, bool) {
 	return out, true
 }
 
-// maxAlerts is how many alerts the app reads (newest first): History's
-// twelve weeks, many times over.
-const maxAlerts = 500
+// maxAlerts is how many alerts the app reads (newest first): the ones the
+// status file's counts are of too (alerts.Window).
+const maxAlerts = alerts.Window
 
 // Load reads everything the screens are built from (administrators only:
 // the data folder is closed to everyone else). version is the app's.
