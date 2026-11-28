@@ -452,15 +452,30 @@ func writeAll(h windows.Handle, data []byte) error {
 	return nil
 }
 
-// writeNew makes file p with data. It's never there already: if something
-// is by now, it's left as it is.
+// writeNew makes file p with data, handed to the person (on the handle that
+// made it: nothing swapped in at that name meanwhile gets it instead). It's
+// never there already: if something is by now, it's left as it is.
 func (f *bfs) writeNew(p string, data []byte) error {
-	h, _, err := f.open(p, windows.FILE_WRITE_DATA, windows.FILE_CREATE, windows.FILE_NON_DIRECTORY_FILE)
+	access, options := uint32(windows.FILE_WRITE_DATA), uint32(windows.FILE_NON_DIRECTORY_FILE)
+	// (The restore privilege, which an elevated installer and the service
+	// have, lets an owner be set that isn't the caller.)
+	own := f.sid != nil && winsec.EnablePrivilege("SeRestorePrivilege") == nil
+	if own {
+		access |= windows.WRITE_OWNER | windows.READ_CONTROL
+		options |= windows.FILE_OPEN_FOR_BACKUP_INTENT
+	}
+	h, _, err := f.open(p, access, windows.FILE_CREATE, options)
 	if err != nil {
 		return err
 	}
 	defer windows.CloseHandle(h)
-	return writeAll(h, data)
+	if err := writeAll(h, data); err != nil {
+		return err
+	}
+	if own && !f.ownedByPerson(h) {
+		windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, f.sid, nil, nil, nil)
+	}
+	return nil
 }
 
 // rewrite replaces what file p (a bait ABA made, handed to you since) holds.
@@ -533,8 +548,10 @@ func (f *bfs) setTimes(p string, created, accessed, written time.Time) {
 	}
 }
 
-// ownedBy makes the person the owner of p, when they aren't already. (Needs
-// the restore privilege, which an elevated installer and the service have.)
+// ownedBy makes the person the owner of p, when they aren't already: for a
+// folder ABA made, or a bait an older version made (writeNew hands over what
+// it makes itself). (Needs the restore privilege, which an elevated
+// installer and the service have.)
 func (f *bfs) ownedBy(p string) {
 	if f.sid == nil || winsec.EnablePrivilege("SeRestorePrivilege") != nil {
 		return
@@ -549,6 +566,10 @@ func (f *bfs) ownedBy(p string) {
 	}
 	windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, f.sid, nil, nil, nil)
 }
+
+// ownedNew: a file writeNew just made is handed over already, on the
+// handle that made it.
+func (f *bfs) ownedNew(string) {}
 
 // fileBasicInfo is FILE_BASIC_INFO (a zero time: left as it is).
 type fileBasicInfo struct {
@@ -697,12 +718,7 @@ func busy(err error) bool {
 // baits are made: no junction or link on the way, never over something
 // that's there already (os.ErrExist), then handed to u.
 func WriteNewFile(u config.UserInfo, p string, data []byte) error {
-	fs := newFS(u)
-	if err := fs.writeNew(p, data); err != nil {
-		return err
-	}
-	fs.ownedBy(p)
-	return nil
+	return newFS(u).writeNew(p, data)
 }
 
 // RemoveFile deletes file p in a user folder of u's, the same way.
