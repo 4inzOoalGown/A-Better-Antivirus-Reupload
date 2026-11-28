@@ -101,6 +101,11 @@ func ensureApp(ctx context.Context, version, dir string) (bool, error) {
 		return false, err
 	}
 	defer os.Remove(tmp)
+	// The download took a while: left out since (aba-app.off, ABA_NO_APP), or
+	// installed meanwhile? Then this one isn't wanted.
+	if !appWanted() || fileExists(appTarget()) {
+		return false, nil
+	}
 	if err := appInstall(tmp); err != nil {
 		return false, err
 	}
