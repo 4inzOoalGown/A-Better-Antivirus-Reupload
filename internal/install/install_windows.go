@@ -127,7 +127,7 @@ func deleteProgramFiles() (string, error) {
 	// Close leftover ABA processes (e.g. an alert popup nobody clicked).
 	if snap, err := procinfo.Snapshot(); err == nil {
 		for pid := range snap {
-			if img, err := procinfo.ImagePath(pid); err == nil && paths.Under(img, paths.InstallDir()) && pid != uint32(os.Getpid()) {
+			if img, err := procinfo.ImagePath(pid); err == nil && paths.Under(img, paths.InstallDir()) && pid != uint32(os.Getpid()) && pid != sparedApp {
 				procinfo.Kill(pid)
 			}
 		}

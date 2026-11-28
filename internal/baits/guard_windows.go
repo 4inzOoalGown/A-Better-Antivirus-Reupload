@@ -726,3 +726,77 @@ func Downloads(u config.UserInfo) string {
 	}
 	return filepath.Join(prof, "Downloads")
 }
+
+// MakeDirFor makes folder dir, and the folders on the way, in a user folder
+// of u's the way bait folders are made: part by part from their profile,
+// never through a junction or link.
+func MakeDirFor(u config.UserInfo, dir string) error {
+	_, err := newFS(u).mkdirAll(dir)
+	return err
+}
+
+// RemoveTreeFor deletes folder dir in a user folder of u's and everything in
+// it, through handles: dir is reached part by part from their profile (a
+// junction or link on the way: refused), and a junction or link inside it is
+// deleted itself, never followed. false: it wasn't there.
+func RemoveTreeFor(u config.UserInfo, dir string) (bool, error) {
+	f := newFS(u)
+	h, _, err := f.open(dir, windows.DELETE|windows.FILE_LIST_DIRECTORY, windows.FILE_OPEN, windows.FILE_DIRECTORY_FILE)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer windows.CloseHandle(h)
+	if err := removeIn(h, dir, 0); err != nil {
+		return true, err
+	}
+	if err := deleteOnHandle(h); err != nil {
+		return true, fmt.Errorf("%s: %w", dir, err)
+	}
+	return true, nil
+}
+
+// removeIn empties the folder open as h (FILE_LIST_DIRECTORY).
+func removeIn(h windows.Handle, p string, depth int) error {
+	if depth > 64 {
+		return fmt.Errorf("%s: too many folders deep", p)
+	}
+	ents, err := listDir(h)
+	if err != nil {
+		return fmt.Errorf("%s: %w", p, err)
+	}
+	var errs []error
+	for _, e := range ents {
+		cp := p + `\` + e.name
+		access := uint32(windows.DELETE)
+		if e.attrs&windows.FILE_ATTRIBUTE_DIRECTORY != 0 && e.attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+			access |= windows.FILE_LIST_DIRECTORY
+		}
+		// Opened as itself (FILE_OPEN_REPARSE_POINT): a junction or link is
+		// what gets deleted, not what it leads to.
+		c, _, err := ntOpen(h, e.name, access, windows.FILE_OPEN, 0, false)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", cp, err))
+			continue
+		}
+		t, err := attrs(c)
+		if err == nil && t.Attributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 && t.Attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 && access&windows.FILE_LIST_DIRECTORY != 0 {
+			err = removeIn(c, cp, depth+1)
+		}
+		if err == nil {
+			if err = deleteOnHandle(c); err != nil {
+				err = fmt.Errorf("%s: %w", cp, err)
+			}
+		}
+		windows.CloseHandle(c)
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// RemoveDirFor deletes folder dir in a user folder of u's if it's empty.
+func RemoveDirFor(u config.UserInfo, dir string) bool { return newFS(u).removeDir(dir) }
