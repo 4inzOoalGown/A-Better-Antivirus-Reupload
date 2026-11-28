@@ -917,6 +917,13 @@ func baitCmd() *cobra.Command {
 				return install.Reload()
 			}
 			p, _ := filepath.Abs(args[0])
+			// In your own user folder, reached without junctions or links, and
+			// if it's there already, yours (baits.CustomPath): checked again
+			// whenever ABA plants or puts it back.
+			p, err = baits.CustomPath(p, cfg.User)
+			if err != nil {
+				return exitf("%s can't be a bait: %v", args[0], err)
+			}
 			id := install.CustomID(p)
 			for _, b := range cfg.Baits {
 				if b.ID == id {

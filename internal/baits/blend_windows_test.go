@@ -166,14 +166,16 @@ func times(t *testing.T, path string) (created, accessed, written time.Time) {
 // used to have all three dates identical to the tick, inside a folder created
 // a moment ago: easy to tell from the real thing without tripping anything.
 func TestPlantedFilesLookUsed(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "discord")
+	tmp := t.TempDir()
+	fs := newFS(config.UserInfo{Profile: tmp})
+	root := filepath.Join(tmp, "discord")
 	leveldb := filepath.Join(root, "Local Storage", "leveldb")
 	os.MkdirAll(leveldb, 0o755)
 	files := []string{filepath.Join(leveldb, "000005.ldb"), filepath.Join(leveldb, "CURRENT"), filepath.Join(root, "settings.json")}
 	now := time.Now()
 	for _, f := range files {
 		os.WriteFile(f, []byte("x"), 0o644)
-		ageFile(f)
+		ageFile(fs, f)
 		c, a, w := times(t, f)
 		if !c.Before(now.Add(-29 * 24 * time.Hour)) {
 			t.Errorf("%s: created %v, should be at least a month ago", f, c)
@@ -185,7 +187,7 @@ func TestPlantedFilesLookUsed(t *testing.T) {
 			t.Errorf("%s: identical timestamps give a planted file away: %v / %v / %v", f, c, w, a)
 		}
 	}
-	ageTree(root, "")
+	ageTree(fs, root)
 	for _, dir := range []string{root, filepath.Join(root, "Local Storage"), leveldb} {
 		dc, _, _ := times(t, dir)
 		filepath.Walk(dir, func(p string, fi os.FileInfo, err error) error {
@@ -207,6 +209,7 @@ func TestPlantedFilesLookUsed(t *testing.T) {
 // created there. (They used to be the only "don't index" files in Documents.)
 func TestIndexingMatchesTheFolder(t *testing.T) {
 	dir := t.TempDir()
+	fs := newFS(config.UserInfo{Profile: filepath.Dir(dir)})
 	f := filepath.Join(dir, "passwords.txt")
 	os.WriteFile(f, []byte("x"), 0o644)
 	attrs := func(p string) uint32 {
@@ -230,12 +233,12 @@ func TestIndexingMatchesTheFolder(t *testing.T) {
 	const noIndex = windows.FILE_ATTRIBUTE_NOT_CONTENT_INDEXED
 	set(dir, false)
 	set(f, true) // what older versions did
-	indexedLikeFolder(f)
+	fs.indexedLikeFolder(f)
 	if attrs(f)&noIndex != 0 {
 		t.Fatal("a bait in an indexed folder is still marked \"don't index\"")
 	}
 	set(dir, true) // e.g. AppData
-	indexedLikeFolder(f)
+	fs.indexedLikeFolder(f)
 	if attrs(f)&noIndex == 0 {
 		t.Fatal("a bait in a non-indexed folder should match it")
 	}
@@ -263,7 +266,7 @@ func TestBlendUpgradesAnOlderInstall(t *testing.T) {
 			data = empty
 		}
 		os.WriteFile(f.Path, data, 0o644)
-		setTimes(f.Path, old, old, old)
+		newFS(u).setTimes(f.Path, old, old, old)
 		fi, _ := os.Stat(f.Path)
 		bs.Files = append(bs.Files, config.BaitFile{Path: f.Path, Created: true, Size: fi.Size(), ModTime: fi.ModTime()})
 	}

@@ -138,6 +138,8 @@ func TestParityRefused(t *testing.T) {
 		{"bait-add-file", "", `\\server\share\x.txt`}, {"bait-add-file", "", `\\?\C:\Users\x.txt`}, {"bait-add-file", "", `C:\Users\sam\x.txt:ads`},
 		{"bait-add-file", "", `C:\Users\sam\x.txt.`}, {"bait-add-file", "", `C:\Users\sam\` + strings.Repeat("a", 260)},
 		{"bait-add-file", "", "C:\\Users\\sam\\x\x00.txt"}, {"bait-add-file", "", `C:\Users\sam\\x.txt`},
+		{"bait-add-file", "", `C:\Users\sam\NUL`}, {"bait-add-file", "", `C:\Users\sam\Documents\com1.txt`}, {"bait-add-file", "", `C:\Users\sam\Con .log`},
+		{"bait-add-file", "", `C:\Users\sam\\.\x.txt`},
 		{"bait-remove", "", ""}, {"bait-remove", "telegram", ""}, {"bait-remove", "../state", ""}, {"bait-remove", "discord", "x"},
 		{"bait-rename", "", "x"},
 		// responses
