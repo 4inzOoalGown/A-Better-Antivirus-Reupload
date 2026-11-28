@@ -108,7 +108,7 @@ jobs:
           Copy-Item "$dir\debug.log" reports\debug-admin.txt -ErrorAction SilentlyContinue
           Get-Content reports\debug-admin.txt | Select-String -NotMatch '^\s|^goroutine|^created|^$' | Select -First 30
           Get-Content reports\st-admin.json
-          if (Test-Path reports\ignored.json, reports\ignored.txt) { throw 'the elevated app wrote where it was told' }
+          if ((Test-Path reports\ignored.json) -or (Test-Path reports\ignored.txt)) { throw 'the elevated app wrote where it was told' }
           if ($p.ExitCode -ne 0) { throw "self-test failed (exit $($p.ExitCode))" }
 
       # medium.exe -lua: the program's token loses its administrator rights,
