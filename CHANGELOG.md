@@ -10,7 +10,8 @@
   **History** (every alert), **Baits** (each bait and whether it's armed) and **Settings** (how strict ABA is, the
   traps, automatic updates).
 - **It opens by itself when ABA catches something**, on the alert, with a small notification that names no files.
-  You no longer need to find the popup or the browser page.
+  You no longer need to find the popup or the browser page. If the app can't open (say a WebView2 update broke it),
+  you get the popup instead, with its answer buttons.
 - **In the Start menu it's called "ABA"**, and it's the only ABA entry there: it replaces "A Better Antivirus" (the
   terminal dashboard) and "ABA reports". `aba` in a terminal works as before.
 - **Opening it asks for the Windows admin approval**, every time, because it shows what only administrators may see
@@ -24,6 +25,13 @@
   the release's signed checksum list like ABA itself.
 - **Don't want it?** Install with the PowerShell command and `$env:ABA_NO_APP = '1'` first: you get ABA without the
   app (and the two old Start menu entries), and updates leave it out too.
+
+**Security**
+
+- ABA run as administrator (the app, `aba` in an admin terminal, setup) now finds Windows, Program Files and
+  ProgramData from the machine's own settings, not from environment variables. Your environment variables are
+  yours (and any program's running as you) to change, and Windows hands them to what you run as administrator: a
+  program could have pointed an elevated ABA at a data folder of its own.
 
 ## v0.10.2
 
