@@ -217,7 +217,7 @@ func TestLab(t *testing.T) {
 	// ---- baits ----
 	var add string
 	for _, it := range cat.Items {
-		if it.Available && !it.Planted && it.Category != "Browsers" {
+		if it.Available && !it.Planted {
 			add = it.ID
 			break
 		}
@@ -284,7 +284,7 @@ func TestLab(t *testing.T) {
 			t.Error("learn-trust added no rule")
 		}
 	} else {
-		t.Log("no suggestions (run guest\\catch.ps1 first)")
+		t.Error("no suggestions (have a program that isn't ABA read a bait first)")
 	}
 	act(ActLearnTrust, "", "000000000000", false)
 	act(ActRelease, "", "", true)
