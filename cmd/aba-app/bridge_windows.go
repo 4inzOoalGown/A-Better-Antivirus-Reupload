@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -184,7 +183,13 @@ func (p *API) Pending() string {
 
 var openMu sync.Mutex
 
-func openRequestFile() string { return filepath.Join(paths.AppDir(), "open-request.json") }
+// openRequestFile is this session's: the single-instance lock is per session,
+// so is the hand-over (another person's app must not take this one's alert).
+func openRequestFile() string {
+	var sess uint32
+	windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &sess)
+	return paths.AppOpenRequestFile(sess)
+}
 
 type openRequest struct {
 	Alert string    `json:"alert"`
