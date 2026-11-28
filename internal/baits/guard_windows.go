@@ -180,6 +180,11 @@ const (
 // ntOpen opens name in dir (one part, relative to the handle). Unless plain,
 // a reparse point at name is opened itself, not followed.
 func ntOpen(dir windows.Handle, name string, access, disposition, options uint32, plain bool) (windows.Handle, uintptr, error) {
+	return ntOpenShare(dir, name, access, disposition, options, shareAll, plain)
+}
+
+// ntOpenShare is ntOpen letting others only share (FILE_SHARE_*) access.
+func ntOpenShare(dir windows.Handle, name string, access, disposition, options, share uint32, plain bool) (windows.Handle, uintptr, error) {
 	u, err := windows.NewNTUnicodeString(name)
 	if err != nil {
 		return 0, 0, err
@@ -192,7 +197,7 @@ func ntOpen(dir windows.Handle, name string, access, disposition, options uint32
 	}
 	var iosb windows.IO_STATUS_BLOCK
 	var h windows.Handle
-	st := windows.NtCreateFile(&h, access|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE, &oa, &iosb, nil, windows.FILE_ATTRIBUTE_NORMAL, shareAll, disposition, options, 0, 0)
+	st := windows.NtCreateFile(&h, access|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE, &oa, &iosb, nil, windows.FILE_ATTRIBUTE_NORMAL, share, disposition, options, 0, 0)
 	if st != nil {
 		s, ok := st.(windows.NTStatus)
 		if !ok {
@@ -816,3 +821,46 @@ func removeIn(h windows.Handle, p string, depth int) error {
 
 // RemoveDirFor deletes folder dir in a user folder of u's if it's empty.
 func RemoveDirFor(u config.UserInfo, dir string) bool { return newFS(u).removeDir(dir) }
+
+// HoldDir opens folder dir in a user folder of u's the bfs way (part by part
+// from their profile, no junction or link on the way) and keeps it open
+// until release, letting others read and write in it but not rename or
+// delete it; and while something in a folder is open, Windows doesn't let
+// that folder be renamed either, nor any folder above it. So a call that
+// can only take a path (SetNamedSecurityInfo, which passes an inherited
+// audit rule on to the files in the folder) made before release reaches
+// this very folder, not one swapped in for it.
+//
+// What's left: the folder emptied and made a junction itself while held
+// (only an empty folder can be one). The flight recorder's audit rule, the
+// one thing set this way, would then audit reads of another folder's
+// files: noise in the Security log, no access to anything (and the service
+// takes a rule off a folder that logs too much: tooBusy).
+func HoldDir(u config.UserInfo, dir string) (release func(), err error) {
+	f := newFS(u)
+	pd, name, err := f.parent(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(pd)
+	h, _, err := ntOpenShare(pd, name, windows.FILE_TRAVERSE, windows.FILE_OPEN, windows.FILE_DIRECTORY_FILE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, false)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", dir, err)
+	}
+	if err := noRedirect(h, dir); err != nil {
+		windows.CloseHandle(h)
+		return nil, err
+	}
+	return func() { windows.CloseHandle(h) }, nil
+}
+
+// OnHeldDir runs fn(dir) while dir is held (HoldDir).
+func OnHeldDir(u config.UserInfo, dir string, fn func(string) error) error {
+	release, err := HoldDir(u, dir)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return fn(dir)
+}
