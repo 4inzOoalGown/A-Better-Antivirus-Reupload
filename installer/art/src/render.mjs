@@ -29,7 +29,11 @@ for (const [w, h] of (opts.only === 'icon' ? [] : big.filter(b => !opts.w || opt
 for (const s of (opts.only === 'welcome' ? [] : small.filter(b => !opts.s || opts.s.includes(b)))) {
   const tmp = path.join(OUT, `_i${s}.png`);
   save(await page.evaluate(([s, o]) => window.renderIcon(s, o), [s * 4, opts.icon || {}]), tmp);
-  execFileSync('magick', [tmp, '-filter', 'Lanczos', '-resize', `${s}x${s}!`, '-strip', `PNG32:${path.join(OUT, `header-${s}.png`)}`]); fs.rmSync(tmp); quant(path.join(OUT, `header-${s}.png`));
+  // Fully transparent pixels get the gem's ice blue (still invisible): Setup
+  // scales this picture a little, and blending in their default black would
+  // draw a dark rim around the gem. No palette here: it would undo that.
+  execFileSync('magick', [tmp, '-filter', 'Lanczos', '-resize', `${s}x${s}!`, '-background', '#a6dbff', '-alpha', 'background', '-strip', `PNG32:${path.join(OUT, `header-${s}.png`)}`]); fs.rmSync(tmp);
+  execFileSync('oxipng', ['-o', '4', '--strip', 'all', '-q', path.join(OUT, `header-${s}.png`)]);
   console.log('icon', s);
 }
 await browser.close(); server.close();
