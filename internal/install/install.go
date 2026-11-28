@@ -615,9 +615,24 @@ func CopyFile(src, dst string) error {
 
 // ---- Uninstall ----
 
-// UninstallSteps removes ABA. Alerts and logs are kept unless purge.
+// CanaryLinks are the pages where the canary tokens ABA made are turned off:
+// to show the person (privately: each link manages its token) before
+// uninstalling deletes them with the secrets file.
+func CanaryLinks() []string {
+	var out []string
+	if s, err := config.LoadSecrets(); err == nil {
+		for _, t := range s.Canary.Tokens {
+			if t.ManageURL != "" {
+				out = append(out, t.ManageURL)
+			}
+		}
+	}
+	return out
+}
+
+// UninstallSteps removes ABA. Alerts and logs are kept unless purge. (The
+// canary tokens' links: CanaryLinks, beforehand.)
 func UninstallSteps(purge bool) []Step {
-	var canaryLinks []string
 	steps := []Step{
 		{Name: "Stopping and removing the service", Run: func() (string, error) { return "", svcctl.Delete() }},
 		{Name: "Removing the miner trap", Run: func() (string, error) {
@@ -637,11 +652,6 @@ func UninstallSteps(purge bool) []Step {
 		}},
 		{Name: "Removing baits", Run: func() (string, error) {
 			n := 0
-			if s, err := config.LoadSecrets(); err == nil {
-				for _, t := range s.Canary.Tokens {
-					canaryLinks = append(canaryLinks, t.ManageURL)
-				}
-			}
 			var u config.UserInfo // whose baits (no config: they stay, see baits.Remove)
 			if cfg, err := config.LoadConfig(); err == nil {
 				u = cfg.User
@@ -681,11 +691,7 @@ func UninstallSteps(purge bool) []Step {
 				paths.AppWelcomedFile()} { // (a new install has its welcome tour again)
 				os.Remove(f)
 			}
-			msg := "kept alert history in " + paths.DataDir()
-			if len(canaryLinks) > 0 {
-				msg += ". Deactivate your canary tokens at: " + strings.Join(canaryLinks, " , ")
-			}
-			return msg, nil
+			return "kept alert history in " + paths.DataDir(), nil
 		}},
 	}...)
 	return steps

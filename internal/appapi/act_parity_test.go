@@ -279,3 +279,34 @@ func TestSettingsKeepSecrets(t *testing.T) {
 		}
 	}
 }
+
+// Uninstalling from the app: the canary tokens' links (each manages its
+// token) go to the app's own window, never the page; an older CLI that put
+// them in its message doesn't get them through either.
+func TestUninstallKeepsCanaryLinksOffThePage(t *testing.T) {
+	const link = "https://canarytokens.org/manage?token=abc123secret&auth=f00dfeed"
+	for _, out := range []string{
+		`{"ok":true,"message":"Removing A Better Antivirus\nCleaning up data kept alert history in C:\\ProgramData\\x\nA Better Antivirus is uninstalled.","details":{"canaryLinks":["` + link + `"]}}`,
+		`{"ok":true,"message":"Cleaning up data kept alert history. Deactivate your canary tokens at: ` + link + `\nA Better Antivirus is uninstalled."}`,
+	} {
+		a := &Actor{CLI: `C:\aba.exe`, Exists: parityExists, Run: func(ctx context.Context, exe string, as []string, stdin []byte, line func(string)) error {
+			line(out)
+			return nil
+		}}
+		for _, arg := range []string{"", "purge"} {
+			res := a.Act("uninstall", "", arg)
+			page, _ := json.Marshal(res)
+			if strings.Contains(string(page), "abc123secret") || strings.Contains(string(page), "canarytokens.org") {
+				t.Fatalf("the page would get a canary link: %s", page)
+			}
+			for _, ev := range a.Progress().Events {
+				if strings.Contains(ev.Text, "abc123secret") {
+					t.Fatal("a canary link is in the progress events")
+				}
+			}
+			if strings.Contains(out, `"canaryLinks"`) && (res.Private == nil || !strings.Contains(res.Private.Text, link)) {
+				t.Fatalf("the links aren't shown privately: %+v", res)
+			}
+		}
+	}
+}
