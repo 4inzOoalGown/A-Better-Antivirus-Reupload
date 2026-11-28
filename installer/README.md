@@ -27,6 +27,7 @@ protects the PC the same; what it catches shows in a small window instead of the
 | File | What it is |
 |---|---|
 | `aba.iss` | The Inno Setup script: pages, wording, and the call to `aba.exe install`. |
+| `art/` | Setup's pictures and icon (the ABA app's dark look), and how they're rendered. See `art/README.md`. |
 | `build/` | `go run ./installer/build`: compiles `aba.iss`. GoReleaser calls it once per built `aba.exe` and `aba-app.exe` (`-app`). |
 | `get-inno.ps1` | Fetches the Inno Setup compiler (one fixed version, SHA-256 checked, no admin rights). |
 | `verify.ps1` | Checks a GoReleaser `dist\` folder: the installer is in `SHA256SUMS.txt` and holds the published `aba.exe` files. |
@@ -104,6 +105,8 @@ dist\installer\ABA-Setup-preview.exe /PREVIEWWEBVIEW2=missing  # the WebView2 pa
 
 ## Changing things
 
+- **The look** (always dark, ABA's colors, the pictures) is the `[Setup]` section of `aba.iss` plus `art/`.
+  Setup turns its own colors off in a Windows high-contrast theme, and the green headline follows.
 - **Wording** is in `aba.iss`. Same rules as everywhere (CONTRIBUTING.md): plain words, short sentences, say
   what happened and what to do next. The "What Setup changes on your PC" page mirrors the README's table of
   the same name: change them together.
