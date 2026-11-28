@@ -231,3 +231,32 @@ func TestCustomPathShapes(t *testing.T) {
 		t.Errorf("the folder ABA made is still there (%v)", err)
 	}
 }
+
+// export-ioc --downloads writes into the person's Downloads as an
+// administrator: not through a junction, and not to a Downloads they "moved"
+// out of their profile (that's HKCU: theirs to set to anywhere).
+func TestWriteNewFileInDownloads(t *testing.T) {
+	u, outside := guardSetup(t)
+	u.Downloads = outside
+	d := Downloads(u)
+	if !strings.EqualFold(d, filepath.Join(u.Profile, "Downloads")) {
+		t.Fatalf("Downloads = %s, want the one in the profile", d)
+	}
+	junction(t, d, outside)
+	if err := WriteNewFile(u, filepath.Join(d, "aba-ioc-x.json"), []byte("{}")); !errors.Is(err, ErrRedirect) {
+		t.Errorf("WriteNewFile through a junction: %v", err)
+	}
+	empty(t, outside)
+	os.Remove(d)
+	os.Mkdir(d, 0o755)
+	p := filepath.Join(d, "aba-ioc-x.json")
+	if err := WriteNewFile(u, p, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteNewFile(u, p, []byte("again")); !errors.Is(err, os.ErrExist) {
+		t.Errorf("second write: %v, want ErrExist", err)
+	}
+	if b, _ := os.ReadFile(p); string(b) != "{}" {
+		t.Errorf("file = %q", b)
+	}
+}
