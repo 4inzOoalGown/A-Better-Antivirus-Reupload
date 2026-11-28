@@ -158,7 +158,10 @@ export function createSettings(app) {
     const b = button(label, { icon: 'play', cls: 'sm ghost', onClick: async () => {
       fill(out, spinner(), h('span', warnText)); out.dataset.s = 'run';
       const r = await app.bridge.act(kind);
-      out.dataset.s = r.ok ? 'ok' : 'bad'; fill(out, line(r.ok ? 'check' : 'warn'), h('span', r.message || (r.ok ? 'Caught.' : "The test didn't finish.")));
+      // (the CLI tells the whole story, step by step: the card says how it ended, the rest is on hover)
+      const msg = r.message || (r.ok ? '' : "The test didn't finish.");
+      out.dataset.s = r.ok ? 'ok' : 'bad'; out.title = msg;
+      fill(out, line(r.ok ? 'check' : 'warn'), h('span', r.ok ? 'Caught it. The trap works.' : msg));
       app.reload('settings', true);
     } });
     return h('div.tr-t', b, out);
@@ -295,7 +298,7 @@ export function createSettings(app) {
     await confirmDialog('Turn phone alerts off?', 'Alerts still show on this PC. You can set them up again any time.', { yes: 'Turn them off', icon: 'bell', color: COLORS.amber,
       doIt: async () => { const r = await app.bridge.act('phone-off'); if (r.ok) { status('', ''); toast(r.message || 'Phone alerts are off.', 'ok'); app.reload('settings', true); } return r; } });
   }
-  function status(s, t) { pfStatus.dataset.s = s; fill(pfStatus, s === 'run' ? spinner() : s ? line(s === 'ok' ? 'check' : 'warn') : null, t ? h('span', t) : null); }
+  function status(s, t) { pfStatus.dataset.s = s; pfStatus.title = t || ''; fill(pfStatus, s === 'run' ? spinner() : s ? line(s === 'ok' ? 'check' : 'warn') : null, t ? h('span', t) : null); }
   // the phone on the right shows what an alert will look like
   function preview() {
     const ph = S.phone; const on = ph.on; const v = via || ph.via || 'ntfy';
