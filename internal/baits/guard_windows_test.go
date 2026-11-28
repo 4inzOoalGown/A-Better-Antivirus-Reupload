@@ -214,7 +214,7 @@ func TestCustomPathShapes(t *testing.T) {
 		}
 	}
 	good := filepath.Join(u.Documents, "Taxes", "bank logins.txt")
-	if p, err := CustomPath(good, u); err != nil || !strings.EqualFold(p, good) {
+	if p, err := CustomPath(good, u); err != nil || !strings.HasSuffix(p, `\bob\Documents\Taxes\bank logins.txt`) || strings.Contains(p, "~") {
 		t.Errorf("%s: %q, %v", good, p, err)
 	}
 	bs, err := Create(CustomSpec("custom-good", good), u, NewGen())

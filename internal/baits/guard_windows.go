@@ -590,7 +590,8 @@ func (f *bfs) sacl(p string, set func(windows.Handle) error) error {
 	if err := winsec.EnablePrivilege(winsec.SeSecurityPrivilege); err != nil {
 		return err
 	}
-	h, _, err := f.open(p, windows.ACCESS_SYSTEM_SECURITY, windows.FILE_OPEN, windows.FILE_NON_DIRECTORY_FILE)
+	// (SetSecurityInfo reads what's there first: READ_CONTROL too.)
+	h, _, err := f.open(p, windows.ACCESS_SYSTEM_SECURITY|windows.READ_CONTROL, windows.FILE_OPEN, windows.FILE_NON_DIRECTORY_FILE)
 	if err != nil {
 		return err
 	}
