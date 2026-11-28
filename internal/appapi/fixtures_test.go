@@ -112,6 +112,10 @@ func TestFixtures(t *testing.T) {
 				t.Fatalf("%v (write the fixtures with go test -update)", err)
 			}
 			want = bytes.ReplaceAll(want, []byte("\r\n"), []byte("\n"))
+			if runtime.GOOS == "linux" {
+				// Linux vouches for a program by its package, not a signature.
+				got = bytes.ReplaceAll(got, []byte("from the package "), []byte("signed by "))
+			}
 			if runtime.GOOS == "windows" {
 				if !bytes.Equal(got, want) {
 					t.Errorf("%s changed; if on purpose, go test -update and say so in CONTRACT.md\n%s", file, diffHint(got, want))
