@@ -131,13 +131,18 @@ func (p *API) Act(kind, id, arg string) appapi.Result {
 	}
 	res := actor.Act(kind, id, arg)
 	if res.Private != nil {
-		// A secret (a bait wallet's key, the ntfy topic): shown by the app
-		// itself, in a window the page's processes can't read (they run with
-		// the person's ordinary rights; see docs/app-phase0.md).
-		if err := showPrivate(res.Private.Title, res.Private.Text); err != nil {
+		// A secret (a bait wallet's key, the ntfy topic, the canary tokens'
+		// links after uninstall): shown by the app itself, in a window of its
+		// own, never handed to the page (its processes run with the person's
+		// ordinary rights; see docs/app-phase0.md).
+		err := showPrivate(res.Private.Title, res.Private.Text)
+		res.Private = nil
+		switch {
+		case err != nil && kind == appapi.ActUninstall: // done all the same
+			res.Message += "\nCouldn't show the canary tokens' links (" + err.Error() + ")."
+		case err != nil:
 			return appapi.Result{OK: false, Message: "Couldn't show it: " + err.Error()}
 		}
-		res.Private = nil
 	}
 	if kind == appapi.ActUninstall && res.OK {
 		// ABA is gone: so is the app, once the page has said so.

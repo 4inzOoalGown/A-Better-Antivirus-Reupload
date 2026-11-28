@@ -464,6 +464,39 @@ func keepKey(res Result) Result {
 		Private: &Private{Title: "Private key of a bait address", Text: "Bait address " + d.Address + " (" + d.Coin + ")\n\nPrivate key:\n" + d.Key + "\n\n" + d.How + "\nAnyone with this key can take what's there: don't share it."}}
 }
 
+// keepLinks takes the canary tokens' links out of what the page gets after
+// uninstall (each one manages its token: whoever has it can turn it off, or
+// read who tripped it): the app shows them in a window of its own. No line
+// with a link in it reaches the page, whatever the CLI said.
+func keepLinks(res Result) Result {
+	raw, _ := res.Details.(json.RawMessage)
+	var d struct {
+		CanaryLinks []string `json:"canaryLinks"`
+	}
+	json.Unmarshal(raw, &d)
+	var lines []string
+	for _, l := range strings.Split(res.Message, "\n") {
+		if !strings.Contains(l, "://") {
+			lines = append(lines, l)
+		}
+	}
+	res.Message = strings.Join(lines, "\n")
+	res.Details = nil
+	if len(d.CanaryLinks) == 0 {
+		return res
+	}
+	res.Details = map[string]any{"canaryLinks": len(d.CanaryLinks), "shown": true}
+	res.Message += "\nYour canary tokens' links are shown in a window of their own: open each to turn its token off."
+	var b strings.Builder
+	b.WriteString("ABA is uninstalled, but the canary tokens it made still alert until you turn them off. Open each link in your browser:\n\n")
+	for _, l := range d.CanaryLinks {
+		b.WriteString(l + "\n")
+	}
+	b.WriteString("\nAnyone with one of these links can manage that token: keep them to yourself.")
+	res.Private = &Private{Title: "Turn off your canary tokens", Text: b.String()}
+	return res
+}
+
 // reveal is phone-reveal: the ntfy topic, for the app's own window.
 func (a *Actor) reveal(id, arg string) Result {
 	if id != "" || arg != "" {

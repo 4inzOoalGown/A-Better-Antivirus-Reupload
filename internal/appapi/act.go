@@ -324,6 +324,9 @@ func (a *Actor) Act(kind, id, arg string) Result {
 	if kind == ActClipboardKey {
 		res = keepKey(res)
 	}
+	if kind == ActUninstall {
+		res = keepLinks(res)
+	}
 	a.mu.Lock()
 	a.events = append(a.events, Event{Event: "done", Text: firstLine(res.Message), Time: time.Now()})
 	a.mu.Unlock()
