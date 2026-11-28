@@ -291,10 +291,20 @@ func (s *server) publish() {
 	s.pubMu.Lock()
 	defer s.pubMu.Unlock()
 	st, _ := config.LoadState()
-	total, open := alerts.Counts()
-	if err := config.SavePublic(config.MakePublic(cfg, st, Version, total, open)); err != nil {
+	total, open, cut := alerts.CountsIn(st)
+	p := config.MakePublic(cfg, st, Version, total, open)
+	p.CutOff = &cut
+	if err := config.SavePublic(p); err != nil {
 		s.log.Printf("status file: %v", err)
 	}
+}
+
+// afterRelease: the CLI took frozen programs off the record (resumed,
+// killed, released): let go of the holds on them, and say so in the status
+// anyone may read right away (the locked view reads only that).
+func (s *server) afterRelease() {
+	s.safe("holds", s.reconcileHolds)
+	s.publish()
 }
 
 // once reports whether the warning named key is due: true at most once per every.
@@ -380,7 +390,11 @@ func (s *server) suspendTree(pid uint32) ([]uint32, error) {
 }
 
 func (s *server) UpdateState(fn func(*config.State) error) error {
-	return config.UpdateState(fn)
+	err := config.UpdateState(fn)
+	// What anyone may see follows at once (a frozen program let go, a test
+	// reader taken off the frozen list), not at the next heartbeat.
+	go s.publish()
+	return err
 }
 func (s *server) Logf(f string, a ...any) { s.log.Printf(f, a...) }
 

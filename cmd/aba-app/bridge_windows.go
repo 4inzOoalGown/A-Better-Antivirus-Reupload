@@ -179,6 +179,22 @@ func (p *API) Pending() string {
 	return takeOpenRequest()
 }
 
+// WelcomeDone: the welcome tour was seen or skipped; it doesn't come up by
+// itself again (Settings opens it any time).
+func (p *API) WelcomeDone() bool {
+	if p.full() != nil || p.a.selftest {
+		return false
+	}
+	return os.WriteFile(paths.AppWelcomedFile(), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600) == nil
+}
+
+// welcomed: the tour was seen on this PC. A marker that can't be read
+// counts as seen only when it's there (a fresh install has none).
+func welcomed() bool {
+	_, err := os.Lstat(paths.AppWelcomedFile())
+	return err == nil
+}
+
 // ---- the open request (a second start hands its alert to the first) ----
 
 var openMu sync.Mutex

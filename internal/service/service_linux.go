@@ -86,7 +86,7 @@ func Run(console bool) error {
 				}
 			case unix.SIGUSR2:
 				// Right away, not when the main loop gets to it.
-				go s.safe("holds", s.reconcileHolds)
+				go s.afterRelease()
 				if s.net != nil {
 					s.net.Kick() // a program may just have been let back on the network
 				}

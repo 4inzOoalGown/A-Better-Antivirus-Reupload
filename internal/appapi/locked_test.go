@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
@@ -68,5 +69,66 @@ func TestLockedStates(t *testing.T) {
 	}
 	if l := LockedView(config.MakePublic(baseConfig(), baseState(), "v1", 0, 0), "v1", "", now); l.State != "protected" || !reflect.DeepEqual(l.Health, healthItems(serviceHealth())) {
 		t.Errorf("protected: %+v", l)
+	}
+}
+
+// publicOf is the status file the service writes for src (service.publish).
+func publicOf(src *Source) *config.Public {
+	open, cut := 0, 0
+	for _, a := range src.Alerts {
+		if a.Status == "open" {
+			open++
+			if alerts.CutOff(a, src.State) {
+				cut++
+			}
+		}
+	}
+	p := config.MakePublic(src.Config, src.State, "v1", len(src.Alerts), open)
+	p.CutOff = &cut
+	return p
+}
+
+// Home and the locked view say the same thing about the same PC. They
+// didn't, right after a safe test: the test's alert stays open (it waits
+// for nothing), and a program killed long ago stays cut off for good, so the
+// locked view (any block + any open alert) said "Something is frozen" while
+// Home said "Protected".
+func TestLockedAgreesWithHome(t *testing.T) {
+	afterTest := func() *Source {
+		s := protectedSource()
+		killed := oldStealer()
+		s.State.Blocked = []config.BlockedProgram{{Path: killed.Process.Image, AlertID: killed.ID, Since: killed.Time}}
+		tc := testCatch()
+		tc.ID, tc.Status, tc.Time = "20261127-150000-7e57", "open", now.Add(-time.Minute)
+		s.Alerts = append([]*alerts.Alert{tc}, s.Alerts...)
+		return s
+	}
+	cutOffWaiting := func() *Source {
+		s, _ := frozenSource(alerts.SentSome)
+		s.State.Frozen = nil // ended by itself; its internet is still cut
+		return s
+	}
+	for _, c := range []struct {
+		name  string
+		src   *Source
+		state string
+	}{
+		{"protected", protectedSource(), "protected"},
+		{"right after a safe test", afterTest(), "protected"},
+		{"frozen now", func() *Source { s, _ := frozenSource(alerts.SentSome); return s }(), "frozen"},
+		{"cut off, waiting for an answer", cutOffWaiting(), "frozen"},
+	} {
+		home := c.src.Snapshot().Protection.State
+		l := LockedView(publicOf(c.src), "v1", "", now)
+		if home != c.state || l.State != c.state || l.SomethingFrozen != (c.state == "frozen") {
+			t.Errorf("%s: Home %q, locked %q (somethingFrozen %v), want %q", c.name, home, l.State, l.SomethingFrozen, c.state)
+		}
+	}
+	// A status file from an older service (no cut-off count) still works.
+	old := publicOf(afterTest())
+	old.CutOff = nil
+	old.Blocked, old.OpenAlerts = 1, 1
+	if l := LockedView(old, "v1", "", now); l.State != "frozen" {
+		t.Errorf("old status file: %s", l.State)
 	}
 }
