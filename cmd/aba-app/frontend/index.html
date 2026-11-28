@@ -18,6 +18,7 @@
     <button type="button" data-nav="home"><i class="ri"></i><em>Home</em></button>
     <button type="button" data-nav="history"><i class="ri"></i><em>History</em></button>
     <button type="button" data-nav="baits"><i class="ri"></i><em>Baits</em></button>
+    <button type="button" data-nav="trusted"><i class="ri"></i><em>Trusted</em></button>
     <button type="button" data-nav="settings"><i class="ri"></i><em>Settings</em></button>
     <div class="rail-foot"><span class="live" id="railLive"></span><em id="ver"></em></div>
   </nav>
@@ -32,6 +33,8 @@
     <section class="screen" id="report" aria-label="Full report"></section>
     <section class="screen" id="history" aria-label="History"></section>
     <section class="screen" id="baits" aria-label="Baits"></section>
+    <section class="screen" id="catalog" aria-label="Add a bait"></section>
+    <section class="screen" id="trusted" aria-label="Trusted"></section>
     <section class="screen" id="settings" aria-label="Settings"></section>
 
     <div id="intruder" aria-hidden="true"><i class="in-i"></i><span class="in-l"></span></div>
@@ -42,6 +45,8 @@
 
   <main class="locked locked-only" id="locked"></main>
 
+  <div class="welcome full-only" id="welcome" hidden></div>
+  <div class="bye" id="bye" hidden></div>
   <aside class="panel diag" id="diag" hidden></aside>
   <div class="wc" id="wc">
     <button type="button" id="wMin" aria-label="Minimise"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
