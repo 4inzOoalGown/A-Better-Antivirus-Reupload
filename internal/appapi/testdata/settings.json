@@ -45,11 +45,11 @@
   "phone": {
     "on": true,
     "via": "ntfy",
-    "describe": "ntfy (https://ntfy.sh/ab**********wd)",
+    "describe": "ntfy (https://ntfy.sh/********wd)",
     "minTier": "warn",
     "ntfy": {
       "server": "https://ntfy.sh",
-      "topic": "ab**********wd",
+      "topic": "********wd",
       "hasToken": true
     }
   },
