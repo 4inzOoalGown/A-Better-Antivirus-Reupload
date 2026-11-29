@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -233,14 +234,14 @@ func answerAddr(t *testing.T, b []byte) (netip.Addr, int) {
 
 // fakeUpstream is a DNS server on 127.0.0.1 that answers every A question
 // with ip (after delay), or never answers when ip is invalid.
-func fakeUpstream(t *testing.T, ip netip.Addr, delay time.Duration) (netip.AddrPort, *int) {
+func fakeUpstream(t *testing.T, ip netip.Addr, delay time.Duration) (netip.AddrPort, *atomic.Int32) {
 	t.Helper()
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { pc.Close() })
-	n := new(int)
+	n := new(atomic.Int32)
 	go func() {
 		buf := make([]byte, 1500)
 		for {
@@ -248,7 +249,7 @@ func fakeUpstream(t *testing.T, ip netip.Addr, delay time.Duration) (netip.AddrP
 			if err != nil {
 				return
 			}
-			*n++
+			n.Add(1)
 			if !ip.IsValid() {
 				continue
 			}
@@ -321,8 +322,8 @@ func TestForwardFallsBack(t *testing.T) {
 	r.SetUpstreams(Upstreams{Default: []netip.AddrPort{dead, live}})
 	t0 := time.Now()
 	a, rc := answerAddr(t, r.Handle(context.Background(), query(1, "a.example.com", typeA), false))
-	if rc != 0 || a != netip.MustParseAddr("10.1.2.3") || time.Since(t0) > 600*time.Millisecond || *deadN != 1 {
-		t.Fatalf("got %v %d after %v (dead asked %d times)", a, rc, time.Since(t0), *deadN)
+	if rc != 0 || a != netip.MustParseAddr("10.1.2.3") || time.Since(t0) > 600*time.Millisecond || deadN.Load() != 1 {
+		t.Fatalf("got %v %d after %v (dead asked %d times)", a, rc, time.Since(t0), deadN.Load())
 	}
 	r.SetUpstreams(Upstreams{Default: []netip.AddrPort{dead}})
 	if _, rc = answerAddr(t, r.Handle(context.Background(), query(2, "a.example.com", typeA), false)); rc != rcodeServFail {
