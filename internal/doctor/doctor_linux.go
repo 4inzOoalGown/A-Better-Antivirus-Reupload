@@ -81,3 +81,7 @@ const (
 // (recently-used.xbel), not as shortcut files, so there's nothing of that
 // kind to check.
 func recentFolder(u config.UserInfo) string { return "" }
+
+// checkAppControl: nothing here refuses programs the way Windows' Smart App
+// Control does.
+func checkAppControl(running bool, add func(l Level, name, detail, fix string)) {}
