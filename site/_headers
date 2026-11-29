@@ -6,11 +6,16 @@
 # page makes no network requests from script (connect-src 'none'). Anything
 # hosted elsewhere is blocked until it is added here, which is the point: ABA
 # promises no telemetry and the site keeps to it.
+#
+# The live demo (app/, the real app's page on made-up data) is shown in a
+# frame on the home page, so frames from this site are allowed (frame-src and
+# frame-ancestors 'self', X-Frame-Options SAMEORIGIN) and nothing else may
+# frame it.
 
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'; connect-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'; connect-src 'none'; frame-src 'self'; manifest-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; upgrade-insecure-requests
   X-Content-Type-Options: nosniff
-  X-Frame-Options: DENY
+  X-Frame-Options: SAMEORIGIN
   Referrer-Policy: no-referrer
   Permissions-Policy: accelerometer=(), autoplay=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), usb=(), browsing-topics=()
   Cross-Origin-Opener-Policy: same-origin

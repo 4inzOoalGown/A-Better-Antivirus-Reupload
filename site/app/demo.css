@@ -1,0 +1,3 @@
+/* The website demo: no window buttons, and nothing to drag. */
+#wc{display:none!important}
+html,body{overscroll-behavior:none}
