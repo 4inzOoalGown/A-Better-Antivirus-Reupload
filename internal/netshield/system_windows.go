@@ -205,9 +205,9 @@ func Engaged() (bool, string) {
 	return true, s
 }
 
-// Discover reads the DNS servers of every network adapter that's up: the
-// ones with a default gateway first (lowest interface metric first), and
-// each adapter's DNS suffixes for names under them.
+// Discover reads the DNS servers of every network adapter that's up, in
+// the order Windows prefers the adapters, and each adapter's DNS suffixes
+// for names under them.
 func Discover() (Upstreams, error) {
 	var size uint32 = 16 << 10
 	var buf []byte
@@ -265,25 +265,25 @@ func Discover() (Upstreams, error) {
 		}
 		ads = append(ads, ad)
 	}
+	// Lowest interface metric first, as Windows asks them: a VPN's tunnel
+	// (metric 5 as a rule, and often no gateway address at all: WireGuard's
+	// routes have no next hop) before Wi-Fi or Ethernet. Same metric: the one
+	// with a gateway first.
 	sort.SliceStable(ads, func(i, j int) bool {
-		if ads[i].gateway != ads[j].gateway {
-			return ads[i].gateway
+		if ads[i].metric != ads[j].metric {
+			return ads[i].metric < ads[j].metric
 		}
-		return ads[i].metric < ads[j].metric
+		return ads[i].gateway && !ads[j].gateway
 	})
 	var u Upstreams
 	for _, ad := range ads {
-		if ad.gateway {
-			u.Default = append(u.Default, ad.servers...)
+		for _, sv := range ad.servers {
+			if !slices.Contains(u.Default, sv) {
+				u.Default = append(u.Default, sv)
+			}
 		}
 		for _, s := range ad.suffixes {
 			u.ByDomain = append(u.ByDomain, DomainServers{Suffix: s, Servers: ad.servers})
-		}
-	}
-	if len(u.Default) == 0 {
-		// No default route anywhere (offline, or only a LAN): every adapter's.
-		for _, ad := range ads {
-			u.Default = append(u.Default, ad.servers...)
 		}
 	}
 	return u, nil

@@ -51,6 +51,8 @@ var shield struct {
 	checked  time.Time
 	checkOK  bool
 	fails    int
+	backoff  time.Time // after the check failed: don't switch in again before
+	checking bool      // a check is under way
 	fetching atomic.Bool
 	watching bool
 	cancel   context.CancelFunc
@@ -183,6 +185,8 @@ func (s *server) engageLocked(at string) {
 		why = "its block lists aren't downloaded yet"
 	case len(up.Default) == 0:
 		why = "no DNS server is known for this network yet"
+	case time.Now().Before(shield.backoff):
+		why = "lookups through the system didn't reach it; it tries again at " + shield.backoff.Local().Format("15:04")
 	default:
 		why = netshield.Conflict()
 	}
@@ -204,7 +208,8 @@ func (s *server) engageLocked(at string) {
 		shield.checked = time.Time{} // check it again now
 	}
 	shield.engaged, shield.why = true, ""
-	if time.Since(shield.checked) > 5*time.Minute || !shield.checkOK {
+	if (time.Since(shield.checked) > 5*time.Minute || !shield.checkOK) && !shield.checking {
+		shield.checking = true
 		go s.checkPath()
 	}
 }
@@ -248,6 +253,7 @@ func (s *server) checkPath() {
 	ok := err == nil && slices.Contains(addrs, minertrap.Addr)
 	shield.Lock()
 	defer shield.Unlock()
+	shield.checking = false
 	shield.checked, shield.checkOK = time.Now(), ok
 	if ok {
 		shield.fails = 0
@@ -256,6 +262,8 @@ func (s *server) checkPath() {
 	shield.fails++
 	s.log.Printf("netshield: a lookup through the system didn't reach NetShield (%v, %v); try %d of 3", addrs, err, shield.fails)
 	if shield.fails >= 3 && shield.engaged {
+		shield.backoff = time.Now().Add(30 * time.Minute)
+		shield.fails = 0
 		s.disengageLocked("lookups through the system didn't reach it (see the service log)")
 	}
 }
