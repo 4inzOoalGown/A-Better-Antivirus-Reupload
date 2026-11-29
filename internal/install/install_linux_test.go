@@ -10,6 +10,9 @@ import (
 // What user-dirs.dirs says is taken only for a place of the user's: inside
 // their home folder (also once links are followed), or a folder of theirs.
 func TestXDGUserDirsStayHome(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("run as an ordinary user: root owns every folder")
+	}
 	home := t.TempDir()
 	cfg := filepath.Join(home, ".config")
 	os.MkdirAll(cfg, 0o700)

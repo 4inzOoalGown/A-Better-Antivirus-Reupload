@@ -13,6 +13,9 @@ import (
 )
 
 func TestRecentLinux(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("as root the lists would be root's: ABA never edits them as root")
+	}
 	home := t.TempDir()
 	u := config.UserInfo{SID: strconv.Itoa(os.Getuid()), Profile: home, LocalAppData: filepath.Join(home, ".local", "share")}
 	bait := filepath.Join(home, "Desktop", "passwords backup.txt")

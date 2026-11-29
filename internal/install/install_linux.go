@@ -139,6 +139,9 @@ func xdgUserDirs(home, cfgHome, uid string) map[string]string {
 // (not the home folder itself), or a folder they own, wherever links on the
 // way lead (followed without opening anything).
 func theirs(home, p, uid string) bool {
+	if uid == "" || uid == "0" {
+		return false // (root's account isn't protected: nothing of root's is "theirs")
+	}
 	inside := func(base, q string) bool {
 		rel, err := filepath.Rel(base, q)
 		return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, "../")
