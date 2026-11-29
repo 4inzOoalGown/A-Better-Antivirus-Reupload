@@ -46,6 +46,18 @@ func Digest(b []byte) (string, error) {
 	certAt, certSize := int(le.Uint32(b[sec:])), int(le.Uint32(b[sec+4:]))
 	if certSize == 0 {
 		certAt = len(b)
+	} else {
+		// The table is what code signing appends: after every section's data,
+		// running to the end of the file. Anywhere else, "leaving it out"
+		// would leave out whatever an attacker put there (a section's code
+		// moved after a planted one, the entry pointed at the planted one).
+		end, err := sectionsEnd(b, pe, opt)
+		if err != nil {
+			return "", err
+		}
+		if certAt < end || certAt+certSize != len(b) {
+			return "", errors.New("the certificate table isn't at the end of the program, after its sections")
+		}
 	}
 	if certAt < sec+8 || certAt > len(b) || certSize < 0 || certAt+certSize > len(b) {
 		return "", errors.New("certificate table out of bounds")
@@ -56,4 +68,30 @@ func Digest(b []byte) (string, error) {
 	h.Write(b[sec+8 : certAt])
 	h.Write(b[certAt+certSize:])
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// sectionsEnd is where the last section's data ends in the file.
+func sectionsEnd(b []byte, pe, opt int) (int, error) {
+	le := binary.LittleEndian
+	n := int(le.Uint16(b[pe+6:]))
+	optSize := int(le.Uint16(b[pe+20:]))
+	table := opt + optSize
+	if n == 0 || table+40*n > len(b) {
+		return 0, errors.New("truncated section table")
+	}
+	end := table + 40*n
+	for i := 0; i < n; i++ {
+		h := b[table+40*i:]
+		size, at := int(le.Uint32(h[16:])), int(le.Uint32(h[20:]))
+		if size == 0 {
+			continue
+		}
+		if at+size > len(b) || at+size < at {
+			return 0, errors.New("a section runs past the end of the file")
+		}
+		if at+size > end {
+			end = at + size
+		}
+	}
+	return end, nil
 }
