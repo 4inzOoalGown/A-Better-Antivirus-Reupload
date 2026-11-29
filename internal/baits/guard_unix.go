@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
+	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 )
 
 // ErrRedirect is what a link on the way to a bait gets (on Windows: see
@@ -51,7 +53,7 @@ func (*bfs) readOwn(p string, max int64) ([]byte, int64, error) {
 	if fi.Size() > max {
 		return nil, fi.Size(), nil
 	}
-	file, err := os.Open(p)
+	file, err := paths.OpenRegular(p)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -160,7 +162,7 @@ func busy(err error) bool { return !errors.Is(err, ErrRedirect) }
 // (Windows: see guard_windows.go.)
 func WriteNewFile(u config.UserInfo, p string, data []byte) error {
 	var err error
-	if e := asOwner(p, func() { err = newFS(u).writeNew(p, data) }); e != nil {
+	if e := asPerson(u, p, func() { err = newFS(u).writeNew(p, data) }); e != nil {
 		return e
 	}
 	return err
@@ -169,7 +171,7 @@ func WriteNewFile(u config.UserInfo, p string, data []byte) error {
 // RemoveFile deletes file p, with the same rights.
 func RemoveFile(u config.UserInfo, p string) error {
 	var err error
-	if e := asOwner(p, func() { err = os.Remove(p) }); e != nil {
+	if e := asPerson(u, p, func() { err = os.Remove(p) }); e != nil {
 		return e
 	}
 	return err
@@ -184,4 +186,62 @@ func Downloads(u config.UserInfo) string {
 		return filepath.Join(u.Profile, "Downloads")
 	}
 	return ""
+}
+
+// asPerson runs fn, which makes or removes files for the person u (their
+// baits, an export into their Downloads), with u's own file rights, never
+// root's. asOwner goes by who controls the place, which is root for a place
+// that's all root's: a folder setting of theirs pointing at /etc/cron.d would
+// then have root write there. Without a known person (tests), it's whoever
+// controls the place, and still never root.
+func asPerson(u config.UserInfo, path string, fn func()) error {
+	if os.Geteuid() != 0 {
+		fn()
+		return nil
+	}
+	uid, gid := personIDs(u, path)
+	if uid == 0 {
+		return fmt.Errorf("%s: ABA won't make or remove files there with root's rights (it isn't in a folder of yours)", path)
+	}
+	return asIDs(uid, gid, path, fn)
+}
+
+// personIDs is the user and group the person's files are made with.
+func personIDs(u config.UserInfo, path string) (uid, gid uint32) {
+	n, err := strconv.ParseUint(u.SID, 10, 32)
+	if err != nil || n == 0 {
+		return controller(path)
+	}
+	uid, gid = uint32(n), uint32(n)
+	if usr, err := user.LookupId(u.SID); err == nil {
+		if g, err := strconv.ParseUint(usr.Gid, 10, 32); err == nil {
+			gid = uint32(g)
+		}
+	} else if cu, cg := controller(path); cu == uid {
+		gid = cg
+	}
+	return uid, gid
+}
+
+// OpenUserFile opens the ordinary file at p in someone's folders, to read
+// it: with the rights of whoever controls the place (see asOwner), never a
+// device or a pipe (see paths.OpenRegular), wherever links lead. ABA runs as
+// root, and the names in your folders are yours to point anywhere.
+func OpenUserFile(p string) (*os.File, error) {
+	var f *os.File
+	var err error
+	if e := asOwner(p, func() { f, err = paths.OpenRegular(p) }); e != nil {
+		return nil, e
+	}
+	return f, err
+}
+
+// ReadUserFile reads at most max bytes of the file at p (see OpenUserFile).
+func ReadUserFile(p string, max int64) ([]byte, error) {
+	f, err := OpenUserFile(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, max))
 }

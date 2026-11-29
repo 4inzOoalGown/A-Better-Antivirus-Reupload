@@ -3,6 +3,7 @@ package baits
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -725,4 +726,23 @@ func Downloads(u config.UserInfo) string {
 		}
 	}
 	return filepath.Join(prof, "Downloads")
+}
+
+// asPerson: on Windows every change goes through bfs instead (see asOwner).
+func asPerson(u config.UserInfo, path string, fn func()) error {
+	fn()
+	return nil
+}
+
+// OpenUserFile opens the ordinary file at p, to read it.
+func OpenUserFile(p string) (*os.File, error) { return paths.OpenRegular(p) }
+
+// ReadUserFile reads at most max bytes of the file at p.
+func ReadUserFile(p string, max int64) ([]byte, error) {
+	f, err := OpenUserFile(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, max))
 }

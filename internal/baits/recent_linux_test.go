@@ -7,6 +7,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 )
@@ -107,5 +108,50 @@ func TestWriteNewFileAsOwner(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(rootDir, "x.json")); err == nil {
 		t.Error("the file is in root's folder")
+	}
+}
+
+// The recent-documents folder made a link to /dev: nothing there is opened
+// (a pipe stands in for a device: opening it would wait forever).
+func TestRecentDoesNotOpenDevices(t *testing.T) {
+	home := t.TempDir()
+	share := filepath.Join(home, ".local", "share")
+	os.MkdirAll(share, 0o700)
+	devs := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(devs, "watchdog"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	os.Symlink(devs, filepath.Join(share, "RecentDocuments"))
+	os.Symlink(filepath.Join(devs, "watchdog"), filepath.Join(share, "recently-used.xbel"))
+	u := config.UserInfo{SID: strconv.Itoa(os.Getuid()), Profile: home, LocalAppData: share}
+	done := make(chan bool)
+	go func() {
+		RecentHits(u, map[string]string{"/x": "b"})
+		CleanRecentFor(u, map[string]string{"/x": "b"})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("opened the pipe")
+	}
+}
+
+// As root, files made for the person are never made with root's rights, even
+// where every folder on the way is root's.
+func TestNeverAsRoot(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	rootDir := t.TempDir()
+	for _, sid := range []string{"", "0"} {
+		u := config.UserInfo{SID: sid, Profile: "/home/nobody"}
+		if err := WriteNewFile(u, filepath.Join(rootDir, "x"), []byte("x")); err == nil {
+			t.Errorf("SID %q: wrote into root's folder as root", sid)
+		}
+	}
+	u := config.UserInfo{SID: "65534", Profile: "/nonexistent"}
+	if err := WriteNewFile(u, filepath.Join(rootDir, "y"), []byte("x")); err == nil {
+		t.Error("wrote into root's folder as the person")
 	}
 }

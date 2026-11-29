@@ -16,6 +16,9 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/unix"
+
+	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/fanwatch"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
@@ -60,7 +63,7 @@ func CurrentUser() (config.UserInfo, error) {
 		return config.UserInfo{}, fmt.Errorf("%s has no home folder (%s)", u.Username, home)
 	}
 	cfgHome, dataHome := filepath.Join(home, ".config"), filepath.Join(home, ".local", "share")
-	dirs := xdgUserDirs(home, cfgHome)
+	dirs := xdgUserDirs(home, cfgHome, u.Uid)
 	return config.UserInfo{
 		SID: u.Uid, Name: u.Username, Profile: home,
 		Desktop: dirs["DESKTOP"], Documents: dirs["DOCUMENTS"], Downloads: dirs["DOWNLOAD"],
@@ -96,16 +99,18 @@ func lookupUser(nameOrID string) (*user.User, error) {
 
 // xdgUserDirs reads where the user's Desktop, Documents and Downloads are
 // (~/.config/user-dirs.dirs), falling back to the usual names. The file is
-// the user's own: what it says is only ever used as a place to plant a bait
-// with that user's rights.
-func xdgUserDirs(home, cfgHome string) map[string]string {
+// the user's own, so what it says is only taken when it's a place of
+// theirs: inside their home folder, or a folder that belongs to them, after
+// following links (see theirs). Anything else (/etc/cron.d, $HOME/../..)
+// falls back to the usual name. ABA then plants and writes there with that
+// user's rights only (see baits.asPerson).
+func xdgUserDirs(home, cfgHome, uid string) map[string]string {
 	out := map[string]string{"DESKTOP": filepath.Join(home, "Desktop"), "DOCUMENTS": filepath.Join(home, "Documents"), "DOWNLOAD": filepath.Join(home, "Downloads")}
-	f, err := os.Open(filepath.Join(cfgHome, "user-dirs.dirs"))
+	b, err := baits.ReadUserFile(filepath.Join(cfgHome, "user-dirs.dirs"), 64<<10)
 	if err != nil {
 		return out
 	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
+	sc := bufio.NewScanner(strings.NewReader(string(b)))
 	for sc.Scan() {
 		// XDG_DESKTOP_DIR="$HOME/Desktop"
 		k, v, ok := strings.Cut(strings.TrimSpace(sc.Text()), "=")
@@ -122,9 +127,58 @@ func xdgUserDirs(home, cfgHome string) map[string]string {
 		case !filepath.IsAbs(v):
 			continue
 		}
-		out[k] = filepath.Clean(v)
+		v = filepath.Clean(v)
+		if theirs(home, v, uid) {
+			out[k] = v
+		}
 	}
 	return out
+}
+
+// theirs reports whether folder p is the user's: inside their home folder
+// (not the home folder itself), or a folder they own, wherever links on the
+// way lead (followed without opening anything).
+func theirs(home, p, uid string) bool {
+	inside := func(base, q string) bool {
+		rel, err := filepath.Rel(base, q)
+		return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, "../")
+	}
+	if !inside(home, p) {
+		// Outside: only an existing folder of theirs.
+		real, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			return false
+		}
+		var st unix.Stat_t
+		return unix.Stat(real, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR && strconv.FormatUint(uint64(st.Uid), 10) == uid
+	}
+	// Inside: the part that's there must still lead inside once links are
+	// followed (or to a folder of theirs).
+	realHome, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		return false
+	}
+	have, rest := p, ""
+	for {
+		if _, err := os.Lstat(have); err == nil {
+			break
+		}
+		up := filepath.Dir(have)
+		if up == have {
+			return false
+		}
+		rest = filepath.Join(filepath.Base(have), rest)
+		have = up
+	}
+	real, err := filepath.EvalSymlinks(have)
+	if err != nil {
+		return false
+	}
+	if inside(realHome, filepath.Join(real, rest)) {
+		return true
+	}
+	var st unix.Stat_t
+	return rest == "" && unix.Stat(real, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR && strconv.FormatUint(uint64(st.Uid), 10) == uid
 }
 
 // cleanupSteps: no earlier generations of ABA on Linux to clear away.
@@ -179,7 +233,9 @@ func labelSteps() []Step {
 	if !selinux.Enabled() {
 		return nil
 	}
-	return []Step{{Name: "Labelling the program for SELinux", Run: func() (string, error) {
+	// Soft: a label that can't be set is said, and the service tries again
+	// itself when it starts (and `aba doctor` shows it), so setup goes on.
+	return []Step{{Name: "Labelling the program for SELinux", Soft: true, Run: func() (string, error) {
 		return selinux.LabelProgramDir(paths.InstallDir())
 	}}}
 }
@@ -261,6 +317,9 @@ func permissionSteps() []Step {
 			st, err := config.LoadState()
 			if err != nil {
 				continue
+			}
+			if len(st.Baits) == 0 {
+				return "no baits to watch", nil
 			}
 			for _, h := range st.Health {
 				if h.Name == "Watching baits" {

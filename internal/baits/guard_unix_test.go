@@ -66,18 +66,18 @@ func TestCustomPathUnix(t *testing.T) {
 }
 
 // A folder ABA made for one bait that holds another's goes too, once both
-// are gone; one with someone else's file in it stays.
+// are gone; one with someone else's file or folder in it stays.
 func TestRemoveCreatedDirs(t *testing.T) {
 	home := t.TempDir()
 	u := config.UserInfo{SID: strconv.Itoa(os.Getuid()), Profile: home}
 	cfg := filepath.Join(home, ".config")
-	for _, d := range []string{"vivaldi/Default", "gcloud", "keep"} {
+	for _, d := range []string{"vivaldi", "gcloud", "keep"} {
 		if err := os.MkdirAll(filepath.Join(cfg, d), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
 	os.WriteFile(filepath.Join(cfg, "keep", "theirs"), []byte("x"), 0o600)
-	RemoveCreatedDirs([]string{cfg, filepath.Join(cfg, "gcloud")}, u)
+	RemoveCreatedDirs([]string{cfg, filepath.Join(cfg, "gcloud"), filepath.Join(cfg, "vivaldi")}, u)
 	for _, gone := range []string{"vivaldi", "gcloud"} {
 		if _, err := os.Lstat(filepath.Join(cfg, gone)); !os.IsNotExist(err) {
 			t.Errorf("%s is still there", gone)
@@ -86,7 +86,13 @@ func TestRemoveCreatedDirs(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(cfg, "keep", "theirs")); err != nil {
 		t.Errorf("someone else's file went: %v", err)
 	}
+	// An empty folder ABA didn't make (an app's, made since) keeps .config.
 	os.Remove(filepath.Join(cfg, "keep", "theirs"))
+	RemoveCreatedDirs([]string{cfg}, u)
+	if _, err := os.Lstat(filepath.Join(cfg, "keep")); err != nil {
+		t.Error("an empty folder ABA didn't make was removed")
+	}
+	os.Remove(filepath.Join(cfg, "keep"))
 	RemoveCreatedDirs([]string{cfg}, u)
 	if _, err := os.Lstat(cfg); !os.IsNotExist(err) {
 		t.Error(".config stayed once empty")
