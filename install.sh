@@ -114,9 +114,28 @@ fi
 # on the terminal instead, when there is one.
 IN=/dev/null
 if (exec </dev/tty) 2>/dev/null; then IN=/dev/tty; fi
+# Everything above ran as you, in a folder that is yours: any program running
+# as you could swap the files there between those checks and sudo. So, as
+# root: copy them into a folder only root can change, check the signature and
+# the checksum again on those copies, and run that copy.
+# shellcheck disable=SC2016 # expanded by the root shell, not here
+AS_ROOT='set -eu
+key=$1 name=$2 sums=$3 src=$4; shift 4
+R=$(mktemp -d /var/tmp/aba-install.XXXXXX)
+trap '"'"'rm -rf "$R"'"'"' EXIT INT TERM
+cp "$src/aba" "$R/aba"; cp "$src/$sums" "$R/sums"; cp "$src/$sums.sig" "$R/sums.sig"
+printf "%s\n" "$key" > "$R/key.pem"
+base64 -d "$R/sums.sig" > "$R/sig.bin" 2>/dev/null || { echo "The release signature changed after it was checked: nothing was run." >&2; exit 90; }
+openssl pkeyutl -verify -pubin -inkey "$R/key.pem" -rawin -in "$R/sums" -sigfile "$R/sig.bin" >/dev/null 2>&1 \
+  || { echo "The checksum list changed after it was checked: nothing was run." >&2; exit 90; }
+want=$(awk -v n="$name" '"'"'{ f = $2; sub(/^\*/, "", f) } f == n && length($1) == 64 { print tolower($1); exit }'"'"' "$R/sums")
+got=$(sha256sum "$R/aba" | cut -d" " -f1)
+[ -n "$want" ] && [ "$want" = "$got" ] || { echo "aba changed after it was checked (another program swapped it): nothing was run." >&2; exit 91; }
+chmod 700 "$R/aba"
+"$R/aba" "$@"'
 set +e
 # shellcheck disable=SC2086 # ABA_ARGS is a list of words on purpose
-$SUDO "$DIR/aba" ${ABA_ARGS:-install} <"$IN"
+$SUDO sh -c "$AS_ROOT" sh "$RELEASE_KEY" "$NAME" "$SUMS" "$DIR" ${ABA_ARGS:-install} <"$IN"
 CODE=$?
 set -e
 printf '\n'
