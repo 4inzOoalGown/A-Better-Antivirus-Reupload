@@ -73,6 +73,10 @@ const DEMO_EXTRA = `
   const pr = Number(new URLSearchParams(location.search).get('pr'));
   if (pr > 0 && pr <= 3) try { Object.defineProperty(window, 'devicePixelRatio', { get: () => pr, configurable: true }); } catch {}
   window.__abaErrors = window.__abaErrors || [];
+  // The app moves focus to each screen's heading. In a page's frame that would pull the visitor's
+  // keyboard focus out of the page, so it waits until they've clicked or typed inside the demo.
+  const focus = HTMLElement.prototype.focus;
+  HTMLElement.prototype.focus = function (o) { if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return; return focus.call(this, o); };
 })();
 `;
 const minBridge = (await esbuild.transform('window.__FIXTURES = ' + JSON.stringify(fixtures) + ';\n' + bridge + DEMO_EXTRA, { loader: 'js', minify: true, target: 'es2022' })).code;
