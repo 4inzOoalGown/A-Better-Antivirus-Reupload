@@ -91,8 +91,8 @@ type Watcher struct {
 
 	fd      int
 	held    bool
-	holdErr error // why openers aren't held (see HoldErr)
-	wake [2]int // a pipe: writing to it stops Run
+	holdErr error  // why openers aren't held (see HoldErr)
+	wake    [2]int // a pipe: writing to it stops Run
 
 	mu     sync.Mutex
 	byID   map[fileID]string // marked file -> bait path
