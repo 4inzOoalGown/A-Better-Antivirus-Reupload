@@ -44,6 +44,7 @@ import (
 	goruntime "runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v2"
@@ -162,6 +163,9 @@ type App struct {
 	done     chan int // the self-test's exit code
 	finished bool
 	logLines []string
+	// uninstalled: ABA was uninstalled from here; the app's own WebView2
+	// profile goes as it closes (the uninstall couldn't, with it open).
+	uninstalled atomic.Bool
 }
 
 func (a *App) run() int {
@@ -273,6 +277,11 @@ func (a *App) run() int {
 	})
 	if err != nil {
 		a.fatal(err)
+	}
+	trace("wails.Run returned: %v", err)
+	if a.uninstalled.Load() {
+		err := appsec.RemoveWebViewDir()
+		trace("removed the WebView2 profile after uninstall: %v", err)
 	}
 	select {
 	case code := <-a.done:

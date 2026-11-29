@@ -96,7 +96,7 @@ func create(s Spec, u config.UserInfo, g *Gen) (*config.BaitState, error) {
 				bf.Text = string(data)
 			}
 			ageFile(fs, f.Path)
-			fs.ownedBy(f.Path)
+			fs.ownedNew(f.Path)
 		}
 		if f.Audit {
 			if err := fs.setTripwire(f.Path); err != nil {
@@ -278,9 +278,6 @@ func blend(bs *config.BaitState, s Spec, u config.UserInfo, g *Gen) (changed boo
 			if err != nil {
 				return nil
 			}
-			if fi.IsDir() {
-				fs.ownedBy(p)
-			}
 			if c, _, ok2 := getTimes(p); ok && ok2 && p != d && c.Before(dc) {
 				newer = true
 			}
@@ -290,7 +287,45 @@ func blend(bs *config.BaitState, s Spec, u config.UserInfo, g *Gen) (changed boo
 			ageTree(fs, d)
 		}
 	}
+	// Owner: only of folders ABA made itself, not of whatever else turned up
+	// inside them since.
+	for _, d := range madeDirs(bs) {
+		fs.ownedBy(d)
+	}
 	return changed
+}
+
+// madeDirs lists the folders ABA made for bs: each one it recorded making
+// (CreatedDirs, the highest it made on the way to a file) and those between
+// it and the files ABA made below it (made at the same time).
+func madeDirs(bs *config.BaitState) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(d string) {
+		if k := paths.Key(d); !seen[k] {
+			seen[k] = true
+			out = append(out, d)
+		}
+	}
+	for _, top := range bs.CreatedDirs {
+		add(top)
+		for _, f := range bs.Files {
+			if !f.Created {
+				continue
+			}
+			var chain []string
+			for d := filepath.Dir(f.Path); paths.Under(d, top) && !paths.Same(d, top); d = filepath.Dir(d) {
+				chain = append(chain, d)
+				if filepath.Dir(d) == d {
+					break
+				}
+			}
+			for i := len(chain) - 1; i >= 0; i-- {
+				add(chain[i])
+			}
+		}
+	}
+	return out
 }
 
 // Problem found by Check.
@@ -376,7 +411,7 @@ func repair(bs *config.BaitState, s Spec, u config.UserInfo, g *Gen, probs []Pro
 				continue
 			}
 			ageFile(fs, p.File)
-			fs.ownedBy(p.File)
+			fs.ownedNew(p.File)
 			bf.Created = true
 			if spec.Text {
 				bf.Text = string(data)

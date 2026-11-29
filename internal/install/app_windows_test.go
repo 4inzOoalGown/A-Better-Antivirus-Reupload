@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
+	"github.com/vulnix0x4/a-better-antivirus/internal/pehash"
 )
 
 // withApp is a test entry whose program folder holds the desktop app too.
@@ -165,7 +167,7 @@ func TestRemoveWebViewProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.WriteFile(filepath.Join(profile, "Cookies"), []byte("x"), 0o644)
-	removed, err := removeWebViewProfile(lad)
+	removed, err := removeWebViewProfile(lu(lad))
 	if err != nil || !removed {
 		t.Fatalf("removed %v, %v", removed, err)
 	}
@@ -173,10 +175,10 @@ func TestRemoveWebViewProfile(t *testing.T) {
 		t.Error("ABA's empty folder is still there")
 	}
 	// Nothing there: nothing to do, no error.
-	if removed, err := removeWebViewProfile(lad); removed || err != nil {
+	if removed, err := removeWebViewProfile(lu(lad)); removed || err != nil {
 		t.Errorf("second time: %v, %v", removed, err)
 	}
-	if removed, err := removeWebViewProfile(filepath.Join(lad, "nobody")); removed || err != nil {
+	if removed, err := removeWebViewProfile(lu(filepath.Join(lad, "nobody"))); removed || err != nil {
 		t.Errorf("a profile that isn't there: %v, %v", removed, err)
 	}
 }
@@ -185,7 +187,7 @@ func TestRemoveWebViewProfileKeepsOtherFiles(t *testing.T) {
 	lad := t.TempDir()
 	os.MkdirAll(filepath.Join(lad, "ABA", "webview"), 0o755)
 	os.WriteFile(filepath.Join(lad, "ABA", "notes.txt"), []byte("mine"), 0o644)
-	if _, err := removeWebViewProfile(lad); err != nil {
+	if _, err := removeWebViewProfile(lu(lad)); err != nil {
 		t.Fatal(err)
 	}
 	if !exists(filepath.Join(lad, "ABA", "notes.txt")) {
@@ -210,7 +212,7 @@ func TestRemoveWebViewProfileStaysInside(t *testing.T) {
 	if out, err := exec.Command("cmd", "/c", "mklink", "/J", filepath.Join(webview, "EBWebView"), victim).CombinedOutput(); err != nil {
 		t.Skipf("can't make a junction here: %v %s", err, out)
 	}
-	removeWebViewProfile(lad)
+	removeWebViewProfile(lu(lad))
 	if !exists(keep) {
 		t.Fatal("deleted a file through a junction in the profile")
 	}
@@ -220,9 +222,36 @@ func TestRemoveWebViewProfileStaysInside(t *testing.T) {
 	if out, err := exec.Command("cmd", "/c", "mklink", "/J", filepath.Join(lad2, "ABA", "webview"), victim).CombinedOutput(); err != nil {
 		t.Fatalf("mklink: %v %s", err, out)
 	}
-	removeWebViewProfile(lad2)
+	removeWebViewProfile(lu(lad2))
 	if !exists(keep) {
 		t.Fatal("deleted a file through a junction as the profile folder")
+	}
+}
+
+// lu is a person whose profile (and LocalAppData, in these tests) is dir.
+func lu(dir string) config.UserInfo { return config.UserInfo{Profile: dir, LocalAppData: dir} }
+
+// A junction on the way to the profile (AppData\Local itself made one, to a
+// folder that has an ABA\webview of its own) must not be followed either.
+func TestRemoveWebViewProfileRefusesJunctionOnTheWay(t *testing.T) {
+	prof := t.TempDir()
+	victim := t.TempDir()
+	keep := filepath.Join(victim, "ABA", "webview", "important.txt")
+	os.MkdirAll(filepath.Dir(keep), 0o755)
+	if err := os.WriteFile(keep, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Join(prof, "AppData"), 0o755)
+	lad := filepath.Join(prof, "AppData", "Local")
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", lad, victim).CombinedOutput(); err != nil {
+		t.Fatalf("mklink: %v %s", err, out)
+	}
+	removed, err := removeWebViewProfile(config.UserInfo{Profile: prof, LocalAppData: lad})
+	if removed || err == nil {
+		t.Errorf("through a junction at AppData\\Local: removed %v, err %v (want refused)", removed, err)
+	}
+	if !exists(keep) {
+		t.Fatal("deleted a file through a junction on the way to the profile")
 	}
 }
 
@@ -295,5 +324,49 @@ func TestDeletedAppShortcutKeepsTheOthers(t *testing.T) {
 	}
 	if !exists(e.shortcut()) {
 		t.Error("the only ABA entry left was taken away")
+	}
+}
+
+// What's next to aba.exe when it installs is only installed if it is the
+// release's own app (the digest aba.exe carries): a program dropped into the
+// download folder while Windows asked for permission is refused.
+func TestCheckedAppOnlyTakesTheReleasesApp(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := pehash.Digest(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	app := filepath.Join(dir, "aba-app.exe")
+	os.WriteFile(app, b, 0o644)
+	planted := filepath.Join(dir, "planted.exe")
+	evil := append([]byte{}, b...)
+	evil[len(evil)-100] ^= 0xff
+	os.WriteFile(planted, evil, 0o644)
+
+	old := appSHA256
+	t.Cleanup(func() { appSHA256 = old })
+	appSHA256 = "amd64:" + d + ",arm64:" + d
+	if got, err := checkedApp(app, "v1.2.3"); err != nil || len(got) != len(b) {
+		t.Errorf("the release's own app: %d bytes, %v", len(got), err)
+	}
+	if _, err := checkedApp(planted, "v1.2.3"); err == nil {
+		t.Error("a planted app was taken")
+	}
+	// A release that doesn't know its app's digest takes none.
+	appSHA256 = ""
+	if _, err := checkedApp(app, "v1.2.3"); err == nil {
+		t.Error("a release without the app's digest took an app")
+	}
+	// A build of one's own (CI, dev) does.
+	if _, err := checkedApp(planted, "ci-abc"); err != nil {
+		t.Errorf("a dev build refused its app: %v", err)
 	}
 }

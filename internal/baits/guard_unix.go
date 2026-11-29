@@ -83,6 +83,7 @@ func (*bfs) plainDir(p string) bool {
 }
 func (*bfs) setTimes(p string, c, a, w time.Time) { setTimes(p, c, a, w) }
 func (f *bfs) ownedBy(p string)                   { ownedBy(p, f.userID) }
+func (f *bfs) ownedNew(p string)                  { ownedBy(p, f.userID) } // (see Windows' writeNew)
 func (*bfs) indexedLikeFolder(p string)           { indexedLikeFolder(p) }
 func (*bfs) setTripwire(p string) error           { return SetTripwire(p) }
 func (*bfs) clearTripwire(p string) error         { return ClearTripwire(p) }
@@ -95,11 +96,26 @@ func CustomPath(p string, u config.UserInfo) (string, error) { return filepath.C
 func busy(err error) bool { return !errors.Is(err, ErrRedirect) }
 
 // WriteNewFile makes file p with data, never over something that's there
-// already (os.ErrExist). (Windows: see guard_windows.go.)
-func WriteNewFile(u config.UserInfo, p string, data []byte) error { return newFS(u).writeNew(p, data) }
+// already (os.ErrExist), with the rights of whoever controls p's folder
+// (asOwner): run as root (sudo) in a folder of the person's, a link they put
+// on the way then leads nowhere they couldn't write themselves, and the file
+// is theirs. (Windows: see guard_windows.go.)
+func WriteNewFile(u config.UserInfo, p string, data []byte) error {
+	var err error
+	if e := asOwner(p, func() { err = newFS(u).writeNew(p, data) }); e != nil {
+		return e
+	}
+	return err
+}
 
-// RemoveFile deletes file p.
-func RemoveFile(u config.UserInfo, p string) error { return os.Remove(p) }
+// RemoveFile deletes file p, the same way.
+func RemoveFile(u config.UserInfo, p string) error {
+	var err error
+	if e := asOwner(p, func() { err = os.Remove(p) }); e != nil {
+		return e
+	}
+	return err
+}
 
 // Downloads is u's Downloads folder.
 func Downloads(u config.UserInfo) string {

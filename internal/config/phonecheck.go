@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"net"
 	"net/url"
 	"regexp"
 	"strings"
@@ -71,7 +72,61 @@ func webAddress(what, s string, httpsOnly bool) (*url.URL, error) {
 	if !hostnameRe.MatchString(u.Hostname()) {
 		return nil, fmt.Errorf("%s has a bad host name", what)
 	}
+	// Plain http:// only to a server of your own on your own network (a
+	// self-hosted ntfy): over the internet, anyone on the way could read the
+	// alerts and the topic, and send fake ones.
+	if u.Scheme == "http" && !onOwnNetwork(u.Hostname()) {
+		return nil, fmt.Errorf("%s has to start with https:// (http:// only works for a server on your own network: localhost, an address like 192.168.x.x or 10.x.x.x, or a name like nas.local)", what)
+	}
 	return u, nil
+}
+
+// CheckNtfyServer checks an ntfy server's address: https://, or http:// to
+// a server on your own network only (see webAddress), and no topic in it.
+func CheckNtfyServer(server string) error {
+	u, err := webAddress("the ntfy server", server, false)
+	if err != nil {
+		return err
+	}
+	if u.Path != "" && u.Path != "/" {
+		return errors.New("the ntfy server is just its address (https://ntfy.sh), without a topic")
+	}
+	return nil
+}
+
+// SendProblem says why phone alerts set up this way aren't sent ("" when
+// nothing stops them): a setting made before plain http:// was kept to your
+// own network is refused when sending (see notify).
+func (p PhoneConfig) SendProblem() string {
+	if p.Kind == "ntfy" && p.Ntfy.Server != "" {
+		if err := CheckNtfyServer(strings.TrimSuffix(p.Ntfy.Server, "/")); err != nil {
+			return "alerts aren't sent: " + err.Error()
+		}
+	}
+	return ""
+}
+
+// onOwnNetwork: host is this PC, an address on a private network, or a name
+// that only means something there (one word, or .local, .lan, .home.arpa…).
+func onOwnNetwork(host string) bool {
+	h := strings.ToLower(strings.TrimSuffix(host, "."))
+	if ip := net.ParseIP(h); ip != nil {
+		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()
+	}
+	if h == "localhost" {
+		return true
+	}
+	if !strings.Contains(h, ".") {
+		// One word ("nas"), starting with a letter: not a number some
+		// resolvers would take for an address (134744072 is 8.8.8.8).
+		return h != "" && h[0] >= 'a' && h[0] <= 'z'
+	}
+	for _, suffix := range []string{".localhost", ".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain"} {
+		if strings.HasSuffix(h, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 // Check reports what's wrong with phone settings. partial: secrets may be
@@ -87,12 +142,8 @@ func (p PhoneConfig) Check(partial bool) error {
 	case "ntfy":
 		n := p.Ntfy
 		if n.Server != "" {
-			u, err := webAddress("the ntfy server", n.Server, false)
-			if err != nil {
+			if err := CheckNtfyServer(n.Server); err != nil {
 				return err
-			}
-			if u.Path != "" && u.Path != "/" {
-				return errors.New("the ntfy server is just its address (https://ntfy.sh), without a topic")
 			}
 		}
 		if !ValidNtfyTopic(n.Topic) {

@@ -114,9 +114,43 @@ fi
 # on the terminal instead, when there is one.
 IN=/dev/null
 if (exec </dev/tty) 2>/dev/null; then IN=/dev/tty; fi
+# Everything above ran as you, in a folder that is yours: any program running
+# as you could swap the files there between those checks and sudo. So, as
+# root: copy them into a folder only root can change, check the signature and
+# the checksum again on those copies, and run that copy.
+# shellcheck disable=SC2016 # expanded by the root shell, not here
+AS_ROOT='set -eu
+key=$1 name=$2 sums=$3 src=$4; shift 4
+R=""
+trap '"'"'[ -z "$R" ] || rm -rf "$R"'"'"' EXIT INT TERM
+refuse() { echo "$1: nothing was run." >&2; exit "$2"; }
+# A new folder only root can change, where programs may run (some systems
+# mount /var/tmp or /tmp noexec): /usr/local/lib first, where ABA goes anyway.
+for d in /usr/local/lib /var/lib /root /var/tmp; do
+  [ -d "$d" ] || continue
+  R=$(mktemp -d "$d/aba-install.XXXXXX" 2>/dev/null) || { R=""; continue; }
+  # (-P: a link left in your folder is copied as a link, and refused below.)
+  cp -P "$src/aba" "$R/aba" && cp -P "$src/$sums" "$R/sums" && cp -P "$src/$sums.sig" "$R/sums.sig" || refuse "Couldn'"'"'t copy the download" 90
+  for f in aba sums sums.sig; do
+    if [ -L "$R/$f" ] || [ ! -f "$R/$f" ]; then refuse "The download isn'"'"'t plain files any more (a link was put in its place)" 90; fi
+  done
+  printf "%s\n" "$key" > "$R/key.pem"
+  base64 -d "$R/sums.sig" > "$R/sig.bin" 2>/dev/null || refuse "The release signature changed after it was checked" 90
+  openssl pkeyutl -verify -pubin -inkey "$R/key.pem" -rawin -in "$R/sums" -sigfile "$R/sig.bin" >/dev/null 2>&1 \
+    || refuse "The checksum list changed after it was checked" 90
+  want=$(awk -v n="$name" '"'"'{ f = $2; sub(/^\*/, "", f) } f == n && length($1) == 64 { print tolower($1); exit }'"'"' "$R/sums")
+  got=$(sha256sum "$R/aba" | cut -d" " -f1)
+  [ -n "$want" ] && [ "$want" = "$got" ] || refuse "aba changed after it was checked (another program swapped it)" 91
+  chmod 700 "$R/aba"
+  # Checked: now see that it can start here (exit 126 where programs may not).
+  if "$R/aba" --version >/dev/null 2>&1; then break; fi
+  rm -rf "$R"; R=""
+done
+[ -n "$R" ] || refuse "No folder here lets ABA run as root" 92
+"$R/aba" "$@"'
 set +e
 # shellcheck disable=SC2086 # ABA_ARGS is a list of words on purpose
-$SUDO "$DIR/aba" ${ABA_ARGS:-install} <"$IN"
+$SUDO sh -c "$AS_ROOT" sh "$RELEASE_KEY" "$NAME" "$SUMS" "$DIR" ${ABA_ARGS:-install} <"$IN"
 CODE=$?
 set -e
 printf '\n'

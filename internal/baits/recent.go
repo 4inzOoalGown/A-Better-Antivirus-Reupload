@@ -2,48 +2,9 @@ package baits
 
 import (
 	"encoding/binary"
-	"os"
-	"path/filepath"
 	"strings"
 	"unicode/utf16"
-
-	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 )
-
-// CleanRecent deletes Recent-files shortcuts (.lnk) that point at baits.
-// Windows adds a shortcut when you open a file, and apps like Copilot read
-// "recent files": that's exactly how the Copilot false alarm happened.
-func CleanRecent(roamingAppData string, baitPaths map[string]string) (removed []string) {
-	want := map[string]bool{}
-	for p := range baitPaths {
-		want[paths.Key(p)] = true
-	}
-	dir := filepath.Join(roamingAppData, `Microsoft\Windows\Recent`)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	for _, e := range entries {
-		if e.IsDir() || !strings.EqualFold(filepath.Ext(e.Name()), ".lnk") {
-			continue
-		}
-		p := filepath.Join(dir, e.Name())
-		b, err := os.ReadFile(p)
-		if err != nil {
-			continue
-		}
-		t := LnkTarget(b)
-		if t == "" {
-			continue
-		}
-		if want[paths.Key(t)] {
-			if os.Remove(p) == nil {
-				removed = append(removed, p)
-			}
-		}
-	}
-	return removed
-}
 
 // LnkTarget extracts the local target path from a Shell Link (.lnk) file.
 // See [MS-SHLLINK]. Returns "" if it can't be determined.

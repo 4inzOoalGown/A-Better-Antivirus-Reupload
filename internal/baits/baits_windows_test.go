@@ -126,13 +126,12 @@ func makeShortcut(t *testing.T, lnk, target string) {
 // The Copilot false alarm came from a Recent-files shortcut to a bait:
 // CleanRecent must find and delete exactly those, and nothing else.
 func TestCleanRecentRemovesOnlyBaitShortcuts(t *testing.T) {
-	root := t.TempDir()
-	bait := filepath.Join(root, "Desktop", "passwords.txt")
-	other := filepath.Join(root, "Desktop", "holiday.txt")
-	os.MkdirAll(filepath.Dir(bait), 0o755)
+	u := testUser(t)
+	bait := filepath.Join(u.Desktop, "passwords.txt")
+	other := filepath.Join(u.Desktop, "holiday.txt")
 	os.WriteFile(bait, []byte("x"), 0o644)
 	os.WriteFile(other, []byte("x"), 0o644)
-	recent := filepath.Join(root, "Roaming", `Microsoft\Windows\Recent`)
+	recent := filepath.Join(u.RoamingAppData, `Microsoft\Windows\Recent`)
 	os.MkdirAll(recent, 0o755)
 	baitLnk, otherLnk := filepath.Join(recent, "passwords.lnk"), filepath.Join(recent, "holiday.lnk")
 	makeShortcut(t, baitLnk, bait)
@@ -142,7 +141,14 @@ func TestCleanRecentRemovesOnlyBaitShortcuts(t *testing.T) {
 	if got := LnkTarget(b); paths.Key(got) != paths.Key(bait) {
 		t.Fatalf("LnkTarget = %q, want %q", got, bait)
 	}
-	removed := CleanRecent(filepath.Join(root, "Roaming"), map[string]string{strings.ToLower(bait): "desktop-passwords"})
+	idx := map[string]string{strings.ToLower(bait): "desktop-passwords"}
+	if hits := RecentToBaits(u, idx); len(hits) != 1 || !paths.Same(hits[0], baitLnk) {
+		t.Fatalf("RecentToBaits = %v", hits)
+	}
+	if _, err := os.Stat(baitLnk); err != nil {
+		t.Fatal("RecentToBaits removed the shortcut")
+	}
+	removed := CleanRecent(u, idx)
 	if len(removed) != 1 {
 		t.Fatalf("removed %v", removed)
 	}
