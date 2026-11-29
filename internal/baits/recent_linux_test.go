@@ -1,0 +1,78 @@
+package baits
+
+import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/vulnix0x4/a-better-antivirus/internal/config"
+)
+
+func TestRecentLinux(t *testing.T) {
+	home := t.TempDir()
+	u := config.UserInfo{SID: strconv.Itoa(os.Getuid()), Profile: home, LocalAppData: filepath.Join(home, ".local", "share")}
+	bait := filepath.Join(home, "Desktop", "passwords backup.txt")
+	mine := filepath.Join(home, "Documents", "notes.txt")
+	xbel := `<?xml version="1.0" encoding="UTF-8"?>
+<xbel version="1.0" xmlns:bookmark="http://www.freedesktop.org/standards/desktop-bookmarks">
+  <bookmark href="file://` + strings.ReplaceAll(bait, " ", "%20") + `" added="2026-11-29T10:00:00Z" modified="2026-11-29T10:00:00Z" visited="2026-11-29T10:00:00Z">
+    <info><metadata owner="http://freedesktop.org"><mime:mime-type type="text/plain"/></metadata></info>
+  </bookmark>
+  <bookmark href="file://` + mine + `" added="2026-11-29T10:00:00Z" modified="2026-11-29T10:00:00Z" visited="2026-11-29T10:00:00Z">
+    <info/>
+  </bookmark>
+</xbel>
+`
+	os.MkdirAll(filepath.Join(u.LocalAppData, "RecentDocuments"), 0o700)
+	if err := os.WriteFile(filepath.Join(u.LocalAppData, "recently-used.xbel"), []byte(xbel), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kde := filepath.Join(u.LocalAppData, "RecentDocuments", "passwords backup.txt.desktop")
+	os.WriteFile(kde, []byte("[Desktop Entry]\nType=Link\nURL[$e]=file://"+bait+"\n"), 0o600)
+	kdeMine := filepath.Join(u.LocalAppData, "RecentDocuments", "notes.txt.desktop")
+	os.WriteFile(kdeMine, []byte("[Desktop Entry]\nType=Link\nURL[$e]=file://"+mine+"\n"), 0o600)
+
+	idx := map[string]string{bait: "desktop-passwords"}
+	if n, where := RecentHits(u, idx); n != 2 || where == "" {
+		t.Fatalf("RecentHits = %d, %q; want 2", n, where)
+	}
+	removed := CleanRecentFor(u, idx)
+	if len(removed) != 2 {
+		t.Errorf("removed %v", removed)
+	}
+	b, _ := os.ReadFile(filepath.Join(u.LocalAppData, "recently-used.xbel"))
+	if strings.Contains(string(b), "passwords") || !strings.Contains(string(b), "notes.txt") || !strings.Contains(string(b), "</xbel>") {
+		t.Errorf("xbel now:\n%s", b)
+	}
+	if fi, _ := os.Stat(filepath.Join(u.LocalAppData, "recently-used.xbel")); fi == nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("xbel lost its permissions: %v", fi)
+	}
+	if _, err := os.Lstat(kde); !os.IsNotExist(err) {
+		t.Error("the KDE entry for the bait is still there")
+	}
+	if _, err := os.Lstat(kdeMine); err != nil {
+		t.Error("the KDE entry for your own file went")
+	}
+	if n, _ := RecentHits(u, idx); n != 0 {
+		t.Errorf("after cleaning: %d", n)
+	}
+	// A link in the list's place isn't followed.
+	other := filepath.Join(t.TempDir(), "elsewhere.xbel")
+	os.WriteFile(other, []byte(xbel), 0o600)
+	os.Remove(filepath.Join(u.LocalAppData, "recently-used.xbel"))
+	os.Symlink(other, filepath.Join(u.LocalAppData, "recently-used.xbel"))
+	CleanRecentFor(u, idx)
+	if b, _ := os.ReadFile(other); !strings.Contains(string(b), "passwords") {
+		t.Error("followed a link to rewrite another file")
+	}
+}
+
+func TestXbelSelfClosing(t *testing.T) {
+	in := "<xbel>\n  <bookmark href=\"file:///h/a%26b.txt\"/>\n  <bookmark href=\"file:///h/keep.txt\"/>\n</xbel>\n"
+	out, n := xbelWithout([]byte(in), map[string]bool{"/h/a&b.txt": true})
+	if n != 1 || string(out) != "<xbel>\n  <bookmark href=\"file:///h/keep.txt\"/>\n</xbel>\n" {
+		t.Errorf("%d %q", n, out)
+	}
+}
