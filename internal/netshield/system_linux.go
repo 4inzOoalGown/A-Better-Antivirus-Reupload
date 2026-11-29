@@ -22,7 +22,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/vulnix0x4/a-better-antivirus/internal/minertrap"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
 )
@@ -60,7 +59,7 @@ func dropIn() string {
 	return "# A Better Antivirus: NetShield. Sends DNS lookups to ABA's filter on this\n" +
 		"# computer, which asks this computer's own DNS servers. Removed whenever ABA's\n" +
 		"# service stops, by `aba netshield off`, `aba uninstall`, and every restart.\n" +
-		"[Resolve]\nDNS=" + minertrap.Addr + "\nDomains=~.\n"
+		"[Resolve]\nDNS=" + Addr + "\nDomains=~.\n"
 }
 
 // Engage puts the drop-in in place (or repairs it).
@@ -111,7 +110,7 @@ func Engaged() (bool, string) {
 	if _, err := os.Stat(paths.NetShieldDropIn); err != nil {
 		return false, ""
 	}
-	return true, minertrap.Addr
+	return true, Addr
 }
 
 // Discover reads the DNS servers resolved knows of (its uplinks file lists
@@ -130,7 +129,7 @@ func Discover() (Upstreams, error) {
 			continue
 		}
 		a, err := netip.ParseAddr(fl[1])
-		if err != nil || a.String() == minertrap.Addr {
+		if err != nil || a.String() == Addr {
 			continue
 		}
 		u.Default = append(u.Default, netip.AddrPortFrom(a, 53))

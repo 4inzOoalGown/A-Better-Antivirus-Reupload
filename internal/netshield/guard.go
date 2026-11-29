@@ -1,6 +1,7 @@
 package netshield
 
 import (
+	"fmt"
 	"net"
 	"net/url"
 	"slices"
@@ -139,3 +140,23 @@ func Protected(name string) (bool, string) {
 
 // ProtectedNames is the fixed list, for the docs and `aba netshield lists`.
 func ProtectedNames() []string { return slices.Clone(protectedNames) }
+
+// ParseSite reads a site someone typed or pasted for the allowlist: a name,
+// or an address with one in it ("https://www.example.com/page").
+func ParseSite(s string) (string, error) {
+	s = strings.TrimSpace(strings.ToLower(s))
+	if i := strings.Index(s, "://"); i >= 0 {
+		s = s[i+3:]
+	}
+	if i := strings.IndexAny(s, "/?#"); i >= 0 {
+		s = s[:i]
+	}
+	if i := strings.LastIndexByte(s, ':'); i >= 0 && !strings.Contains(s[i:], ".") {
+		s = s[:i]
+	}
+	s = strings.TrimSuffix(strings.TrimPrefix(s, "*."), ".")
+	if !ValidName(s) {
+		return "", fmt.Errorf("%s isn't a site's name (like example.com)", quote(s))
+	}
+	return s, nil
+}
