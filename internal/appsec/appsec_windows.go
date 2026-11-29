@@ -8,11 +8,14 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
+	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/sysenv"
 )
@@ -241,23 +244,52 @@ func mkdirAdminOnly(dir string) error {
 // account's SID), not from %LOCALAPPDATA%: the person's variables go along
 // into the elevated app, and an administrator creating folders where they
 // say is more than the person may do (see package sysenv). The folder is
-// made through os.Root, so a junction the person put in AppData\Local\ABA
-// can't make it land elsewhere either.
+// made the way bait folders are (baits.MakeDirFor): part by part from the
+// profile, through handles, so a junction the person put anywhere on the
+// way (AppData\Local itself included) can't make it land elsewhere.
 func WebViewDir() (string, error) {
-	base := sysenv.LocalAppData()
-	if base == "" {
-		return "", errors.New("this account's profile folder isn't in Windows' list of profiles")
-	}
-	root, err := os.OpenRoot(base)
+	u, err := currentUser()
 	if err != nil {
 		return "", err
 	}
-	defer root.Close()
-	rel := filepath.Join("ABA", "webview")
-	if err := root.MkdirAll(rel, 0o700); err != nil {
+	dir := filepath.Join(u.LocalAppData, "ABA", "webview")
+	if err := baits.MakeDirFor(u, dir); err != nil {
 		return "", err
 	}
-	return filepath.Join(base, rel), nil
+	return dir, nil
+}
+
+// RemoveWebViewDir deletes the app's WebView2 profile (WebViewDir) and ABA's
+// folder there once it's empty: after uninstall the app does this itself as
+// it closes, since the uninstall can't while the app's browser processes
+// hold it. Through handles, never following a junction or link.
+func RemoveWebViewDir() error {
+	u, err := currentUser()
+	if err != nil {
+		return err
+	}
+	aba := filepath.Join(u.LocalAppData, "ABA")
+	var rerr error
+	for try := 0; try < 20; try++ { // the browser processes take a moment to end
+		if _, rerr = baits.RemoveTreeFor(u, filepath.Join(aba, "webview")); rerr == nil {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	baits.RemoveDirFor(u, aba) // only if nothing else is in it
+	return rerr
+}
+
+func currentUser() (config.UserInfo, error) {
+	base := sysenv.LocalAppData()
+	if base == "" {
+		return config.UserInfo{}, errors.New("this account's profile folder isn't in Windows' list of profiles")
+	}
+	tu, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return config.UserInfo{}, err
+	}
+	return config.UserInfo{SID: tu.User.Sid.String(), Profile: sysenv.CurrentProfile(), LocalAppData: base}, nil
 }
 
 // IsElevated reports whether this process has an elevated (full)

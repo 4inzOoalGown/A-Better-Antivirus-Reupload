@@ -243,7 +243,7 @@ func (s *server) healthCheck(startup bool) {
 	if cfg.CleanRecent {
 		st, _ := config.LoadState()
 		if st != nil {
-			if removed := baits.CleanRecent(cfg.User.RoamingAppData, baits.Index(st)); len(removed) > 0 {
+			if removed := baits.CleanRecent(cfg.User, baits.Index(st)); len(removed) > 0 {
 				s.log.Printf("removed %d Recent-files shortcut(s) to baits", len(removed))
 			}
 		}

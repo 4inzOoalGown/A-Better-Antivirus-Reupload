@@ -157,15 +157,7 @@ func runMinerTest() error {
 	if err != nil {
 		return err
 	}
-	defer func() {
-		miner.Close()
-		for i := 0; i < 20; i++ {
-			if _, err := os.Stat(miner.Path); err != nil || os.Remove(miner.Path) == nil {
-				return
-			}
-			time.Sleep(250 * time.Millisecond)
-		}
-	}()
+	defer miner.Close() // (deletes its file through its handle, never by name)
 	pid := miner.PID
 	tr, _ := json.Marshal(engine.TestRequest{PID: pid, Nonce: strconv.Itoa(int(pid)), Since: time.Now(), Miner: true})
 	if err := os.WriteFile(paths.TestFile(), tr, 0o644); err != nil {
