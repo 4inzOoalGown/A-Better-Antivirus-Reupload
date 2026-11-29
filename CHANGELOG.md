@@ -32,6 +32,18 @@
   ProgramData from the machine's own settings, not from environment variables. Your environment variables are
   yours (and any program's running as you) to change, and Windows hands them to what you run as administrator: a
   program could have pointed an elevated ABA at a data folder of its own.
+- **Setup no longer runs anything a program running as you could have swapped.** `ABA-Setup.exe` unpacked into
+  your Temp folder and ran `aba.exe` from there as administrator; a program running as you could replace that folder
+  while Setup was open and have its own program run with admin rights. Setup now checks every file it runs against
+  the hash it was built with, from a folder of its own in Program Files (the WebView2 installer it downloads must
+  be signed by Microsoft). `install.sh` (Linux) checks the release again as root, on copies only root can change,
+  and runs that copy. And `aba install` only installs the app that came with its own release.
+- ABA's cleanup of Windows' Recent files (shortcuts to baits), and its own temporary files from `aba test`, no
+  longer go through junctions or links a program running as you could plant there to make ABA delete other files.
+- **Uninstalling from the app shows your canary tokens' links** before the app closes (it used to close first).
+- Phone alerts through ntfy: a plain `http://` server is only accepted on your own network (localhost, a
+  192.168.x.x or 10.x.x.x address, a name like `nas.local`); anything else needs `https://`. A setting made earlier
+  that doesn't fit is refused when sending, with a message saying so: change it with `aba phone`.
 
 ## v0.10.2
 
