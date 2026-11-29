@@ -325,6 +325,11 @@ func TestForwardFallsBack(t *testing.T) {
 	if rc != 0 || a != netip.MustParseAddr("10.1.2.3") || time.Since(t0) > 600*time.Millisecond || deadN.Load() != 1 {
 		t.Fatalf("got %v %d after %v (dead asked %d times)", a, rc, time.Since(t0), deadN.Load())
 	}
+	// The silent one is asked last from now on: the next question is quick.
+	t0 = time.Now()
+	if a, _ = answerAddr(t, r.Handle(context.Background(), query(4, "b.example.com", typeA), false)); a != netip.MustParseAddr("10.1.2.3") || time.Since(t0) > 60*time.Millisecond {
+		t.Fatalf("second question: %v after %v", a, time.Since(t0))
+	}
 	r.SetUpstreams(Upstreams{Default: []netip.AddrPort{dead}})
 	if _, rc = answerAddr(t, r.Handle(context.Background(), query(2, "a.example.com", typeA), false)); rc != rcodeServFail {
 		t.Fatalf("rcode %d", rc)

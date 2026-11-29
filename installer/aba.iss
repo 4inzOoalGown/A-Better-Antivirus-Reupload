@@ -974,6 +974,7 @@ begin
   ShieldChoose.OnClick := @ShieldExpand;
   ShieldSummary := AddText(ShieldPage, ScaleX(200), Y + ScaleY(4), '');
   ShieldSummary.Width := ShieldPage.SurfaceWidth - ScaleX(200);
+  ShieldSummary.Height := ScaleY(30); // two lines: several lists don't fit on one
   Y := Y + ShieldChoose.Height + ScaleY(10);
   SetArrayLength(ShieldBoxes, GetArrayLength(ShieldIDs));
   for I := 0 to GetArrayLength(ShieldIDs) - 1 do begin

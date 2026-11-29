@@ -277,6 +277,11 @@ func Discover() (Upstreams, error) {
 	})
 	var u Upstreams
 	for _, ad := range ads {
+		// An adapter's link-local IPv6 servers last (a router's or a VM
+		// host's that often never answers): Windows asks IPv4 ones first too.
+		sort.SliceStable(ad.servers, func(i, j int) bool {
+			return !ad.servers[i].Addr().IsLinkLocalUnicast() && ad.servers[j].Addr().IsLinkLocalUnicast()
+		})
 		for _, sv := range ad.servers {
 			if !slices.Contains(u.Default, sv) {
 				u.Default = append(u.Default, sv)
