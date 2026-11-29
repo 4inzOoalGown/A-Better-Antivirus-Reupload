@@ -90,6 +90,12 @@ type Resolver struct {
 	// Self is the resolver's own address: never an upstream (no loops).
 	Self netip.Addr
 
+	// slow: servers that didn't answer while a later one did, and until
+	// when they're asked last (a network's DNS server that never answers,
+	// an IPv6 one, say, mustn't cost every question NextAfter).
+	slowMu sync.Mutex
+	slow   map[netip.AddrPort]time.Time
+
 	// Timeouts: when the next server is tried, and when to give up.
 	NextAfter, GiveUpAfter time.Duration
 }
@@ -221,11 +227,45 @@ func (r *Resolver) Handle(ctx context.Context, m []byte, tcp bool) []byte {
 
 var errNoUpstream = errors.New("no DNS server to ask")
 
+// SlowFor is how long a server that didn't answer is asked last.
+const SlowFor = 10 * time.Minute
+
+// order is servers as they're asked now: the slow ones last.
+func (r *Resolver) order(servers []netip.AddrPort) []netip.AddrPort {
+	r.slowMu.Lock()
+	defer r.slowMu.Unlock()
+	if len(r.slow) == 0 {
+		return servers
+	}
+	now := time.Now()
+	var fast, slow []netip.AddrPort
+	for _, s := range servers {
+		if until, ok := r.slow[s]; ok && now.Before(until) {
+			slow = append(slow, s)
+		} else {
+			delete(r.slow, s)
+			fast = append(fast, s)
+		}
+	}
+	return append(fast, slow...)
+}
+
+func (r *Resolver) markSlow(servers []netip.AddrPort) {
+	r.slowMu.Lock()
+	defer r.slowMu.Unlock()
+	if r.slow == nil {
+		r.slow = map[netip.AddrPort]time.Time{}
+	}
+	for _, s := range servers {
+		r.slow[s] = time.Now().Add(SlowFor)
+	}
+}
+
 // forward asks the upstream servers, one after the other (the next one when
 // the last hasn't answered in NextAfter, all of them still listening), and
 // returns the first good answer; SERVFAIL when none answered.
 func (r *Resolver) forward(ctx context.Context, m []byte, q Question, tcp, parsed bool) []byte {
-	servers := r.upstreams.Load().For(q.Name)
+	servers := r.order(r.upstreams.Load().For(q.Name))
 	t0 := time.Now()
 	var resp []byte
 	var err error
@@ -252,6 +292,7 @@ func (r *Resolver) askUDP(ctx context.Context, m []byte, q Question, servers []n
 	type result struct {
 		b   []byte
 		err error
+		i   int
 	}
 	results := make(chan result, len(servers))
 	var wg sync.WaitGroup
@@ -259,18 +300,19 @@ func (r *Resolver) askUDP(ctx context.Context, m []byte, q Question, servers []n
 	next := time.NewTimer(0)
 	defer next.Stop()
 	sent, done := 0, 0
+	failed := make([]bool, len(servers)) // said no (as opposed to silent)
 	var lastErr error
 	for {
 		select {
 		case <-next.C:
 			if sent < len(servers) {
-				srv := servers[sent]
+				srv, i := servers[sent], sent
 				sent++
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
 					b, err := exchangeUDP(ctx, srv, m, q, parsed)
-					results <- result{b, err}
+					results <- result{b, err, i}
 				}()
 				if sent < len(servers) {
 					next.Reset(r.NextAfter)
@@ -280,8 +322,19 @@ func (r *Resolver) askUDP(ctx context.Context, m []byte, q Question, servers []n
 			done++
 			if res.err == nil {
 				cancel()
+				// The ones asked before it and still silent: asked last for a while.
+				var silent []netip.AddrPort
+				for j := 0; j < res.i; j++ {
+					if !failed[j] {
+						silent = append(silent, servers[j])
+					}
+				}
+				if len(silent) > 0 {
+					r.markSlow(silent)
+				}
 				return res.b, nil
 			}
+			failed[res.i] = true
 			lastErr = res.err
 			if done == len(servers) {
 				return nil, lastErr
