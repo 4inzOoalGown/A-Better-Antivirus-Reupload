@@ -167,7 +167,9 @@ func Run() []Result {
 	checkTraps(cfg, add)
 	if admin {
 		if sec, err := config.LoadSecrets(); err == nil {
-			if sec.Phone.Enabled() {
+			if why := sec.Phone.SendProblem(); sec.Phone.Enabled() && why != "" {
+				add(Warning, "Phone alerts", why, "aba phone")
+			} else if sec.Phone.Enabled() {
 				add(OK, "Phone alerts", sec.Phone.Describe(), "aba phone test")
 			} else {
 				add(Note, "Phone alerts", "off", "aba configure")

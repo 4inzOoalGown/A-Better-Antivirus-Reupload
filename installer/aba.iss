@@ -1033,6 +1033,30 @@ end;
 // WebView2 installer, its signature), and runs it from there. The folder is
 // deleted when Setup closes.
 
+// RemoveOldStageDirs takes away what an earlier Setup that didn't get to
+// close (a crash, a restart) left in Program Files. Only one Setup runs at a
+// time (SetupMutex), so none of these is in use.
+procedure RemoveOldStageDirs;
+var
+  F: TFindRec;
+  Dir: String;
+begin
+  if not FindFirst(ExpandConstant('{commonpf}\ABA Setup *'), F) then
+    Exit;
+  try
+    repeat
+      // Folders only, and not a junction or link (Program Files: only
+      // administrators make anything there anyway).
+      if (F.Attributes and $10 <> 0) and (F.Attributes and $400 = 0) then begin
+        Dir := ExpandConstant('{commonpf}\') + F.Name;
+        Log('Removing what an earlier Setup left: ' + Dir + ': ' + YesNo(DelTree(Dir, True, True, True)));
+      end;
+    until not FindNext(F);
+  finally
+    FindClose(F);
+  end;
+end;
+
 function MakeStageDir: Boolean;
 var
   R: Cardinal;
@@ -1041,6 +1065,7 @@ begin
   Result := StageDir <> '';
   if Result then
     Exit;
+  RemoveOldStageDirs;
   for I := 1 to 5 do begin
     R := 0;
     if BCryptGenRandom(0, R, 4, 2 { use the system's preferred generator }) <> 0 then

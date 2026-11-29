@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestKeepSecrets(t *testing.T) {
 	old := PhoneConfig{Kind: "email", Email: EmailConfig{Host: "smtp.gmail.com", Port: 587, Username: "sam", Password: "pw", To: "a@b.co"}}
@@ -94,6 +97,25 @@ func TestNtfyOverPlainHTTPOnlyOnYourOwnNetwork(t *testing.T) {
 		p := PhoneConfig{Kind: "ntfy", Ntfy: NtfyConfig{Server: server, Topic: "abc123"}}
 		if err := p.Check(true); (err == nil) != ok {
 			t.Errorf("%s: %v, want ok=%v", server, err, ok)
+		}
+	}
+}
+
+// A setting from before the http rule is reported (doctor, the app), not
+// silently dropped.
+func TestSendProblem(t *testing.T) {
+	bad := PhoneConfig{Kind: "ntfy", Ntfy: NtfyConfig{Server: "http://ntfy.example.com/", Topic: "abc123"}}
+	if p := bad.SendProblem(); !strings.Contains(p, "https://") {
+		t.Errorf("public http ntfy: %q", p)
+	}
+	for _, ok := range []PhoneConfig{
+		{Kind: "ntfy", Ntfy: NtfyConfig{Topic: "abc123"}},
+		{Kind: "ntfy", Ntfy: NtfyConfig{Server: "http://nas.local", Topic: "abc123"}},
+		{Kind: "ntfy", Ntfy: NtfyConfig{Server: "https://ntfy.example.com", Topic: "abc123"}},
+		{Kind: "discord"},
+	} {
+		if p := ok.SendProblem(); p != "" {
+			t.Errorf("%+v: %q", ok, p)
 		}
 	}
 }
