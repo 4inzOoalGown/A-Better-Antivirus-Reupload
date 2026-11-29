@@ -27,6 +27,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/install"
 	"github.com/vulnix0x4/a-better-antivirus/internal/notify"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
+	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/report"
@@ -427,6 +428,27 @@ func runTest() error {
 	}
 	fmt.Print(renderTestResult(found, phone))
 	return nil
+}
+
+// signedByCmd: `aba signed-by <signer> <file>` exits 0 only if the
+// operating system vouches for file's code signature and its signer is
+// exactly signer (case aside). ABA-Setup.exe runs it (with the aba.exe it
+// has just installed) on the WebView2 installer it downloads, before it
+// starts that installer as administrator.
+func signedByCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:    "signed-by <signer> <file>",
+		Hidden: true,
+		Args:   cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			r := provenance.Verify(args[1])
+			if !r.Valid || !strings.EqualFold(r.Signer, args[0]) {
+				return fmt.Errorf("%s isn't signed by %s (%s)", args[1], args[0], r.String())
+			}
+			fmt.Println("signed by " + r.Signer)
+			return nil
+		},
+	}
 }
 
 func testReaderCmd() *cobra.Command {
