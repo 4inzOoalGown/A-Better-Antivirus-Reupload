@@ -151,8 +151,3 @@ const (
 	lostTripwire = "%d file(s) aren't watched"
 	verifyHint   = "; run with sudo to check they're watched"
 )
-
-// recentFolder: Linux desktops keep the files you opened in a list
-// (recently-used.xbel), not as shortcut files, so there's nothing of that
-// kind to check.
-func recentFolder(u config.UserInfo) string { return "" }

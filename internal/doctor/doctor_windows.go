@@ -1,8 +1,6 @@
 package doctor
 
 import (
-	"path/filepath"
-
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/winsec"
 )
@@ -53,8 +51,3 @@ const (
 	lostTripwire = "%d file(s) lost their audit rule"
 	verifyHint   = "; run as admin to verify audit rules"
 )
-
-// recentFolder is where the desktop keeps shortcuts to files you opened.
-func recentFolder(u config.UserInfo) string {
-	return filepath.Join(u.RoamingAppData, `Microsoft\Windows\Recent`)
-}

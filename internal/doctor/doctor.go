@@ -115,24 +115,13 @@ func Run() []Result {
 		}
 
 		// Recent files.
-		idx := baits.Index(st)
-		recent := recentFolder(cfg.User)
-		n := 0
-		if entries, err := os.ReadDir(recent); err == nil {
-			for _, e := range entries {
-				if b, err := os.ReadFile(filepath.Join(recent, e.Name())); err == nil {
-					if _, hit := idx[paths.Key(baits.LnkTarget(b))]; hit {
-						n++
-					}
-				}
-			}
-		}
+		n, recent := baits.RecentHits(cfg.User, baits.Index(st))
 		if recent == "" {
 			// nothing of the kind on this system
 		} else if n > 0 {
-			add(Warning, "Recent files", fmt.Sprintf("%d shortcut(s) point at baits; apps like Copilot read these", n), "aba doctor --fix")
+			add(Warning, "Recent files", fmt.Sprintf("%d entr(ies) in your recent files point at baits (%s); apps that read that list open them", n, recent), "aba doctor --fix")
 		} else {
-			add(OK, "Recent files", "no shortcuts to baits", "")
+			add(OK, "Recent files", "no baits listed", "")
 		}
 
 		// Active responses.
@@ -233,7 +222,7 @@ func Fix() []string {
 		return did
 	}
 	if st, err := config.LoadState(); err == nil {
-		if r := baits.CleanRecent(cfg.User.RoamingAppData, baits.Index(st)); len(r) > 0 {
+		if r := baits.CleanRecentFor(cfg.User, baits.Index(st)); len(r) > 0 {
 			did = append(did, fmt.Sprintf("removed %d Recent-files shortcut(s) to baits", len(r)))
 		}
 	}
