@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
@@ -74,5 +75,37 @@ func TestXbelSelfClosing(t *testing.T) {
 	out, n := xbelWithout([]byte(in), map[string]bool{"/h/a&b.txt": true})
 	if n != 1 || string(out) != "<xbel>\n  <bookmark href=\"file:///h/keep.txt\"/>\n</xbel>\n" {
 		t.Errorf("%d %q", n, out)
+	}
+}
+
+// As root, a file written into the person's folder is made with their
+// rights: a link they put on the way doesn't reach root's places, and the
+// file is theirs.
+func TestWriteNewFileAsOwner(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("needs root")
+	}
+	home, err := os.MkdirTemp("", "aba-home") // (t.TempDir's parent is root's alone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(home)
+	os.Chmod(home, 0o755)
+	const uid = 65534 // nobody
+	os.Chown(home, uid, uid)
+	u := config.UserInfo{SID: strconv.Itoa(uid), Profile: home}
+	if err := WriteNewFile(u, filepath.Join(home, "ioc.json"), []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(filepath.Join(home, "ioc.json")); err != nil || fi.Sys().(*syscall.Stat_t).Uid != uid {
+		t.Errorf("not the person's file: %v", err)
+	}
+	rootDir := t.TempDir() // root's, 0700
+	os.Symlink(rootDir, filepath.Join(home, "Downloads"))
+	if err := WriteNewFile(u, filepath.Join(home, "Downloads", "x.json"), []byte("{}")); err == nil {
+		t.Error("wrote through a link into root's folder")
+	}
+	if _, err := os.Lstat(filepath.Join(rootDir, "x.json")); err == nil {
+		t.Error("the file is in root's folder")
 	}
 }
