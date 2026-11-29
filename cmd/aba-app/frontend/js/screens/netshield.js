@@ -5,7 +5,7 @@
 //
 // Every name here (a blocked site, an unblocked one) came from a lookup some
 // program made: text nodes only, as everywhere.
-import { h, fill, ago, clock } from '../dom.js';
+import { h, fill, ago, date } from '../dom.js';
 import { tile, line, COLORS } from '../icons.js';
 import { enter, toggle, button, toast, said, field } from '../ui.js';
 
@@ -58,7 +58,7 @@ export function createShield(app, pane) {
   }
   function drawHero() {
     const n = N, on = n.on, paused = !!n.pausedUntil;
-    const state = !on ? ['Off', '0'] : paused ? [`Paused until ${clock(n.pausedUntil)}`, '0'] : n.filtering ? ['On · filtering', '1'] : ['Starting', '0'];
+    const state = !on ? ['Off', '0'] : paused ? [`Paused until ${hm(n.pausedUntil)}`, '0'] : n.filtering ? ['On · filtering', '1'] : ['Starting', '0'];
     const byKind = n.lists.filter(l => l.blockedToday > 0).map(l => [l.id, l.blockedToday]).sort((a, b) => b[1] - a[1]);
     const legend = byKind.slice(0, 4).map(([id, c]) => { const l = n.lists.find(x => x.id === id); return h('li', h('i', { data: { k: id } }), h('span', l ? l.label : id), h('b', fmt(c))); });
     const dot = byKind.length ? null : h('li.dim', h('span', on ? 'Nothing blocked yet today' : 'Nothing is blocked while it’s off'));
@@ -74,7 +74,7 @@ export function createShield(app, pane) {
         h('div.nh-legend', h('ul', legend.length ? legend : dot),
           on && n.today.answered ? h('p.fine', `${fmt(n.today.answered)} other lookups passed to your DNS servers today, ${Math.round(n.today.avgMs)} ms each on average.`) : null)),
       on ? h('div.nh-pause', paused
-        ? [h('span', line('snow'), `Nothing is blocked until ${clock(n.pausedUntil)}.`), button('Resume now', { icon: 'play', cls: 'sm primary', onClick: () => pause('off') })]
+        ? [h('span', line('snow'), `Nothing is blocked until ${hm(n.pausedUntil)}.`), button('Resume now', { icon: 'play', cls: 'sm primary', onClick: () => pause('off') })]
         : [h('span', 'Pause for'), h('div.nh-pb', PAUSES.map(([m, t]) => button(t, { cls: 'sm', onClick: () => pause(m) })))]) : null);
   }
 
@@ -154,3 +154,5 @@ const cap = t => t ? t[0].toUpperCase() + t.slice(1) : t;
 // The pucks' short names.
 const SHORT = { 'Malware, phishing & scams': 'Malware', 'Ads & trackers': 'Ads', 'Device telemetry': 'Telemetry', 'Adult content (NSFW)': 'Adult', 'DNS bypass (encrypted DNS, VPNs, proxies)': 'Bypass', 'Social media': 'Social' };
 export const short = l => SHORT[l] || l;
+// "14:30": when a pause ends.
+const hm = v => { const d = date(v); return d ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` : ''; };

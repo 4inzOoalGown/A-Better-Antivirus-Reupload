@@ -134,6 +134,10 @@ if (mode === 'videos') {
     'v8-phone-setup': { q: 'home=protected&screen=settings&nophone=1', dur: 12, pre: 4, ev: [[.6, () => document.querySelector('.s-tabs button[data-tab=phone]').click()], [2.4, () => document.querySelector('.seg.chan button[data-v=ntfy]').click()],
       [4, () => { const i = [...document.querySelectorAll('#sp-phone label.fl')].find(l => /^Topic/.test(l.textContent)).querySelector('input'); i.value = 'aba-k3m9q2x7wd-alerts'; i.dispatchEvent(new Event('input')); }],
       [5.5, () => document.querySelector('.seg.tier button[data-v=critical]').click()], [7, () => document.querySelector('.pf-foot .btn.primary').click()]] },
+    // NetShield: its tab, the lists' expander, a list switched on, a pause
+    'v9-netshield': { q: 'home=protected&screen=settings', dur: 15, pre: 4, ev: [[.6, () => document.querySelector('.s-tabs button[data-tab=netshield]').click()], [3, () => document.querySelector('.nl-head').click()],
+      [5.5, () => document.querySelector('.nl-all li[data-list=adult] .tog').click()], [8, () => document.querySelector('.nl-head').click()],
+      [10, () => [...document.querySelectorAll('.nh-pb .btn')].find(b => /1 hour/.test(b.textContent)).click()], [12.5, () => document.querySelector('.nh-pause .btn').click()]] },
     'v5-knob': { q: 'home=protected&screen=settings', dur: 8, pre: 5, ev: [[.6, () => document.querySelector('button[data-preset=alert]').click()], [2.8, () => document.querySelector('button[data-preset=balanced]').click()], [5, () => document.querySelector('button[data-preset=strict]').click()]] },
   };
   for (const name of (rest.length ? rest : Object.keys(plans))) {
