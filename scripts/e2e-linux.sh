@@ -586,7 +586,7 @@ sudo ip netns add "$NS" && sudo ip link add aba-e2e-h type veth peer name aba-e2
   && sudo ip addr add 10.203.0.1/24 dev aba-e2e-h && sudo ip link set aba-e2e-h up \
   && sudo ip netns exec "$NS" ip addr add 10.203.0.2/24 dev aba-e2e-p && sudo ip netns exec "$NS" ip link set aba-e2e-p up \
   && sudo ip netns exec "$NS" ip link set lo up || fail "couldn't set up the network namespace for the second phone"
-sudo systemd-run --quiet --collect --unit aba-e2e-phone2 "${SECTX[@]}" ip netns exec "$NS" "$GRABBER" -serve "$PHONE2" -out "$OUT/phone2" || fail "couldn't start the second phone"
+sudo systemd-run --quiet --collect --unit aba-e2e-phone2 "${SECTX[@]}" "${ENVX[@]}" ip netns exec "$NS" "$GRABBER" -serve "$PHONE2" -out "$OUT/phone2" || fail "couldn't start the second phone"
 echo aba-e2e-phone2 >> "$OUT/units"
 reach2() { curl -s -m 2 -o /dev/null "http://$PHONE2/probe"; }
 wait_until 50 reach2 || fail "the second phone can't be reached before isolation"
