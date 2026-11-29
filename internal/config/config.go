@@ -237,6 +237,8 @@ type Config struct {
 	// this PC, and catches any program that logs in there to mine (package
 	// minertrap). Off unless switched on.
 	MinerTrap bool `json:"minerTrap,omitempty"`
+	// NetShield is the DNS filter (package netshield): off unless switched on.
+	NetShield NetShield `json:"netShield,omitzero"`
 
 	// NoRecorder switches the flight recorder off (package recorder): ABA
 	// then doesn't note who opens your real passwords, cookies and keys, and
@@ -256,7 +258,32 @@ type Config struct {
 // passwords on Windows.
 // Version 5 added the miner trap, and setup started asking about it and the
 // clipboard bait: a re-run of setup asks installs from before once.
-const CurrentConfigVersion = 5
+// Version 6 added NetShield, which setup asks about the same way.
+const CurrentConfigVersion = 6
+
+// NetShieldAskedSince is the config version from which setup has asked
+// about NetShield.
+const NetShieldAskedSince = 6
+
+// NetShield is NetShield's settings.
+type NetShield struct {
+	On bool `json:"on,omitempty"`
+	// Categories is which block lists are on (netshield.Categories' IDs).
+	Categories []string `json:"categories,omitempty"`
+	// Allow is the sites the person unblocked: each name and every name
+	// under it (at most MaxAllow).
+	Allow []string `json:"allow,omitempty"`
+	// PausedUntil: nothing is blocked until then ("pause for an hour").
+	PausedUntil time.Time `json:"pausedUntil,omitzero"`
+}
+
+// MaxAllow is the most sites NetShield's allowlist holds.
+const MaxAllow = 500
+
+// Paused reports whether NetShield is paused at t.
+func (n NetShield) Paused(t time.Time) bool {
+	return !n.PausedUntil.IsZero() && t.Before(n.PausedUntil)
+}
 
 // TrapsAskedSince is the config version from which setup has asked about the
 // clipboard bait and the miner trap.

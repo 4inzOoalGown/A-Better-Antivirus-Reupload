@@ -146,3 +146,22 @@ func parseReplyQuestion(r []byte) (Question, bool) {
 	c[2] &^= 0x78
 	return ParseQuestion(c)
 }
+
+// Refuse is the answer to m when neither NetShield nor the miner trap is
+// there to answer it (REFUSED: the asker moves on to its next server). nil
+// when m isn't a question.
+func Refuse(m []byte) []byte {
+	if len(m) < 12 || m[2]&0x80 != 0 {
+		return nil
+	}
+	if q, ok := ParseQuestion(m); ok {
+		return reply(m, q, 5, nil, 0)
+	}
+	b := append([]byte{}, m[:12]...)
+	b[2] = 0x80 | b[2]&0x79
+	b[3] = 5
+	for i := 4; i < 12; i++ {
+		b[i] = 0
+	}
+	return b
+}
