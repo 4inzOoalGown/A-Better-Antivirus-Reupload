@@ -208,7 +208,11 @@ func netshieldStatus() error {
 	}
 	rows := [][2]string{{"Blocking", strings.Join(names, ", ")}}
 	if engaged {
-		rows = append(rows, [2]string{"Lookups", "go through NetShield" + ui.Fainter.Render("  ·  then "+servers)})
+		then := strings.Trim(strings.TrimPrefix(servers, netshield.Addr), "; ")
+		if then != "" {
+			then = "  ·  if ABA stops: straight to " + strings.ReplaceAll(then, ";", ", ")
+		}
+		rows = append(rows, [2]string{"Lookups", "go through NetShield" + ui.Fainter.Render(then)})
 	} else {
 		rows = append(rows, [2]string{"Lookups", ui.Warn.Render("not filtered yet") + ui.Fainter.Render("  ·  see `aba doctor` (the lists may still be downloading)")})
 	}
