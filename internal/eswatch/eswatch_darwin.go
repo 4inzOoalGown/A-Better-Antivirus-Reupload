@@ -97,6 +97,7 @@ type Watcher struct {
 
 	mu      sync.Mutex
 	files   []string
+	added   map[string]time.Time // bait path (lower case) -> when it became one
 	aliases map[string][2]string // another name for a bait (a hard link), in lower case -> as written, the bait
 	needles [][]byte
 	baitM   *matcher
@@ -125,6 +126,16 @@ var ErrNoAccess = errors.New("macOS won't let ABA watch files until File Access 
 // Sync sets which files are baits.
 func (w *Watcher) Sync(files []string) {
 	w.mu.Lock()
+	added := map[string]time.Time{}
+	for _, f := range files {
+		k := strings.ToLower(f)
+		if t, ok := w.added[k]; ok {
+			added[k] = t
+		} else {
+			added[k] = time.Now()
+		}
+	}
+	w.added = added
 	w.files = append([]string(nil), files...)
 	w.rebuild()
 	w.mu.Unlock()
@@ -183,6 +194,17 @@ func (w *Watcher) bait(path string) (bait, alias string, ok bool) {
 		return a[1], path, true
 	}
 	return "", "", false
+}
+
+// before reports whether ev happened before its file became a bait: eslogger
+// reports a moment late, and a file made a bait just after its own program
+// wrote it (`aba bait add --file`) would otherwise have that write judged as
+// a write to a bait.
+func (w *Watcher) before(ev Event) bool {
+	w.mu.Lock()
+	t, ok := w.added[strings.ToLower(ev.Path)]
+	w.mu.Unlock()
+	return ok && ev.At.Before(t)
 }
 
 // Watching reports whether path is one of the baits.
@@ -417,6 +439,9 @@ func (w *Watcher) line(line []byte) {
 		return
 	}
 	for _, ev := range e.touches(got, w.bait, w.DropAlias) {
+		if w.before(ev) {
+			continue
+		}
 		w.Matched.Add(1)
 		if w.OnEvent != nil {
 			w.OnEvent(ev)
