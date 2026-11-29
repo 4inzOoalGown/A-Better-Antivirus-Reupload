@@ -358,7 +358,7 @@ func newWizard(in WizardInput) *wizard {
 			huh.NewSelect[string]().Title("Which alerts should reach your phone?").Options(
 				huh.NewOption("Suspicious and critical "+Fainter.Render("recommended"), string(config.TierWarn)),
 				huh.NewOption("Critical only", string(config.TierCritical)),
-				huh.NewOption("Everything", string(config.TierInfo)),
+				huh.NewOption("Everything this "+platform.PC+" shows you", string(config.TierInfo)),
 			).Value(&minTier),
 		).WithHideFunc(func() bool { return !custom() || phoneKind == "" }),
 
