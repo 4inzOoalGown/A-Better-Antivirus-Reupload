@@ -2,6 +2,16 @@ version: 2
 
 project_name: a-better-antivirus
 
+# Windows' file properties (Properties > Details) for aba.exe (and so for
+# famsvc.exe, the copy the service runs) and aba-app.exe: who makes it, what it
+# is, where it comes from, and this release's version. The rsrc_windows_*.syso
+# files in git carry version 0.0.0 for everyday builds; these rewrite them for
+# the release (cmd/aba/winres and cmd/aba-app/winres say what goes in).
+before:
+  hooks:
+    - go tool go-winres make --in cmd/aba/winres/winres.json --out cmd/aba/rsrc --arch amd64,arm64 --product-version {{ .Version }} --file-version {{ .Version }}
+    - go tool go-winres make --in cmd/aba-app/winres/winres.json --out cmd/aba-app/rsrc --arch amd64,arm64 --product-version {{ .Version }} --file-version {{ .Version }}
+
 builds:
   - id: aba
     main: ./cmd/aba
@@ -30,7 +40,8 @@ builds:
 
   # The desktop app (cmd/aba-app, a Go module of its own so Wails stays out of
   # aba.exe): a windowed program (-H=windowsgui), CGO off like aba.exe. Its
-  # manifest and icon are the rsrc_windows_<arch>.syso files next to it.
+  # manifest, icon and file properties are the rsrc_windows_<arch>.syso files
+  # next to it (made from cmd/aba-app/winres, see before: above).
   # ABA-Setup.exe carries both builds too, so they go through the same hook.
   - id: aba-app
     dir: cmd/aba-app
