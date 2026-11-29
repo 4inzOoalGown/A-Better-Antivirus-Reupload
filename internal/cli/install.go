@@ -81,20 +81,15 @@ func runInstall(reconfigure bool, f installFlags) error {
 	if err := requireAdmin(); err != nil {
 		return err
 	}
-	u, err := install.CurrentUser()
+	// Whom it protects (the person at this computer, or whom ABA protects
+	// already: see install.Person), so the questions fit their folders.
+	ch, err := install.Person()
 	if err != nil {
 		return err
 	}
+	u := ch.User
 	existing, _ := config.LoadConfig()
-	ours := map[string]bool{}
-	if st, err := config.LoadState(); err == nil {
-		for id, b := range st.Baits {
-			if b.Status != "retired" {
-				ours[id] = true
-			}
-		}
-	}
-	plan := baits.Plan(u, ours)
+	plan := baits.Plan(u, install.OurBaits(u.SID))
 
 	fmt.Println()
 	fmt.Println(ui.Banner("setup"))

@@ -128,6 +128,10 @@ func ExpandList(s string, vars map[string]string) string {
 }
 
 // vars are the names Values gives, for Expand.
+// Vars are v as the variables Windows names them by (SystemRoot,
+// ProgramFiles…), for Expand.
+func (v Values) Vars() map[string]string { return v.vars() }
+
 func (v Values) vars() map[string]string {
 	return map[string]string{
 		"SystemRoot": v.SystemRoot, "windir": v.SystemRoot, "SystemDrive": v.SystemDrive,

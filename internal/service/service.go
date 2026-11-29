@@ -602,7 +602,7 @@ func (s *server) RetireDecoy(id, why string) {
 		s.mu.Lock()
 		u := s.cfg.User
 		s.mu.Unlock()
-		baits.Retire(st, u, id, why)
+		baits.Retire(st, st.OwnerOf(st.Baits[id], u), id, why)
 		return nil
 	})
 	if err != nil {
