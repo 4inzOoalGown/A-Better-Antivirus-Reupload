@@ -66,7 +66,7 @@ func Run() []Result {
 	runs := ""
 	if s != svcctl.NotInstalled {
 		if prog, err := svcctl.Program(); err == nil && prog != "" {
-			runs = svcctl.Name() + ", runs " + prog
+			runs = ": " + svcctl.Name() + " runs " + prog
 			if !paths.Same(prog, paths.InstalledService()) {
 				add(Problem, "Service program", svcctl.Name()+" is set to run "+prog+", not ABA's "+paths.InstalledService(), "aba doctor --fix")
 			}
@@ -79,7 +79,7 @@ func Run() []Result {
 		if st != nil && time.Since(st.Heartbeat) > 3*time.Minute {
 			add(Warning, "Service", "running but no heartbeat since "+st.Heartbeat.Format("15:04")+" (see "+paths.LogFile()+")", "aba doctor --fix")
 		} else {
-			add(OK, "Service", "running ("+runs+")", "")
+			add(OK, "Service", "running"+runs, "")
 		}
 	default:
 		add(Problem, "Service", string(s), "aba doctor --fix")
