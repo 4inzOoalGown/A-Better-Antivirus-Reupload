@@ -694,7 +694,9 @@ func UninstallSteps(purge bool) []Step {
 		{Name: "Deleting program files", Soft: true, Run: deleteProgramFiles},
 		{Name: "Cleaning up data", Run: func() (string, error) {
 			if purge {
-				return "everything deleted", os.RemoveAll(paths.DataDir())
+				err := os.RemoveAll(paths.DataDir())
+				tidyAfterData()
+				return "everything deleted", err
 			}
 			for _, f := range []string{paths.ConfigFile(), paths.StateFile(), paths.SecretsFile(), paths.TestFile(), paths.ClipboardTestFile(), paths.PublicStatusFile(),
 				paths.AppWelcomedFile()} { // (a new install has its welcome tour again)

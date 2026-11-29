@@ -192,9 +192,17 @@ func deleteProgramFiles() (string, error) {
 	if err := os.RemoveAll(paths.AppBundle()); err != nil {
 		return "", err
 	}
+	// What the installer package left: its log, and macOS's record that the
+	// package is installed (pkgutil --pkgs).
+	os.Remove(filepath.Join(paths.SupportDir(), "install.log"))
+	exec.Command("/usr/sbin/pkgutil", "--forget", paths.BundleID+".pkg").Run()
 	os.Remove(paths.SupportDir()) // only if empty: the data folder may be kept
 	return "", nil
 }
+
+// tidyAfterData removes the support folder once the data folder inside it
+// is gone too (uninstall --purge).
+func tidyAfterData() { os.Remove(paths.SupportDir()) }
 
 // scheduleDelete deletes p (see deleteProgramFiles: now always works).
 func scheduleDelete(p string) { os.Remove(p) }

@@ -274,3 +274,6 @@ func permissionSteps() []Step {
 		return "the service hasn't finished its first check yet: `sudo aba doctor` shows it in a minute", nil
 	}}}
 }
+
+// tidyAfterData: the data folder has nothing around it of ABA's to remove.
+func tidyAfterData() {}
