@@ -27,6 +27,16 @@
   const card = $(`[data-os="${os}"]`);
   if (card) { const t = $('.tag-you', card); if (t) t.hidden = false; }
 
+  /* ---------- the real video's poster, only when it's near ---------- */
+  const video = $('video[data-poster]');
+  if (video) {
+    const show = () => { video.poster = video.dataset.poster; };
+    if ('IntersectionObserver' in window) {
+      const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { show(); io.disconnect(); } }, { rootMargin: '600px 0px' });
+      io.observe(video);
+    } else show();
+  }
+
   /* ---------- the three steps come in once ---------- */
   const steps = $('.steps');
   if (steps && 'IntersectionObserver' in window) {
