@@ -1,0 +1,274 @@
+# NetShield
+
+NetShield is ABA's DNS filter. With it on, every name lookup on the PC goes
+through a small resolver inside ABA's service. Names on the block lists you
+switch on get "nowhere" (`0.0.0.0` / `::`); every other question is passed,
+unchanged, to the DNS servers the PC was already using. It works for every
+program (browsers, games, updaters, malware's own downloaders), not only
+browsers.
+
+It adds to Windows Defender and SmartScreen rather than replacing them:
+SmartScreen checks what Edge opens and what you run; NetShield stops any
+program from even finding a known malware, phishing or scam host. (The owner
+asked for it explicitly; it is the one ABA feature that isn't a trap.)
+
+Code: `internal/netshield` (lists, matcher, resolver, per-system switch),
+`internal/service/netshield.go` (the service's side), `internal/cli/netshield.go`
+(`aba netshield`), `internal/appapi/netshield.go` (the app's read model),
+`cmd/aba-app/frontend/js/screens/netshield.js` (Settings › NetShield).
+
+## The lists
+
+Every list is from **HaGeZi's DNS blocklists**
+(<https://github.com/hagezi/dns-blocklists>, **GPL-3.0**): one maintainer,
+rebuilt several times a day, with an allowlist process that keeps false
+blocks rare, all in the same "domains, no subdomains" format (each name
+blocks itself and everything under it). ABA never ships, changes or
+redistributes them: each PC downloads them itself from the maintainer, so the
+GPL's redistribution terms don't come into play. (Considered and not used:
+StevenBlack/hosts (MIT) mixes ads and malware in one list; OISD's license
+doesn't allow this kind of use; Phishing Army is CC BY-NC; URLhaus alone is
+already part of HaGeZi's threat feed.)
+
+| switch (ID) | lists | names (29 Nov 2026) | default |
+|---|---|---|---|
+| Malware, phishing & scams (`malware`) | Threat Intelligence Feeds (`tif`), Fake (`fake`) | 877,274 + 10,690 | **on** |
+| Ads & trackers (`ads`) | Multi NORMAL (`multi`), Pop-Up Ads (`popupads`) | 180,102 + 71,689 | **on** |
+| Device telemetry (`telemetry`) | Native trackers: Microsoft, Apple, Amazon, Samsung, LG webOS | ~1,550 | off |
+| Adult content (`adult`) | NSFW (`nsfw`) | 102,520 | off |
+| Gambling (`gambling`) | Gambling (`gambling`) | 727,208 | off |
+| Social media (`social`) | Social Networks (`social`) | 8,327 | off |
+| Piracy (`piracy`) | Anti-Piracy (`anti.piracy`) | 66,294 | off |
+| DNS bypass (`bypass`) | Encrypted DNS/VPN/Tor/Proxy Bypass | 16,596 | off |
+
+All on: 1.85 million distinct names.
+
+**Fetching.** HTTPS only, from pinned addresses: `raw.githubusercontent.com`
+first, then jsDelivr's copy of the same repository (`cdn.jsdelivr.net/gh/…`).
+Redirects must stay on HTTPS. 64 MB at most per download. Once a day per
+list (a list without a copy is tried every 10 minutes; a failed try waits an
+hour). The service does it; `aba netshield update` does it now.
+
+**Checks before a copy is used** (`ParseList`, `Sane`); a copy that fails any
+is refused whole and the **last good copy stays in use**:
+
+- more than 2 % of the lines aren't names (an error page, a captive portal's
+  page, another format);
+- fewer or more names than any real copy has (per list bounds in
+  `catalog.go`), or, against the copy in use when that's less than a week
+  old, less than half or more than three times as many;
+- it lists a name ABA must never block itself: `microsoft.com`,
+  `windowsupdate.com`, `update.microsoft.com`, `live.com`, `apple.com`,
+  `icloud.com`, `mesu.apple.com`, `github.com`, `githubusercontent.com`,
+  `objects.githubusercontent.com`, `raw.githubusercontent.com`,
+  `jsdelivr.net`, `ntfy.sh`, `google.com`, `cloudflare.com`, CDN roots and
+  certificate authorities (`criticalNames` in `guard.go`). A list that would
+  block all of Windows Update or GitHub is broken, whatever else is in it.
+
+**Never blocked, whatever a list says** (`protectedNames`, checked on every
+question): Windows Update, Store downloads, activation and licensing, Microsoft
+sign-in, Defender and SmartScreen's cloud, every system's "am I online?"
+check (so captive portals keep working: `msftconnecttest.com`,
+`captive.apple.com`, `connectivitycheck.gstatic.com`, …), Apple software
+update and activation, certificate checks, ABA's own update host (GitHub and
+its asset hosts), the lists' hosts, `ntfy.sh` and canarytokens, **and the
+servers this PC's phone alerts go to** (from the secrets: a Discord webhook
+keeps `discord.com` open even with Social media on, an SMTP server, an ntfy
+server of your own).
+
+**Storage.** Lists are kept as sorted 64-bit FNV-1a hashes of the names, not
+as text (`ABANS1` files with a SHA-256 trailer, in
+`<data dir>/netshield/lists/`), next to `lists.json` (per list: count,
+version, when, from where, the last error). The data folder is
+administrators-only. Nothing of the lists is ever inside `aba.exe` (the miner
+trap's lesson: malware names inside an exe are what antivirus engines look
+for), and the hash form keeps any scanner from reading a file of malware
+names on disk.
+
+## Answers
+
+- A blocked A or AAAA question: `0.0.0.0` / `::`, TTL 60 s. Any other type
+  for a blocked name: NOERROR with no records (NODATA) and an SOA, so the
+  "no" is cached. Not NXDOMAIN: Windows' DNS Client treats a "no such name"
+  as a reason to try the name with the PC's DNS suffixes and on its other
+  networks (more queries, and with some VPNs, a leak to another server);
+  `0.0.0.0` ends it at once, and programs fail fast connecting to it. (On
+  Linux, `0.0.0.0` reaches the local machine: a local web server would answer
+  a blocked ad's request; browsers refuse public sites that resolve to it.)
+- `use-application-dns.net`: NXDOMAIN while NetShield is on. That is
+  Firefox's canary: a network that answers so asks Firefox not to turn on its
+  own encrypted DNS by itself.
+- `netshield-check.aba.example`: the resolver's own address. The service
+  looks it up through the system after switching NetShield in, and every
+  five minutes; three misses and NetShield steps out of the way (see below).
+- Everything else is forwarded byte for byte with a new random ID; the answer
+  must match ID and question (no spoofed answers). The next server is asked
+  when one hasn't answered in 400 ms (all keep listening), SERVFAIL after
+  4 s. TCP questions are forwarded over TCP; a long answer to a plain UDP
+  question is cut to TC so the asker comes back over TCP.
+- Unblocked sites (the allowlist, at most 500): the name and everything under
+  it. "Unblock" on a recent block unblocks the listed name it was under.
+- Pause (15 min / 1 h / 4 h, or 1–1440 minutes from the CLI): everything is
+  forwarded until then; the system's switch stays, so resuming is instant.
+
+## How lookups reach it, and how they stop reaching it ("fail open")
+
+The rule everywhere: a NetShield that isn't answering means names resolve as
+if it had never been on, never that they stop resolving. ABA's own internet
+(updates, phone alerts) and yours never depend on ABA running.
+
+The resolver shares the miner trap's DNS listener on `127.97.98.97:53` (one
+listener, `dnsHandle` in the service): pool names go to the miner trap while
+it's on, everything else to NetShield; with neither on, the listener
+refuses everything and closes.
+
+The service switches NetShield in only once the listener answers, the PC's
+own DNS servers are known and the lists are loaded; then it checks a lookup
+of `netshield-check.aba.example` through the system. It switches NetShield
+out before the listener closes (`aba netshield off`, stopping, an update,
+uninstall), whenever it can't do its job (no DNS server known, another
+program in charge of DNS), and after three failed checks.
+
+### Windows
+
+One Name Resolution Policy Table rule (`{ABA0A0A0-4E45-5453-4849-454C44000001}`,
+"NETSHIELD" in hex) for the namespace `.` (every name) in the local NRPT
+store, `GenericDNSServers` = `127.97.98.97;<the PC's own servers>`. The same
+mechanism as the miner trap, VPNs' split DNS and DirectAccess. More specific
+rules win: the miner trap's pool names, a VPN's company names
+(Add-DnsClientNrptRule, AnyConnect, Tailscale's MagicDNS names) keep going
+where they went.
+
+The PC's own servers come from the network adapters (GetAdaptersAddresses):
+the adapters with a default gateway first, lowest interface metric first
+(Wi-Fi, Ethernet, a full-tunnel VPN); names under an adapter's DNS suffix or
+search list go to that adapter's servers first (a router's `.lan`, a
+split-tunnel VPN's `corp.example.com`). Windows' placeholders for "no IPv6
+server" (`fec0:0:0:ffff::`) are left out. Checked every 5 seconds: when you
+join another network or a VPN connects, the resolver and the rule's fallback
+list follow.
+
+Failing open on Windows:
+
+1. **The fallback servers in the rule.** When nothing answers on
+   `127.97.98.97` (ABA killed, crashed, being updated, or deleted by an
+   antivirus), Windows' DNS Client moves on to the PC's own servers listed
+   after it. Lookups keep working, unfiltered.
+2. **A volatile registry key.** Windows forgets the rule at every restart,
+   so a PC never starts up with a rule nobody keeps up to date; the service
+   puts it back once its resolver answers.
+3. **Taken out first.** The service removes the rule before it stops,
+   updates, or is uninstalled, and when NetShield is switched off (the CLI
+   also removes it at once, whatever the service is doing).
+4. **The service comes back by itself** (recovery actions: 2 s, 5 s, 30 s),
+   and puts the rule back with fresh servers.
+
+What's left: if ABA's service is killed and stays dead, and you then move to
+another network before Windows restarts, the rule's fallback servers are the
+old network's: lookups may fail until a restart (the rule is gone then) or
+until ABA is back. That needs ABA dead and a network change in the same
+session.
+
+NetShield stands back (and says why, in the app and `aba doctor`) when
+another program already sends every name to its own server (a "." rule of a
+VPN: the two can't both be the one), and on PCs whose NRPT rules come from
+Group Policy (a company or school manages its DNS).
+
+### Linux
+
+systemd-resolved: a drop-in, `/run/systemd/resolved.conf.d/aba-netshield.conf`
+(`DNS=` empty first, `DNS=127.97.98.97`, `Domains=~.`), then
+`systemctl try-reload-or-restart systemd-resolved`. Names under a network's
+own routing domains (NetworkManager's or networkd's VPN and LAN domains)
+still go straight to that network's servers: resolved prefers the longer
+match. The empty `DNS=` sets aside a server configured for the whole system
+in `resolved.conf`, which would otherwise come before ABA's; NetShield reads
+those servers itself (and every network's, from
+`/run/systemd/resolve/resolv.conf`) and asks them.
+
+Failing open on Linux: the file is under `/run` (gone at every restart), and
+the service unit has
+`ExecStopPost=-/bin/sh -c 'if [ -e …aba-netshield.conf ]; then rm -f …; systemctl try-reload-or-restart systemd-resolved.service; fi'`:
+systemd runs it whenever the service stops, however it stopped (`kill -9`
+included), with nothing but the system's own tools. NetShield refuses to
+switch in until the installed unit has that line; the service rewrites an
+old unit at start (an update replaces the program, not the unit).
+
+Needs systemd-resolved with programs using it (`/etc/resolv.conf` pointing at
+its stub, or nss-resolve). Without it NetShield says so and stays off: ABA
+never rewrites `/etc/resolv.conf`.
+
+### macOS
+
+Not yet. macOS has no catch-all resolver setting that the system itself takes
+away when the program that set it dies (`/etc/resolver/` files only add
+resolvers for specific domains; changing a network service's DNS servers with
+`networksetup` is persistent and would leave a Mac without DNS if ABA died).
+NetShield doesn't change a computer's DNS without a fail-open guarantee it
+can test, and no macOS VM was available to test one (`system_other.go`;
+`aba netshield` and the app say it isn't available).
+
+## What it can't see (stated in the app too)
+
+- **Browsers' own encrypted DNS** (DNS over HTTPS) skips the system's DNS.
+  Firefox: handled for its automatic mode by the canary above; a Firefox
+  with "Max Protection" set by hand skips NetShield. Chrome and Edge: their
+  "Use secure DNS" upgrade only happens with known DoH providers, and they
+  fall back to the system's resolver when NRPT rules exist (Chromium's
+  Windows DNS config reader treats any NRPT rule as "unhandled" and uses the
+  system), so they go through NetShield unless "secure DNS" is set to a
+  custom provider. The **DNS bypass** list blocks the public DoH servers and
+  free VPNs/proxies, so a program that tries them falls back to the system.
+  Enterprise policies are out of scope.
+- **Windows 11's own DoH** to the adapter's server: NetShield asks the same
+  server in plain DNS (an encrypted path becomes a plain one on the local
+  network). Noted; not handled.
+- Programs that hard-code a DNS server or connect by IP address.
+
+## App, CLI, Setup
+
+- **App**: Settings › NetShield (a tab): a hero (switch, state, today's blocks
+  as a ring by kind, pause), the lists behind an expander (collapsed: a row of
+  pucks; "Choose" opens every list with its own switch, its caveat, size and
+  last update), Lately blocked (newest first, each with Unblock), Sites you
+  unblocked (add, remove), and the DoH note. Home: a capsule next to "N baits
+  armed" (blocked today, by kind; hidden while something waits for an answer).
+  Welcome tour: step 4, "Block bad sites", with every list's switch.
+- **CLI**: `aba netshield [on|off|status]` (`on --lists malware,ads`),
+  `aba netshield lists [<list> on|off]`, `allow <site>`, `unallow <site>`,
+  `pause [minutes|off]`, `update`, `forget` (clear the recent blocks). All take
+  `--json --yes`. `aba install --netshield=<lists>|default|all|off`.
+- **App actions** (`internal/appapi`, PARITY.md): `netshield` (on/off),
+  `netshield-list` (id: a list, arg on/off), `netshield-allow` /
+  `netshield-unallow` (arg: a site, parsed and checked in Go:
+  `netshield.ParseSite`), `netshield-pause` (1–1440 or off), `netshield-update`,
+  `netshield-forget`. No secrets.
+- **Setup** (`ABA-Setup.exe`): a "NetShield" page after the traps: "Turn on
+  NetShield (recommended)", and "Choose what to block ▼", an expander with the
+  eight lists (malware and ads ticked). Silent: `/NETSHIELD=malware,ads`
+  (also `default`, `all`, `off`, `1`, `0`); not given = left as it is (off on
+  a first install). `install.ps1` / `install.sh`: `ABA_NETSHIELD=malware,ads`
+  with `ABA_ARGS='install --yes …'`.
+- **Terminal setup**: a multi-select, "Block harmful sites with NetShield?"
+  (config version 6: asked once of installs from before).
+
+## Counters and privacy
+
+Per category, today (local time): blocked lookups; plus the lookups passed on
+and how long the PC's servers took on average; and the last 50 blocked names
+(time, name, the listed name it was under, category; repeats within a minute
+counted on one line). In `<data dir>/netshield/stats.json`, administrators
+only, written once a minute. Nothing leaves the PC. `aba netshield forget` or
+"Clear" empties the recent list; uninstalling deletes the folder.
+
+## Measurements
+
+Memory and speed, all eight categories on (1,852,685 distinct names), Apple
+M-series, `go test -run TestMeasure` with `NETSHIELD_MEASURE=1` (it downloads
+every list): building the set 63 ms; Go heap +16.6 MB (the set itself
+16.7 MB: 9 bytes a name); a lookup (name of 2–10 labels, each parent name
+checked) 0.12 µs. A question through the resolver vs straight to the same
+server, median of 2,000: +10–15 µs. The two defaults alone: 1.02 M names,
+9.2 MB.
+
+VM results (Windows, Linux) and their scripts: `~/aba-vm-lab/netshield/`.
