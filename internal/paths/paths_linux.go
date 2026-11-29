@@ -47,3 +47,8 @@ func FileID(p string) (string, bool) {
 	}
 	return fmt.Sprintf("%x:%x", uint64(st.Dev), uint64(st.Ino)), true
 }
+
+// NetShieldDropIn is NetShield's systemd-resolved setting (package
+// netshield): under /run, so it's gone at every restart, and removed by the
+// service unit's ExecStopPost whenever the service stops or dies.
+const NetShieldDropIn = "/run/systemd/resolved.conf.d/aba-netshield.conf"
