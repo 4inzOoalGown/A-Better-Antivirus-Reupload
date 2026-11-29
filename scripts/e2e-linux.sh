@@ -178,7 +178,11 @@ wait_until 150 bash -c "aba status --once 2>/dev/null | grep -q Protected" || { 
 ok "dashboard without root: Protected"
 aba status --once | sed 's/^/      /'
 sudo aba doctor | sed 's/^/      /'
-has "Watching baits" sudo aba doctor || fail "aba doctor doesn't report on watching baits"
+has "Watching baits  *on, all" sudo aba doctor || fail "aba doctor doesn't say every bait is watched"
+if [ "${#SECTX[@]}" -gt 0 ]; then
+  check "SELinux: the program is labelled bin_t" test "$(stat -c %C "$PROG/famsvc" | cut -d: -f3)" = bin_t
+  check "SELinux: the service runs as an ordinary service" test "$(ps -o label= -p "$(systemctl show -p MainPID --value "$UNIT")" | cut -d: -f3)" = unconfined_service_t
+fi
 sudo aba status --once >/dev/null || fail "aba status as root"
 
 say "Phone alerts"
