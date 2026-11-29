@@ -43,8 +43,17 @@ page, but not out of reach of same-user malware that watches for that window
 while it's open. Not redesigned (owner's call); the window only shrinks the
 time and the ways it can be taken. So the design that survives is:
 
-- the WebView shows only what may be seen by programs running as the person
-  (no bait paths, no evidence content);
+- the WebView shows only what may be seen by programs running as the person.
+  As built (phase 1, internal/appapi/CONTRACT.md) that includes bait paths
+  (the Baits screen, alerts' `baits[]`), the text a bait was planted with
+  (`bait-show`), and alert details (program paths, what it read, staged
+  files); it keeps out secrets (bait wallets' private keys, the ntfy topic,
+  the canary tokens' links: the host's own window) and the evidence files
+  themselves (admin-only folder). Owner accepted, 2026-11-28: bait paths
+  don't stay hidden from same-user malware anyway (they're files in the
+  person's own folders, listable by anything running as them), and a bait's
+  text is fake by design (or, for a file you made a bait yourself, your own
+  file, which programs running as you could read anyway);
 - every decision that matters ("It's mine", alert-only, traps or baits off)
   is confirmed outside the WebView: a native dialog owned by the elevated
   host (tested above), or a UAC prompt;

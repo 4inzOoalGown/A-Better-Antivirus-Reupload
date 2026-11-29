@@ -180,6 +180,11 @@ const (
 // ntOpen opens name in dir (one part, relative to the handle). Unless plain,
 // a reparse point at name is opened itself, not followed.
 func ntOpen(dir windows.Handle, name string, access, disposition, options uint32, plain bool) (windows.Handle, uintptr, error) {
+	return ntOpenShare(dir, name, access, disposition, options, shareAll, plain)
+}
+
+// ntOpenShare is ntOpen letting others only share (FILE_SHARE_*) access.
+func ntOpenShare(dir windows.Handle, name string, access, disposition, options, share uint32, plain bool) (windows.Handle, uintptr, error) {
 	u, err := windows.NewNTUnicodeString(name)
 	if err != nil {
 		return 0, 0, err
@@ -192,7 +197,7 @@ func ntOpen(dir windows.Handle, name string, access, disposition, options uint32
 	}
 	var iosb windows.IO_STATUS_BLOCK
 	var h windows.Handle
-	st := windows.NtCreateFile(&h, access|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE, &oa, &iosb, nil, windows.FILE_ATTRIBUTE_NORMAL, shareAll, disposition, options, 0, 0)
+	st := windows.NtCreateFile(&h, access|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE, &oa, &iosb, nil, windows.FILE_ATTRIBUTE_NORMAL, share, disposition, options, 0, 0)
 	if st != nil {
 		s, ok := st.(windows.NTStatus)
 		if !ok {
@@ -452,15 +457,30 @@ func writeAll(h windows.Handle, data []byte) error {
 	return nil
 }
 
-// writeNew makes file p with data. It's never there already: if something
-// is by now, it's left as it is.
+// writeNew makes file p with data, handed to the person (on the handle that
+// made it: nothing swapped in at that name meanwhile gets it instead). It's
+// never there already: if something is by now, it's left as it is.
 func (f *bfs) writeNew(p string, data []byte) error {
-	h, _, err := f.open(p, windows.FILE_WRITE_DATA, windows.FILE_CREATE, windows.FILE_NON_DIRECTORY_FILE)
+	access, options := uint32(windows.FILE_WRITE_DATA), uint32(windows.FILE_NON_DIRECTORY_FILE)
+	// (The restore privilege, which an elevated installer and the service
+	// have, lets an owner be set that isn't the caller.)
+	own := f.sid != nil && winsec.EnablePrivilege("SeRestorePrivilege") == nil
+	if own {
+		access |= windows.WRITE_OWNER | windows.READ_CONTROL
+		options |= windows.FILE_OPEN_FOR_BACKUP_INTENT
+	}
+	h, _, err := f.open(p, access, windows.FILE_CREATE, options)
 	if err != nil {
 		return err
 	}
 	defer windows.CloseHandle(h)
-	return writeAll(h, data)
+	if err := writeAll(h, data); err != nil {
+		return err
+	}
+	if own && !f.ownedByPerson(h) {
+		windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, f.sid, nil, nil, nil)
+	}
+	return nil
 }
 
 // rewrite replaces what file p (a bait ABA made, handed to you since) holds.
@@ -533,8 +553,10 @@ func (f *bfs) setTimes(p string, created, accessed, written time.Time) {
 	}
 }
 
-// ownedBy makes the person the owner of p, when they aren't already. (Needs
-// the restore privilege, which an elevated installer and the service have.)
+// ownedBy makes the person the owner of p, when they aren't already: for a
+// folder ABA made, or a bait an older version made (writeNew hands over what
+// it makes itself). (Needs the restore privilege, which an elevated
+// installer and the service have.)
 func (f *bfs) ownedBy(p string) {
 	if f.sid == nil || winsec.EnablePrivilege("SeRestorePrivilege") != nil {
 		return
@@ -549,6 +571,10 @@ func (f *bfs) ownedBy(p string) {
 	}
 	windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, f.sid, nil, nil, nil)
 }
+
+// ownedNew: a file writeNew just made is handed over already, on the
+// handle that made it.
+func (f *bfs) ownedNew(string) {}
 
 // fileBasicInfo is FILE_BASIC_INFO (a zero time: left as it is).
 type fileBasicInfo struct {
@@ -697,12 +723,7 @@ func busy(err error) bool {
 // baits are made: no junction or link on the way, never over something
 // that's there already (os.ErrExist), then handed to u.
 func WriteNewFile(u config.UserInfo, p string, data []byte) error {
-	fs := newFS(u)
-	if err := fs.writeNew(p, data); err != nil {
-		return err
-	}
-	fs.ownedBy(p)
-	return nil
+	return newFS(u).writeNew(p, data)
 }
 
 // RemoveFile deletes file p in a user folder of u's, the same way.
@@ -725,4 +746,165 @@ func Downloads(u config.UserInfo) string {
 		}
 	}
 	return filepath.Join(prof, "Downloads")
+}
+
+// MakeDirFor makes folder dir, and the folders on the way, in a user folder
+// of u's the way bait folders are made: part by part from their profile,
+// never through a junction or link.
+func MakeDirFor(u config.UserInfo, dir string) error {
+	_, err := newFS(u).mkdirAll(dir)
+	return err
+}
+
+// RemoveTreeFor deletes folder dir in a user folder of u's and everything in
+// it, through handles: dir is reached part by part from their profile (a
+// junction or link on the way: refused), and a junction or link inside it is
+// deleted itself, never followed. false: it wasn't there.
+func RemoveTreeFor(u config.UserInfo, dir string) (bool, error) {
+	f := newFS(u)
+	h, _, err := f.open(dir, windows.DELETE|windows.FILE_LIST_DIRECTORY, windows.FILE_OPEN, windows.FILE_DIRECTORY_FILE)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer windows.CloseHandle(h)
+	if err := removeIn(h, dir, 0); err != nil {
+		return true, err
+	}
+	if err := deleteOnHandle(h); err != nil {
+		return true, fmt.Errorf("%s: %w", dir, err)
+	}
+	return true, nil
+}
+
+// removeIn empties the folder open as h (FILE_LIST_DIRECTORY).
+func removeIn(h windows.Handle, p string, depth int) error {
+	if depth > 64 {
+		return fmt.Errorf("%s: too many folders deep", p)
+	}
+	ents, err := listDir(h)
+	if err != nil {
+		return fmt.Errorf("%s: %w", p, err)
+	}
+	var errs []error
+	for _, e := range ents {
+		cp := p + `\` + e.name
+		access := uint32(windows.DELETE)
+		if e.attrs&windows.FILE_ATTRIBUTE_DIRECTORY != 0 && e.attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+			access |= windows.FILE_LIST_DIRECTORY
+		}
+		// Opened as itself (FILE_OPEN_REPARSE_POINT): a junction or link is
+		// what gets deleted, not what it leads to.
+		c, _, err := ntOpen(h, e.name, access, windows.FILE_OPEN, 0, false)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", cp, err))
+			continue
+		}
+		t, err := attrs(c)
+		if err == nil && t.Attributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 && t.Attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 && access&windows.FILE_LIST_DIRECTORY != 0 {
+			err = removeIn(c, cp, depth+1)
+		}
+		if err == nil {
+			if err = deleteOnHandle(c); err != nil {
+				err = fmt.Errorf("%s: %w", cp, err)
+			}
+		}
+		windows.CloseHandle(c)
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// RemoveDirFor deletes folder dir in a user folder of u's if it's empty.
+func RemoveDirFor(u config.UserInfo, dir string) bool { return newFS(u).removeDir(dir) }
+
+// HoldDir opens folder dir in a user folder of u's the bfs way (part by part
+// from their profile, no junction or link on the way) and keeps it open
+// until release, letting others read and write in it but not rename or
+// delete it; and while something in a folder is open, Windows doesn't let
+// that folder be renamed either, nor any folder above it. So a call that
+// can only take a path (SetNamedSecurityInfo, which passes an inherited
+// audit rule on to the files in the folder) made before release reaches
+// this very folder, not one swapped in for it.
+//
+// What's left: the folder emptied and made a junction itself while held
+// (only an empty folder can be one). The flight recorder's audit rule, the
+// one thing set this way, would then audit reads of another folder's
+// files: noise in the Security log, no access to anything (and the service
+// takes a rule off a folder that logs too much: tooBusy).
+func HoldDir(u config.UserInfo, dir string) (release func(), err error) {
+	f := newFS(u)
+	r, parts, err := f.resolve(dir)
+	if err != nil {
+		return nil, err
+	}
+	if len(parts) == 0 {
+		// A user folder itself (the profile: where ~/.ssh and a real
+		// ~/.git-credentials are): held the same way, as itself.
+		h, err := f.holdRoot(r)
+		if err != nil {
+			return nil, err
+		}
+		return func() { windows.CloseHandle(h) }, nil
+	}
+	pd, name, err := f.parent(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(pd)
+	h, _, err := ntOpenShare(pd, name, windows.FILE_TRAVERSE, windows.FILE_OPEN, windows.FILE_DIRECTORY_FILE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, false)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", dir, err)
+	}
+	if err := noRedirect(h, dir); err != nil {
+		windows.CloseHandle(h)
+		return nil, err
+	}
+	return func() { windows.CloseHandle(h) }, nil
+}
+
+// holdRoot opens user folder r itself for HoldDir: not followed if it's a
+// junction or link (refused), letting others read and write in it but not
+// rename or delete it.
+func (f *bfs) holdRoot(r fsRoot) (windows.Handle, error) {
+	u, err := windows.UTF16PtrFromString(r.path)
+	if err != nil {
+		return 0, err
+	}
+	h, err := windows.CreateFile(u, windows.FILE_TRAVERSE|windows.FILE_READ_ATTRIBUTES|windows.READ_CONTROL|windows.SYNCHRONIZE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", r.path, err)
+	}
+	t, err := attrs(h)
+	switch {
+	case err != nil || t.Attributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0:
+		err = fmt.Errorf("%s isn't a folder", r.path)
+	default:
+		err = noRedirect(h, r.path)
+	}
+	if err == nil && r.owned && !f.ownedByPerson(h) {
+		err = fmt.Errorf("%s doesn't belong to you", r.path)
+	}
+	if err != nil {
+		windows.CloseHandle(h)
+		return 0, err
+	}
+	return h, nil
+}
+
+// OnHeldDir runs fn(dir) while dir is held (HoldDir).
+func OnHeldDir(u config.UserInfo, dir string, fn func(string) error) error {
+	release, err := HoldDir(u, dir)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return fn(dir)
 }
