@@ -83,16 +83,18 @@ func lnkToBait(dh windows.Handle, name string, want map[string]bool, remove bool
 	if !plainFile(h0) {
 		return false
 	}
-	access := uint32(windows.FILE_READ_DATA)
+	access := uint32(windows.FILE_READ_DATA | windows.FILE_READ_ATTRIBUTES | windows.SYNCHRONIZE)
 	if remove {
 		access |= windows.DELETE
 	}
-	h, _, err := ntOpen(dh, name, access, windows.FILE_OPEN, windows.FILE_NON_DIRECTORY_FILE, false)
+	// Reopened from that very handle, not by name: it can only be the file
+	// just checked, whatever was renamed or linked meanwhile.
+	h, err := reopen(h0, access)
 	if err != nil {
 		return false
 	}
 	defer windows.CloseHandle(h)
-	if !plainFile(h) || !sameFile(h0, h) {
+	if !plainFile(h) {
 		return false
 	}
 	b, err := readHandle(h, maxLnk)
@@ -103,6 +105,18 @@ func lnkToBait(dh windows.Handle, name string, want map[string]bool, remove bool
 		return true
 	}
 	return deleteOnHandle(h) == nil
+}
+
+var procReOpenFile = windows.NewLazySystemDLL("kernel32.dll").NewProc("ReOpenFile")
+
+// reopen opens the file h is open on again, with access (synchronous I/O,
+// sharing everything, as itself if it's a reparse point).
+func reopen(h windows.Handle, access uint32) (windows.Handle, error) {
+	r, _, err := procReOpenFile.Call(uintptr(h), uintptr(access), uintptr(shareAll), uintptr(windows.FILE_FLAG_OPEN_REPARSE_POINT))
+	if windows.Handle(r) == windows.InvalidHandle {
+		return 0, err
+	}
+	return windows.Handle(r), nil
 }
 
 // plainFile: h is a file reached as itself, not a junction or link, with no

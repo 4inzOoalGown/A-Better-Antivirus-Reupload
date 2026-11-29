@@ -293,8 +293,12 @@ func closeApp() {
 	}
 }
 
-// sparedApp is the app that runs this uninstall (0: none).
-var sparedApp uint32
+// sparedApp is the app that runs this uninstall (0: none), and the account
+// it runs as (its WebView2 profile is the one left to it).
+var (
+	sparedApp    uint32
+	sparedAppSID string
+)
 
 // SpareCallingApp: this uninstall was asked for in the app (aba uninstall
 // --from-app), which waits for its result to show the canary tokens' links
@@ -312,7 +316,27 @@ func SpareCallingApp() bool {
 		return false
 	}
 	sparedApp = parent
+	sparedAppSID = processSID(parent)
 	return true
+}
+
+// processSID is the account process pid runs as ("" if it can't be told).
+func processSID(pid uint32) string {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(h)
+	var tok windows.Token
+	if windows.OpenProcessToken(h, windows.TOKEN_QUERY, &tok) != nil {
+		return ""
+	}
+	defer tok.Close()
+	tu, err := tok.GetTokenUser()
+	if err != nil {
+		return ""
+	}
+	return tu.User.Sid.String()
 }
 
 // removeAppData deletes the app's WebView2 profile (%LocalAppData%\ABA\webview,
@@ -324,9 +348,9 @@ func removeAppData() (string, error) {
 	n, busyLeft := 0, 0
 	for _, u := range localAppDataUsers() {
 		removed, err := removeWebViewProfile(u)
-		if err != nil && sparedApp != 0 && removed {
-			// Most likely the open app's own (its browser holds it): the app
-			// deletes it itself as it closes (appsec.RemoveWebViewDir).
+		if err != nil && removed && sparedApp != 0 && sparedAppSID != "" && strings.EqualFold(u.SID, sparedAppSID) {
+			// The open app's own (its browser holds it): the app deletes it
+			// itself as it closes (appsec.RemoveWebViewDir).
 			busyLeft++
 			continue
 		}
@@ -364,7 +388,7 @@ func removeWebViewProfile(u config.UserInfo) (bool, error) {
 	aba := filepath.Join(u.LocalAppData, paths.ProductName)
 	profile := filepath.Join(aba, "webview")
 	tries := 10
-	if sparedApp != 0 {
+	if sparedApp != 0 && strings.EqualFold(u.SID, sparedAppSID) {
 		tries = 2 // (the open app's own stays busy: no use waiting)
 	}
 	var removed bool
