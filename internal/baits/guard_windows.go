@@ -838,6 +838,19 @@ func RemoveDirFor(u config.UserInfo, dir string) bool { return newFS(u).removeDi
 // takes a rule off a folder that logs too much: tooBusy).
 func HoldDir(u config.UserInfo, dir string) (release func(), err error) {
 	f := newFS(u)
+	r, parts, err := f.resolve(dir)
+	if err != nil {
+		return nil, err
+	}
+	if len(parts) == 0 {
+		// A user folder itself (the profile: where ~/.ssh and a real
+		// ~/.git-credentials are): held the same way, as itself.
+		h, err := f.holdRoot(r)
+		if err != nil {
+			return nil, err
+		}
+		return func() { windows.CloseHandle(h) }, nil
+	}
 	pd, name, err := f.parent(dir)
 	if err != nil {
 		return nil, err
@@ -853,6 +866,37 @@ func HoldDir(u config.UserInfo, dir string) (release func(), err error) {
 		return nil, err
 	}
 	return func() { windows.CloseHandle(h) }, nil
+}
+
+// holdRoot opens user folder r itself for HoldDir: not followed if it's a
+// junction or link (refused), letting others read and write in it but not
+// rename or delete it.
+func (f *bfs) holdRoot(r fsRoot) (windows.Handle, error) {
+	u, err := windows.UTF16PtrFromString(r.path)
+	if err != nil {
+		return 0, err
+	}
+	h, err := windows.CreateFile(u, windows.FILE_TRAVERSE|windows.FILE_READ_ATTRIBUTES|windows.READ_CONTROL|windows.SYNCHRONIZE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return 0, fmt.Errorf("%s: %w", r.path, err)
+	}
+	t, err := attrs(h)
+	switch {
+	case err != nil || t.Attributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0:
+		err = fmt.Errorf("%s isn't a folder", r.path)
+	default:
+		err = noRedirect(h, r.path)
+	}
+	if err == nil && r.owned && !f.ownedByPerson(h) {
+		err = fmt.Errorf("%s doesn't belong to you", r.path)
+	}
+	if err != nil {
+		windows.CloseHandle(h)
+		return 0, err
+	}
+	return h, nil
 }
 
 // OnHeldDir runs fn(dir) while dir is held (HoldDir).

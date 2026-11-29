@@ -140,6 +140,18 @@ func TestHoldDir(t *testing.T) {
 	if err != nil || !ran {
 		t.Fatalf("OnHeldDir: %v (ran %v)", err, ran)
 	}
+	// The profile itself (the recorder's store for ~/.git-credentials).
+	ran = false
+	err = OnHeldDir(u, u.Profile, func(d string) error {
+		ran = true
+		if err := os.Rename(u.Profile, u.Profile+"-moved"); err == nil {
+			t.Error("the held profile folder could be renamed")
+		}
+		return os.WriteFile(filepath.Join(d, ".git-credentials"), []byte("x"), 0o600)
+	})
+	if err != nil || !ran {
+		t.Fatalf("OnHeldDir on the profile itself: %v (ran %v)", err, ran)
+	}
 	outside := t.TempDir()
 	link := filepath.Join(u.LocalAppData, "Elsewhere")
 	junction(t, link, outside)
