@@ -1172,7 +1172,7 @@ begin
     AddWarning('Microsoft Edge WebView2''s installer couldn''t be set aside to run, so the ABA app can''t open yet (alerts show in a small window). Run Setup again later to retry.');
     Exit;
   end;
-  if not Exec(ExpandConstant('{#InstalledExe}'), 'signed-by "Microsoft Corporation" "' + Exe + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin
+  if not Exec(ExpandConstant('{#InstalledExe}'), 'signed-by-microsoft "' + Exe + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin
     Log('WebView2: the downloaded installer isn''t signed by Microsoft (check exit code ' + IntToStr(Code) + ')');
     DeleteFile(Exe);
     AddWarning('The WebView2 installer Setup downloaded isn''t signed by Microsoft, so it wasn''t run and the ABA app can''t open yet (alerts show in a small window). Run Setup again later to retry.');

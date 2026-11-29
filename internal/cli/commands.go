@@ -430,22 +430,21 @@ func runTest() error {
 	return nil
 }
 
-// signedByCmd: `aba signed-by <signer> <file>` exits 0 only if the
-// operating system vouches for file's code signature and its signer is
-// exactly signer (case aside). ABA-Setup.exe runs it (with the aba.exe it
-// has just installed) on the WebView2 installer it downloads, before it
-// starts that installer as administrator.
-func signedByCmd() *cobra.Command {
+// signedByMicrosoftCmd: `aba signed-by-microsoft <file>` exits 0 only if
+// file is code-signed by Microsoft, with a chain to one of Microsoft's own
+// roots and not revoked (provenance.VerifyMicrosoft). ABA-Setup.exe runs it
+// (with the aba.exe it has just installed) on the WebView2 installer it
+// downloads, before it starts that installer as administrator.
+func signedByMicrosoftCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:    "signed-by <signer> <file>",
+		Use:    "signed-by-microsoft <file>",
 		Hidden: true,
-		Args:   cobra.ExactArgs(2),
+		Args:   cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			r := provenance.Verify(args[1])
-			if !r.Valid || !strings.EqualFold(r.Signer, args[0]) {
-				return fmt.Errorf("%s isn't signed by %s (%s)", args[1], args[0], r.String())
+			if err := provenance.VerifyMicrosoft(args[0]); err != nil {
+				return fmt.Errorf("%s isn't signed by Microsoft: %w", args[0], err)
 			}
-			fmt.Println("signed by " + r.Signer)
+			fmt.Println("signed by Microsoft")
 			return nil
 		},
 	}
