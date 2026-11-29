@@ -20,6 +20,10 @@
   Windows; files ABA writes into your folders (`aba export-ioc --downloads`) are made with your rights.
 - Uninstalling no longer leaves behind an empty folder that ABA made for its baits (such as `~/.config` on a fresh
   account).
+- macOS: a file you write and then make a bait yourself no longer gets the program that wrote it frozen (macOS
+  reports file events a moment late, and the write was taken for a write to the bait).
+- macOS: uninstalling an install made from the `.pkg` takes away its log and macOS's package record too, and with
+  `--purge` leaves no ABA folder behind.
 
 **The ABA app (Windows)**
 
