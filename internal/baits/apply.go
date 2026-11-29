@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -513,6 +514,17 @@ func removeEmptyTree(fs *bfs, dir string) bool {
 		return fs.removeDir(dir)
 	}
 	return false
+}
+
+// RemoveCreatedDirs makes a last pass over folders ABA created for baits
+// that are all gone now. One made for one bait can hold another's (~/.config,
+// made for the first bait planted in it, holds the next one's folder too), so
+// it's only empty once the last of them is removed: uninstalling left it.
+func RemoveCreatedDirs(dirs []string, u config.UserInfo) {
+	sort.Slice(dirs, func(i, j int) bool { return len(dirs[i]) > len(dirs[j]) })
+	for _, d := range dirs {
+		asOwner(d, func() { removeEmptyTree(newFS(u), d) })
+	}
 }
 
 // Index maps lowercase file paths to bait IDs, for event lookup.

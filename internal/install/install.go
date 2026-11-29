@@ -670,10 +670,15 @@ func UninstallSteps(purge bool) []Step {
 				}
 				inside := func(id string) bool { s, ok := baits.ByID(id); return ok && len(s.RequiresAny) > 0 }
 				sort.SliceStable(ids, func(i, j int) bool { return inside(ids[i]) && !inside(ids[j]) })
+				var dirs []string
 				for _, id := range ids {
+					dirs = append(dirs, st.Baits[id].CreatedDirs...)
 					baits.Remove(st.Baits[id], u)
 					delete(st.Baits, id)
 					n++
+				}
+				if u.Profile != "" {
+					baits.RemoveCreatedDirs(dirs, u)
 				}
 				return nil
 			})
