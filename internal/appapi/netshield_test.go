@@ -8,7 +8,7 @@ import (
 func TestNetShieldActs(t *testing.T) {
 	ok := []struct {
 		kind, id, arg string
-		want         []string
+		want          []string
 	}{
 		{ActNetShield, "", "on", []string{"netshield", "on", "--json", "--yes"}},
 		{ActNetShield, "", "off", []string{"netshield", "off", "--json", "--yes"}},

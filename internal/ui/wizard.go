@@ -6,6 +6,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"net/mail"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,12 +16,17 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/install"
 	"github.com/vulnix0x4/a-better-antivirus/internal/minertrap"
+	"github.com/vulnix0x4/a-better-antivirus/internal/netshield"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 )
 
 // TrapsAvailable says which traps setup offers: the clipboard bait and the
 // miner trap, where they work. (The previews show the Windows screens from
 // any system.)
+// NetShieldAvailable reports whether NetShield works here (a variable for
+// the previews, like TrapsAvailable).
+var NetShieldAvailable = func() bool { return netshield.Supported() }
+
 var TrapsAvailable = func() (clipboard, miners bool) {
 	return install.ClipboardBaitSupported(), minertrap.Supported()
 }
@@ -30,6 +36,8 @@ var TrapsAvailable = func() (clipboard, miners bool) {
 const (
 	clippersTitle = "Detect clippers?"
 	clippersWhy   = "Clippers swap a crypto wallet address you copy for the attacker's. When you're away from your PC, ABA puts a fake address on the clipboard and freezes any program that swaps it. Your clipboard is put back."
+	shieldTitle   = "Block harmful sites with NetShield?"
+	shieldWhy     = "For every app on this " + platform.PC + ", NetShield blocks the sites on the lists you tick (public lists, updated daily). Space ticks a list; none ticked keeps it off. If ABA ever stops, your internet works as before."
 	minersTitle   = "Detect hidden crypto miners?"
 	minersWhy     = "Hidden crypto miners use your " + platform.PC + " to make money for someone else. ABA points the known mining pools at a fake one on this " + platform.PC + " and freezes any program that tries to mine there. Turn it off if you mine on purpose."
 )
@@ -82,8 +90,8 @@ func KeepOptions(in WizardInput) install.Options {
 		// whether it wants them. Nobody is being asked here, so nothing changes.
 		o.AutoUpdate = in.Existing.AutoUpdate
 	}
-	// The same for the traps: what's there stays (nil: as it is).
-	o.ClipboardBait, o.MinerTrap = nil, nil
+	// The same for the traps and NetShield: what's there stays (nil: as it is).
+	o.ClipboardBait, o.MinerTrap, o.NetShield = nil, nil, nil
 	return o
 }
 
@@ -243,6 +251,27 @@ func newWizard(in WizardInput) *wizard {
 			Affirmative("Yes, detect them").Negative("No").Value(&catchMiners))
 	}
 	trapsAsked := func() bool { return len(trapFields) > 0 && (mode != modeKeep || trapsUnasked) }
+	// NetShield: the default lists suggested to a new install and to one
+	// that was never asked; otherwise what it has.
+	shieldOK := NetShieldAvailable()
+	shieldUnasked := ex != nil && ex.Version < config.NetShieldAskedSince
+	shieldCats := netshield.DefaultCategories()
+	if ex != nil && !shieldUnasked {
+		shieldCats = []string{}
+		if ex.NetShield.On {
+			shieldCats = netshield.NormalizeCategories(ex.NetShield.Categories)
+		}
+	}
+	var shieldOpts []huh.Option[string]
+	for _, c := range netshield.Categories {
+		label := c.Label
+		if c.Recommended {
+			label += Fainter.Render("  recommended")
+		}
+		shieldOpts = append(shieldOpts, huh.NewOption(label, c.ID).Selected(slices.Contains(shieldCats, c.ID)))
+	}
+	shieldAsked := func() bool { return shieldOK && (mode != modeKeep || shieldUnasked) }
+	shieldField := huh.NewMultiSelect[string]().Title(shieldTitle).Description(shieldWhy).Options(shieldOpts...).Value(&shieldCats).Height(len(shieldOpts) + 4)
 	trapGroup := trapFields
 	if len(trapGroup) == 0 {
 		trapGroup = []huh.Field{huh.NewNote()} // never shown: a group can't be empty
@@ -363,6 +392,7 @@ func newWizard(in WizardInput) *wizard {
 		).WithHideFunc(func() bool { return !custom() || phoneKind == "" }),
 
 		huh.NewGroup(trapGroup...).WithHideFunc(func() bool { return !trapsAsked() }),
+		huh.NewGroup(shieldField).WithHideFunc(func() bool { return !shieldAsked() }),
 
 		huh.NewGroup(
 			huh.NewConfirm().Title("Add canary tokens?").
@@ -387,12 +417,18 @@ func newWizard(in WizardInput) *wizard {
 
 		huh.NewGroup(
 			huh.NewNote().Title("Ready").DescriptionFunc(func() string {
-				tr := trapAnswers{asked: trapsAsked(), clipOK: clipOK, minerOK: minerOK, clippers: catchClippers, miners: catchMiners}
+				tr := trapAnswers{asked: trapsAsked(), clipOK: clipOK, minerOK: minerOK, clippers: catchClippers, miners: catchMiners,
+					shieldAsked: shieldAsked(), shieldOK: shieldOK, shield: shieldCats}
 				if !tr.asked && ex != nil {
 					tr.clippers, tr.miners = ex.ClipboardBait, ex.MinerTrap
 				}
+				if !tr.shieldAsked && ex != nil && ex.NetShield.On {
+					tr.shield = ex.NetShield.Categories
+				} else if !tr.shieldAsked {
+					tr.shield = nil
+				}
 				return noteText(reviewSummary(mode, len(o.Baits)+len(o.CustomBaits), o.Preset, phoneKind, ntfyTopic, canaryOn && custom() || (mode == modeKeep && canaryEmail != ""), autoUpdate, learning, warnResponds(o.Preset, warnActs), tr))
-			}, []any{&mode, &o.Baits, &o.Preset, &phoneKind, &ntfyTopic, &canaryOn, &autoUpdate, &learning, &warnActs, &catchClippers, &catchMiners}),
+			}, []any{&mode, &o.Baits, &o.Preset, &phoneKind, &ntfyTopic, &canaryOn, &autoUpdate, &learning, &warnActs, &catchClippers, &catchMiners, &shieldCats}),
 			huh.NewConfirm().Title(map[bool]string{true: "Go ahead?", false: "Install A Better Antivirus?"}[ex != nil]).
 				Affirmative(map[bool]string{true: "Apply", false: "Install"}[ex != nil]).Negative("Cancel").Value(&confirm),
 		),
@@ -403,7 +439,11 @@ func newWizard(in WizardInput) *wizard {
 			return o, false
 		}
 		// The traps: set as answered, and only when they were asked about.
-		o.ClipboardBait, o.MinerTrap = nil, nil
+		o.ClipboardBait, o.MinerTrap, o.NetShield = nil, nil, nil
+		if shieldAsked() {
+			cats := netshield.NormalizeCategories(shieldCats)
+			o.NetShield = &cats
+		}
 		if trapsAsked() {
 			if clipOK {
 				o.ClipboardBait = &catchClippers
@@ -493,6 +533,9 @@ type trapAnswers struct {
 	asked            bool // the questions were on screen
 	clipOK, minerOK  bool // offered on this system
 	clippers, miners bool
+	// NetShield: asked, offered here, the lists picked.
+	shieldAsked, shieldOK bool
+	shield                []string
 }
 
 // rows are the review's lines about the traps.
@@ -512,6 +555,18 @@ func (t trapAnswers) rows() [][2]string {
 			rows = append(rows, [2]string{"Miners", Fainter.Render("not watched  ·  turn on later with ") + Code.Render("aba miners on")})
 		}
 	}
+	if t.shieldOK {
+		if len(t.shield) > 0 {
+			var names []string
+			for _, id := range netshield.NormalizeCategories(t.shield) {
+				c, _ := netshield.CategoryByID(id)
+				names = append(names, strings.ToLower(c.Label))
+			}
+			rows = append(rows, [2]string{"NetShield", "blocks " + strings.Join(names, ", ")})
+		} else {
+			rows = append(rows, [2]string{"NetShield", Fainter.Render("off  ·  turn on later with ") + Code.Render("aba netshield on")})
+		}
+	}
 	return rows
 }
 
@@ -520,7 +575,7 @@ func reviewSummary(mode string, nBaits int, preset, phone, topic string, canary,
 	if mode == modeKeep {
 		s := "ABA will be reinstalled in place with your current settings:\n" +
 			Fainter.Render("program files, the background service, Windows auditing and your baits are checked and repaired.")
-		if traps.asked {
+		if traps.asked || traps.shieldAsked {
 			s += "\n\nAnd from now on:\n" + KV(traps.rows())
 		}
 		return s
