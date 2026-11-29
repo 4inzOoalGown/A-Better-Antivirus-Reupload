@@ -57,7 +57,7 @@ export function createSettings(app) {
   const tabs = h('div.s-tabs', { role: 'tablist', 'aria-label': 'Settings' }, tabBtns);
   tabBtns.forEach((b, i) => {
     b.addEventListener('click', () => show(b.dataset.tab, true));
-    b.addEventListener('keydown', e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d) return; e.preventDefault(); const n = tabBtns[(i + d + tabBtns.length) % tabBtns.length]; n.focus(); show(n.dataset.tab, true); });
+    b.addEventListener('keydown', e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d) return; e.preventDefault(); const vis = tabBtns.filter(x => !x.hidden); const k = vis.indexOf(b); const n = vis[(k + d + vis.length) % vis.length]; n.focus(); show(n.dataset.tab, true); });
   });
   const panes = {};
   for (const [id] of TABS) panes[id] = h('div.s-pane', { id: 'sp-' + id, role: 'tabpanel', 'aria-labelledby': 'st-' + id, data: { pane: id } });
