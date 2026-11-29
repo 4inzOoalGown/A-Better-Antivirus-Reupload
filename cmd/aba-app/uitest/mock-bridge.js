@@ -16,6 +16,7 @@
   const settings = clone(Q.get('settings') === 'custom' ? F['settings-custom'] : F.settings), history = clone(F.history), baits = clone(F.baits);
   const catalog = clone(F.catalog), trusted = clone(F.trusted);
   if (Q.has('nophone')) settings.phone = { on: false, via: '', describe: '', minTier: 'warn' };
+  if (Q.has('httpntfy')) { settings.phone = { on: true, via: 'ntfy', describe: 'ntfy (http://ntfy.example.com/********cd)', minTier: 'warn', ntfy: { server: 'http://ntfy.example.com', topic: '********cd', hasToken: false }, problem: "alerts aren't sent: the ntfy server has to start with https:// (http:// only works for a server on your own network: localhost, an address like 192.168.x.x or 10.x.x.x, or a name like nas.local)" }; }
   if (Q.has('nolearn')) { settings.learningMatters = false; trusted.learning = { on: false, matters: false }; }
   if (Q.has('nosuggest')) trusted.suggestions = [];
   let welcomed = !Q.has('welcome'), uninstalled = false;

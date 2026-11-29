@@ -10,7 +10,8 @@
 ; Program Files, creates the service, plants the baits, and adds its own entry
 ; to Windows' "Installed apps" list and the Start menu. So this program
 ; installs no files and registers no uninstaller: uninstalling is always
-; `aba uninstall`, whichever way ABA was installed.
+; `aba uninstall`, whichever way ABA was installed. (While it runs, it keeps
+; what it runs in a folder of its own in Program Files: see Stage.)
 ;
 ; Build it with `go run ./installer/build` (see installer/README.md), which
 ; passes these:
@@ -19,6 +20,9 @@
 ;   /DAppVersionNumeric=1.2.3   the same as numbers, for the file properties
 ;   /DBinDir=<folder>           holds aba-amd64.exe and aba-arm64.exe, and the
 ;                               desktop app: aba-app-amd64.exe, aba-app-arm64.exe
+;   /DSha256_<file>_<arch>=...  the SHA-256 of each file in BinDir, and
+;   /DSha256_pools=...          of miner-pools.txt: Setup checks its copies
+;                               against them before running anything (RunAba)
 ;   /DOutDir=<folder>           where ABA-Setup.exe goes
 ;   /DPreview                   a look-only build: it carries no aba.exe and
 ;                               can't install anything (see README.md)
@@ -41,6 +45,9 @@
   #endif
   #if !FileExists(AddBackslash(BinDir) + "aba-app-amd64.exe") || !FileExists(AddBackslash(BinDir) + "aba-app-arm64.exe")
     #error BinDir must hold aba-app-amd64.exe and aba-app-arm64.exe
+  #endif
+  #if !Defined(Sha256_aba_amd64) || !Defined(Sha256_aba_arm64) || !Defined(Sha256_aba_app_amd64) || !Defined(Sha256_aba_app_arm64) || !Defined(Sha256_pools)
+    #error The files' SHA-256 aren't set. Build with: go run ./installer/build
   #endif
 #endif
 
@@ -202,6 +209,7 @@ var
   StepsDone, StepsExpected: Integer;
   LastStepLine: String;  // the last "<mark> <step> <detail>" line
   Warnings: String;      // steps that didn't work but don't stop setup
+  StageDir: String;      // where Setup's own programs are checked and run from (see Stage)
 
 function BCryptGenRandom(hAlgorithm: Cardinal; var Buffer: Cardinal; cbBuffer, dwFlags: Cardinal): Integer;
   external 'BCryptGenRandom@bcrypt.dll stdcall';
@@ -1012,15 +1020,96 @@ begin
     Problem := LastStepLine;
 end;
 #else
+// ---- running Setup's own programs ----
+//
+// Setup's temporary folder ({tmp}) is in your Temp folder. Setup makes it
+// writable by administrators only, but Temp is yours: a program running as
+// you can rename that folder away while Setup runs (tested: Inno Setup
+// 6.7.4, on the welcome page) and put one of its own in its place, so what
+// Setup unpacks there can't be trusted to be what it unpacked. Setup
+// therefore copies what it runs into a new folder of its own in Program
+// Files, where only administrators can make or change anything, checks each
+// copy there against the SHA-256 it was built with (or, for Microsoft's
+// WebView2 installer, its signature), and runs it from there. The folder is
+// deleted when Setup closes.
+
+// RemoveOldStageDirs takes away what an earlier Setup that didn't get to
+// close (a crash, a restart) left in Program Files. Only one Setup runs at a
+// time (SetupMutex), so none of these is in use.
+procedure RemoveOldStageDirs;
+var
+  F: TFindRec;
+  Dir: String;
+begin
+  if not FindFirst(ExpandConstant('{commonpf}\ABA Setup *'), F) then
+    Exit;
+  try
+    repeat
+      // Folders only, and not a junction or link (Program Files: only
+      // administrators make anything there anyway).
+      if (F.Attributes and $10 <> 0) and (F.Attributes and $400 = 0) then begin
+        Dir := ExpandConstant('{commonpf}\') + F.Name;
+        Log('Removing what an earlier Setup left: ' + Dir + ': ' + YesNo(DelTree(Dir, True, True, True)));
+      end;
+    until not FindNext(F);
+  finally
+    FindClose(F);
+  end;
+end;
+
+function MakeStageDir: Boolean;
+var
+  R: Cardinal;
+  I: Integer;
+begin
+  Result := StageDir <> '';
+  if Result then
+    Exit;
+  RemoveOldStageDirs;
+  for I := 1 to 5 do begin
+    R := 0;
+    if BCryptGenRandom(0, R, 4, 2 { use the system's preferred generator }) <> 0 then
+      Exit;
+    // CreateDir fails if it's there already: always a folder Setup made.
+    if CreateDir(ExpandConstant('{commonpf}\ABA Setup ') + IntToStr(Integer(R and $7FFFFFFF))) then begin
+      StageDir := ExpandConstant('{commonpf}\ABA Setup ') + IntToStr(Integer(R and $7FFFFFFF));
+      Log('Setup''s own folder: ' + StageDir);
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+// Stage copies {tmp}\Name to StageDir\AsName and checks the copy is what
+// Setup was built with (Sha256, '' for a file checked another way).
+procedure Stage(const Name, AsName, Sha256: String);
+var
+  Dst: String;
+begin
+  if not MakeStageDir then
+    RaiseException('couldn''t make a folder in ' + ExpandConstant('{commonpf}'));
+  Dst := StageDir + '\' + AsName;
+  if not FileCopy(ExpandConstant('{tmp}\') + Name, Dst, True) then
+    RaiseException('couldn''t copy ' + Name + ' to ' + StageDir);
+  if (Sha256 <> '') and (Lowercase(GetSHA256OfFile(Dst)) <> Lowercase(Sha256)) then begin
+    DeleteFile(Dst);
+    RaiseException(AsName + ' isn''t the file Setup carries (it was changed after Setup unpacked it), so it wasn''t run');
+  end;
+end;
+
+procedure DeinitializeSetup;
+begin
+  if StageDir <> '' then
+    DelTree(StageDir, True, True, True);
+end;
+
 function RunAba(var Problem: String): Boolean;
 var
   Arch, Name, Exe: String;
   Code: Integer;
 begin
   Result := False;
-  // The copy built for this PC's processor. Setup's temporary folder can only
-  // be written by administrators, so nothing running as you can swap the file
-  // before it is started.
+  // The copy built for this PC's processor.
   if IsArm64 then
     Arch := 'arm64'
   else
@@ -1029,18 +1118,24 @@ begin
   try
     ExtractTemporaryFile(Name);
     ExtractTemporaryFile('miner-pools.txt');
-    // The app for this processor, named the way aba install looks for it.
     ExtractTemporaryFile('aba-app-' + Arch + '.exe');
-    if not RenameFile(ExpandConstant('{tmp}\aba-app-' + Arch + '.exe'), ExpandConstant('{tmp}\aba-app.exe')) then
-      RaiseException('couldn''t name the app aba-app.exe');
+    if IsArm64 then begin
+      Stage(Name, Name, '{#Sha256_aba_arm64}');
+      // The app, named the way aba install looks for it (next to aba.exe).
+      Stage('aba-app-' + Arch + '.exe', 'aba-app.exe', '{#Sha256_aba_app_arm64}');
+    end else begin
+      Stage(Name, Name, '{#Sha256_aba_amd64}');
+      Stage('aba-app-' + Arch + '.exe', 'aba-app.exe', '{#Sha256_aba_app_amd64}');
+    end;
+    Stage('miner-pools.txt', 'miner-pools.txt', '{#Sha256_pools}');
   except
     Problem := 'Setup couldn''t unpack its files: ' + GetExceptionMessage;
     Exit;
   end;
-  Exe := ExpandConstant('{tmp}\') + Name;
+  Exe := StageDir + '\' + Name;
   Log('Running ' + Name + ' install (already set up: ' + YesNo(Existing) + ')');
   try
-    if not ExecAndLogOutput(Exe, AbaArguments, ExpandConstant('{tmp}'), SW_SHOWNORMAL, ewWaitUntilTerminated, Code, @OnAbaOutput) then begin
+    if not ExecAndLogOutput(Exe, AbaArguments, StageDir, SW_SHOWNORMAL, ewWaitUntilTerminated, Code, @OnAbaOutput) then begin
       Problem := 'Setup couldn''t start ABA''s installer: ' + SysErrorMessage(Code);
       Exit;
     end;
@@ -1070,9 +1165,9 @@ begin
   Warnings := Warnings + S;
 end;
 
-// InstallWebView2 downloads Microsoft's Evergreen bootstrapper into Setup's
-// temporary folder (only administrators can write there) over HTTPS from
-// Microsoft, and runs it: being run as administrator, it installs the
+// InstallWebView2 downloads Microsoft's Evergreen bootstrapper over HTTPS
+// from Microsoft, checks it's signed by Microsoft, and runs it from Setup's
+// own folder (see Stage): being run as administrator, it installs the
 // runtime for the whole PC. Anything that goes wrong is a warning: ABA
 // protects the PC without the app.
 procedure InstallWebView2;
@@ -1085,12 +1180,27 @@ begin
   Log('A real build would download ' + WebView2Bootstrapper + ' and run it with /silent /install.');
   Sleep(1500);
 #else
-  Exe := ExpandConstant('{tmp}\MicrosoftEdgeWebview2Setup.exe');
   try
     DownloadTemporaryFile(WebView2Bootstrapper, 'MicrosoftEdgeWebview2Setup.exe', '', nil);
   except
     Log('WebView2: the download failed: ' + GetExceptionMessage);
     AddWarning('Microsoft Edge WebView2 couldn''t be downloaded, so the ABA app can''t open yet (alerts show in a small window). Run Setup again later to retry.');
+    Exit;
+  end;
+  // Run from Setup's own folder once ABA (just installed, in Program Files)
+  // has checked it's signed by Microsoft (see Stage).
+  Exe := StageDir + '\MicrosoftEdgeWebview2Setup.exe';
+  try
+    Stage('MicrosoftEdgeWebview2Setup.exe', 'MicrosoftEdgeWebview2Setup.exe', '');
+  except
+    Log('WebView2: ' + GetExceptionMessage);
+    AddWarning('Microsoft Edge WebView2''s installer couldn''t be set aside to run, so the ABA app can''t open yet (alerts show in a small window). Run Setup again later to retry.');
+    Exit;
+  end;
+  if not Exec(ExpandConstant('{#InstalledExe}'), 'signed-by-microsoft "' + Exe + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin
+    Log('WebView2: the downloaded installer isn''t signed by Microsoft (check exit code ' + IntToStr(Code) + ')');
+    DeleteFile(Exe);
+    AddWarning('The WebView2 installer Setup downloaded isn''t signed by Microsoft, so it wasn''t run and the ABA app can''t open yet (alerts show in a small window). Run Setup again later to retry.');
     Exit;
   end;
   if not Exec(Exe, '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, Code) then begin

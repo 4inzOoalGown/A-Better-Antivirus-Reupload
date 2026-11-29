@@ -117,16 +117,9 @@ func Run() []Result {
 		// Recent files.
 		idx := baits.Index(st)
 		recent := recentFolder(cfg.User)
-		n := 0
-		if entries, err := os.ReadDir(recent); err == nil {
-			for _, e := range entries {
-				if b, err := os.ReadFile(filepath.Join(recent, e.Name())); err == nil {
-					if _, hit := idx[paths.Key(baits.LnkTarget(b))]; hit {
-						n++
-					}
-				}
-			}
-		}
+		// (Read through handles, never through a junction or link: see
+		// baits.CleanRecent.)
+		n := len(baits.RecentToBaits(cfg.User, idx))
 		if recent == "" {
 			// nothing of the kind on this system
 		} else if n > 0 {
@@ -174,7 +167,9 @@ func Run() []Result {
 	checkTraps(cfg, add)
 	if admin {
 		if sec, err := config.LoadSecrets(); err == nil {
-			if sec.Phone.Enabled() {
+			if why := sec.Phone.SendProblem(); sec.Phone.Enabled() && why != "" {
+				add(Warning, "Phone alerts", why, "aba phone")
+			} else if sec.Phone.Enabled() {
 				add(OK, "Phone alerts", sec.Phone.Describe(), "aba phone test")
 			} else {
 				add(Note, "Phone alerts", "off", "aba configure")
@@ -233,7 +228,7 @@ func Fix() []string {
 		return did
 	}
 	if st, err := config.LoadState(); err == nil {
-		if r := baits.CleanRecent(cfg.User.RoamingAppData, baits.Index(st)); len(r) > 0 {
+		if r := baits.CleanRecent(cfg.User, baits.Index(st)); len(r) > 0 {
 			did = append(did, fmt.Sprintf("removed %d Recent-files shortcut(s) to baits", len(r)))
 		}
 	}

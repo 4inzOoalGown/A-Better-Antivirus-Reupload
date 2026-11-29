@@ -663,6 +663,9 @@ type Phone struct {
 	Discord  *PhoneDiscord  `json:"discord,omitempty"`
 	Pushover *PhonePushover `json:"pushover,omitempty"`
 	Email    *PhoneEmail    `json:"email,omitempty"`
+	// Problem: why alerts aren't sent as set up ("" when nothing stops
+	// them), e.g. an ntfy server on plain http:// over the internet.
+	Problem string `json:"problem,omitempty"`
 }
 
 // PhoneNtfy is ntfy's settings.
