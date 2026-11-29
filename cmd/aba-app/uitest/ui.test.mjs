@@ -311,6 +311,20 @@ test('settings: knob, switches, phone test, updates', async () => {
   await o.done();
 });
 
+test('phone alerts that aren\'t sent (ntfy over http:// on the internet) say so', async () => {
+  const { page, settle, done } = await open('home=protected&screen=settings&tier=light&httpntfy=1');
+  await page.locator('.s-tabs button[data-tab=phone]').click();
+  await page.waitForSelector('.sp-problem');
+  assert.match(await text(page, '.sp-problem'), /^Not sent: the ntfy server has to start with https:\/\/[\s\S]*Change it on the left and save\.$/);
+  await settle(2, 3);
+  // and not when they are sent
+  const o = await open('home=protected&screen=settings&tier=light');
+  await o.page.locator('.s-tabs button[data-tab=phone]').click();
+  await o.page.waitForSelector('text=On, by ntfy');
+  assert.equal(await o.page.locator('.sp-problem').count(), 0);
+  await done(); await o.done();
+});
+
 test('the safe test: live progress, then the catch', async () => {
   const { page, done } = await open('home=protected&screen=home&tier=light&motion=1', { manual: false });
   await page.locator('#home .play').click();

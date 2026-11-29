@@ -207,3 +207,17 @@ func TestKeepAppBacksOff(t *testing.T) {
 		}
 	}
 }
+
+// Left out while the download ran (aba-app.off appeared): not installed.
+func TestEnsureAppChecksAgainBeforeInstalling(t *testing.T) {
+	target, installs := fakeApp(t, true)
+	fakeReleases(t, map[string][]byte{AssetName("v9.9.9"): []byte("program"), AppAssetName("v9.9.9"): []byte("the app")}, "")
+	calls := 0
+	appWanted = func() bool { calls++; return calls == 1 } // wanted at first, not by the end
+	if got, err := ensureApp(context.Background(), "v9.9.9", t.TempDir()); got || err != nil || *installs != 0 {
+		t.Errorf("left out during the download, but: %v %v, %d installs", got, err, *installs)
+	}
+	if _, err := os.Stat(target); err == nil {
+		t.Error("installed an app this PC left out meanwhile")
+	}
+}
