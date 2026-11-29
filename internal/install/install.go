@@ -9,9 +9,11 @@
 package install
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -115,7 +117,10 @@ func Steps(o Options) []Step {
 					return "", fmt.Errorf("%s: %w", dst, err)
 				}
 			}
-			if err := installPools(self); err != nil {
+			if err := installPools(self); errors.Is(err, errNotOurPools) {
+				// Left out: the service fetches this release's own.
+				return paths.InstallDir() + " (" + err.Error() + ")", nil
+			} else if err != nil {
 				return "", err
 			}
 			return paths.InstallDir(), nil
@@ -551,26 +556,53 @@ func plantBaits(cfg *config.Config, sec *config.Secrets) (string, error) {
 	return out, nil
 }
 
+// errNotOurPools: the list next to aba.exe isn't this version's.
+var errNotOurPools = errors.New("left out a list of mining pools that isn't this release's (ABA fetches its own)")
+
 // installPools installs the miner trap's list of mining pools that came with
 // the program (next to it: ABA-Setup.exe and a release's download put it
-// there). Without one an install keeps the list it has, or the service
-// fetches its own release's (see minertrap.PoolsFileName).
+// there), only if it's this version's own (minertrap.PoolsSHA256): read
+// once, checked, and those very bytes installed. Without one, or with
+// another, an install keeps the list it has, or the service fetches its own
+// release's, checked against the signed checksum list (see
+// minertrap.PoolsFileName).
 func installPools(self string) error {
 	if !minertrap.Supported() {
 		return nil
 	}
 	src := filepath.Join(filepath.Dir(self), minertrap.PoolsFileName)
-	b, err := os.ReadFile(src)
-	if errors.Is(err, os.ErrNotExist) || paths.Same(src, minertrap.PoolsFile()) {
+	if paths.Same(src, minertrap.PoolsFile()) {
+		return nil
+	}
+	b, err := ourPools(src)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if _, err := minertrap.ParsePools(b); err != nil {
-		return fmt.Errorf("%s: %w", src, err)
+	return copyInto(bytes.NewReader(b), minertrap.PoolsFile())
+}
+
+// ourPools reads the list at src once and gives its bytes if it's this
+// version's own (errNotOurPools if not).
+func ourPools(src string) ([]byte, error) {
+	f, err := os.Open(src)
+	if err != nil {
+		return nil, err
 	}
-	return CopyFile(src, minertrap.PoolsFile())
+	b, err := io.ReadAll(io.LimitReader(f, 1<<20))
+	f.Close()
+	if err != nil {
+		return nil, err
+	}
+	if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != minertrap.PoolsSHA256 {
+		return nil, errNotOurPools
+	}
+	if _, err := minertrap.ParsePools(b); err != nil {
+		return nil, fmt.Errorf("%s: %w", src, err)
+	}
+	return b, nil
 }
 
 // CopyFile installs src at dst, moving a running dst out of the way first.
@@ -580,6 +612,11 @@ func CopyFile(src, dst string) error {
 		return err
 	}
 	defer in.Close()
+	return copyInto(in, dst)
+}
+
+// copyInto puts what in holds at dst, the way CopyFile does.
+func copyInto(in io.Reader, dst string) error {
 	tmp := dst + ".new"
 	os.Remove(tmp)
 	// A program: executable, where the operating system keeps track of that.

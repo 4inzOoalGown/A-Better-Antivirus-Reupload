@@ -302,6 +302,20 @@ func (s *server) recordAudit(oa *evtlog.ObjectAccess) bool {
 	return true
 }
 
+// onHeldDir changes the flight recorder's rule on dir (fn) as SYSTEM in a
+// folder the person controls, so only while dir is held: reached from
+// their profile without a junction or link, and kept from being swapped
+// (baits.HoldDir, which says what's left and why it's harmless).
+func (s *server) onHeldDir(dir string, fn func(string) error) error {
+	s.mu.Lock()
+	var u config.UserInfo
+	if s.cfg != nil {
+		u = s.cfg.User
+	}
+	s.mu.Unlock()
+	return baits.OnHeldDir(u, dir, fn)
+}
+
 // tooBusy stops auditing a folder that logged recBudget opens within an hour,
 // and says so in what the recorder knows about its store.
 func (s *server) tooBusy(dir, who string) {
@@ -310,7 +324,7 @@ func (s *server) tooBusy(dir, who string) {
 	s.recBusy[dir] = time.Now()
 	delete(s.recDirs, dir)
 	s.mu.Unlock()
-	if err := winsec.ClearRecorderAudit(path); err != nil {
+	if err := s.onHeldDir(path, winsec.ClearRecorderAudit); err != nil {
 		s.log.Printf("flight recorder: taking the audit rule off %s: %v", path, err)
 	}
 	s.log.Printf("flight recorder: %s logged %d opens within an hour (by %s, among others); not watched for a day", path, recBudget, who)
@@ -352,7 +366,7 @@ func (s *server) watchStores(stores []baits.Store) (why, gap map[string]string) 
 	}
 	for _, d := range before {
 		if _, keep := want[strings.ToLower(d)]; !keep {
-			if err := winsec.ClearRecorderAudit(d); err != nil && !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) && !errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
+			if err := s.onHeldDir(d, winsec.ClearRecorderAudit); err != nil && !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) && !errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
 				s.log.Printf("flight recorder: taking the audit rule off %s: %v", d, err)
 			}
 		}
@@ -375,7 +389,7 @@ func (s *server) watchStores(stores []baits.Store) (why, gap map[string]string) 
 					}
 				}
 			}
-			err = winsec.SetRecorderAudit(d)
+			err = s.onHeldDir(d, winsec.SetRecorderAudit)
 		}
 		if err != nil {
 			for _, id := range owner[k] {
