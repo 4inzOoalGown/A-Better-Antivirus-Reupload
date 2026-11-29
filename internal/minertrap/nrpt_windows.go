@@ -294,6 +294,12 @@ var (
 	procRefreshPolicyEx       = userenv.NewProc("RefreshPolicyEx")
 )
 
+// RefreshDNS has the DNS Client service read its NRPT rules again (and the
+// machine's Group Policy too when policy), and forget the answers it has
+// cached: a change applies at once, not when they expire. (NetShield's rule
+// uses it as well.)
+func RefreshDNS(policy bool) { refresh(policy) }
+
 // refresh has the DNS Client service read its rules again, and forget the
 // answers it has cached: the change applies at once, not when they expire.
 func refresh(policy bool) {
