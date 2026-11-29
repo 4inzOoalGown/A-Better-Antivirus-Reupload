@@ -123,6 +123,9 @@ func (s *server) netShield(cfg *config.Config) {
 	}
 	if shield.res == nil {
 		shield.res = netshield.NewResolver(minertrap.AddrIP)
+		if u, err := netshield.Discover(); err == nil {
+			shield.res.SetUpstreams(u) // (the watcher follows changes from here)
+		}
 		if b, err := os.ReadFile(netshield.StatsFile()); err == nil {
 			var v netshield.StatsView
 			if json.Unmarshal(b, &v) == nil {
