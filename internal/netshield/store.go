@@ -30,6 +30,10 @@ func listsDir() string { return filepath.Join(Dir(), "lists") }
 // IndexFile records, per source, the copy in use and the last try.
 func IndexFile() string { return filepath.Join(Dir(), "lists.json") }
 
+// ForgetFile asks the service to forget the recent blocks (`aba netshield
+// forget`).
+func ForgetFile() string { return filepath.Join(Dir(), "forget-recent") }
+
 // StatsFile holds today's counts and the recent blocks.
 func StatsFile() string { return filepath.Join(Dir(), "stats.json") }
 

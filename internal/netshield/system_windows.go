@@ -35,7 +35,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
-	"github.com/vulnix0x4/a-better-antivirus/internal/minertrap"
+	"github.com/vulnix0x4/a-better-antivirus/internal/dnsclient"
 )
 
 const (
@@ -119,13 +119,13 @@ func createVolatile(parent registry.Key, name string) (registry.Key, error) {
 // own servers after ABA's. Idempotent; it tells Windows only when something
 // changed.
 func Engage(fallback []netip.Addr) (changed bool, err error) {
-	servers := []string{minertrap.Addr}
+	servers := []string{Addr}
 	for _, a := range fallback {
 		if len(servers) > maxFallback {
 			break
 		}
 		a = a.Unmap()
-		if a.Zone() != "" || a.String() == minertrap.Addr || slices.Contains(servers, a.String()) {
+		if a.Zone() != "" || a.String() == Addr || slices.Contains(servers, a.String()) {
 			continue // the rule takes plain addresses only
 		}
 		servers = append(servers, a.String())
@@ -168,7 +168,7 @@ func Engage(fallback []netip.Addr) (changed bool, err error) {
 		str("DisplayName", "A Better Antivirus NetShield"),
 	)
 	if changed {
-		minertrap.RefreshDNS(false)
+		dnsclient.Refresh(false)
 	}
 	return changed, errors.Join(errs...)
 }
@@ -190,7 +190,7 @@ func Disengage() (removed bool, err error) {
 		}
 		return false, err
 	}
-	minertrap.RefreshDNS(false)
+	dnsclient.Refresh(false)
 	return true, nil
 }
 

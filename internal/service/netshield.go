@@ -129,6 +129,11 @@ func (s *server) netShield(cfg *config.Config) {
 		}
 	}
 	res := shield.res
+	if _, err := os.Stat(netshield.ForgetFile()); err == nil {
+		res.Stats.Clear()
+		os.Remove(netshield.ForgetFile())
+		s.saveShieldStatsLocked()
+	}
 	res.SetOn(true)
 	res.SetAllow(cfg.NetShield.Allow)
 	res.SetPausedUntil(cfg.NetShield.PausedUntil)

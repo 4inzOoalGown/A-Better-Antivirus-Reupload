@@ -26,6 +26,12 @@ import (
 	"strings"
 )
 
+// Addr is where the resolver listens: the miner trap's loopback address
+// (minertrap.Addr; a test in the service keeps them the same), whose DNS
+// listener the two share. Not imported from there: the desktop app reads
+// this package, and stays clear of the miner trap's.
+const Addr = "127.97.98.97"
+
 // Source is one public block list.
 type Source struct {
 	ID      string   // file name in the data folder

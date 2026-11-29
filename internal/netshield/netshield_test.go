@@ -523,3 +523,19 @@ func TestStatsDayRolls(t *testing.T) {
 		t.Fatalf("recent %d", n)
 	}
 }
+
+func TestParseSite(t *testing.T) {
+	for in, want := range map[string]string{
+		"example.com": "example.com", " Example.COM ": "example.com", "https://www.example.com/page?x=1": "www.example.com",
+		"http://example.com:8080/": "example.com", "*.ads.example.com": "ads.example.com", "example.com.": "example.com",
+	} {
+		if got, err := ParseSite(in); err != nil || got != want {
+			t.Errorf("%q: %q %v", in, got, err)
+		}
+	}
+	for _, in := range []string{"", "com", "a b.com", "1.2.3.4", "javascript:alert(1)", "<x>.com", "../../etc"} {
+		if got, err := ParseSite(in); err == nil {
+			t.Errorf("%q: took it as %q", in, got)
+		}
+	}
+}
