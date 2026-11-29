@@ -24,6 +24,12 @@ that honest software has no reason to read, and freezes whatever goes for them.
 
 Despite the name, **keep Windows Defender on.** Antivirus tries to stop malware from running; ABA is the tripwire for when something gets past it, and that's the part antivirus is bad at.
 
+<p align="center"><img src="docs/app-frozen.webp" alt="The ABA app after a catch: a big “Frozen.” headline, and the program that opened a fake Discord login shown as a red virus inside a block of ice, with Kill it, Unfreeze once and It's mine" width="800"></p>
+
+On Windows, ABA comes with a desktop app. It shows your baits as a web of tripwires, plays the catch when something takes one, and lets you kill it, let it go once or trust it. Everything the `aba` command does is in the app too. [Try it in your browser](https://abetterantivirus.com/#demo) on made-up data.
+
+<p align="center"><img src="docs/app-home.webp" alt="The app's home screen: Protected, 14 baits armed, shown as glowing gems on a green web" width="395">&nbsp;<img src="docs/app-report.webp" alt="The app's full report on a catch: a timeline of the two seconds that mattered, what to do now, and where the program was sending" width="395"></p>
+
 ## Install
 
 On a Mac or Linux? See [Linux and macOS](#linux-and-macos-early).
