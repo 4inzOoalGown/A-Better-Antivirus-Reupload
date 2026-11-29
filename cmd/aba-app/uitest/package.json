@@ -10,6 +10,7 @@
     "videos": "node capture.mjs videos"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "playwright": "1.65.1"
   }
 }
