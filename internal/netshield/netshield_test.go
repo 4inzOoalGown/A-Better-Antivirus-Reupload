@@ -539,3 +539,28 @@ func TestParseSite(t *testing.T) {
 		}
 	}
 }
+
+// Setup's NetShield page (installer/aba.iss) names the same lists, in the
+// same order.
+func TestInstallerLists(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "installer", "aba.iss"))
+	if err != nil {
+		t.Skip(err)
+	}
+	var ids []string
+	for _, l := range strings.Split(string(b), "\n") {
+		l = strings.TrimSpace(l)
+		if strings.HasPrefix(l, "ShieldIDs[") {
+			if i := strings.Index(l, ":= '"); i > 0 {
+				ids = append(ids, strings.SplitN(l[i+4:], "'", 2)[0])
+			}
+		}
+	}
+	var want []string
+	for _, c := range Categories {
+		want = append(want, c.ID)
+	}
+	if !slices.Equal(ids, want) {
+		t.Fatalf("aba.iss lists %v, the catalog %v", ids, want)
+	}
+}
