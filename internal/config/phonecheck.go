@@ -94,6 +94,18 @@ func CheckNtfyServer(server string) error {
 	return nil
 }
 
+// SendProblem says why phone alerts set up this way aren't sent ("" when
+// nothing stops them): a setting made before plain http:// was kept to your
+// own network is refused when sending (see notify).
+func (p PhoneConfig) SendProblem() string {
+	if p.Kind == "ntfy" && p.Ntfy.Server != "" {
+		if err := CheckNtfyServer(strings.TrimSuffix(p.Ntfy.Server, "/")); err != nil {
+			return "alerts aren't sent: " + err.Error()
+		}
+	}
+	return ""
+}
+
 // onOwnNetwork: host is this PC, an address on a private network, or a name
 // that only means something there (one word, or .local, .lan, .home.arpa…).
 func onOwnNetwork(host string) bool {
