@@ -23,6 +23,11 @@
     {
       "name": "Flight recorder",
       "ok": true
+    },
+    {
+      "name": "NetShield",
+      "ok": true,
+      "detail": "1052578 names blocked; 415 lookups blocked today"
     }
   ],
   "alert": "20261127-140207-7f3a"
