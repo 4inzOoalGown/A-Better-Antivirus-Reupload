@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
@@ -59,7 +60,9 @@ func dropIn() string {
 	return "# A Better Antivirus: NetShield. Sends DNS lookups to ABA's filter on this\n" +
 		"# computer, which asks this computer's own DNS servers. Removed whenever ABA's\n" +
 		"# service stops, by `aba netshield off`, `aba uninstall`, and every restart.\n" +
-		"[Resolve]\nDNS=" + Addr + "\nDomains=~.\n"
+		"# The empty DNS= first: a DNS server set for the whole system (resolved.conf)\n" +
+		"# would otherwise come before ABA's. NetShield asks it instead.\n" +
+		"[Resolve]\nDNS=\nDNS=" + Addr + "\nDomains=~.\n"
 }
 
 // Engage puts the drop-in in place (or repairs it).
@@ -69,7 +72,9 @@ func Engage(fallback []netip.Addr) (bool, error) {
 	}
 	want := dropIn()
 	if b, err := os.ReadFile(paths.NetShieldDropIn); err == nil && string(b) == want {
-		return false, nil
+		if fi, err := os.Stat(paths.NetShieldDropIn); err == nil && fi.Mode().Perm()&0o044 == 0o044 {
+			return false, nil
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(paths.NetShieldDropIn), 0o755); err != nil {
 		return false, err
@@ -78,6 +83,10 @@ func Engage(fallback []netip.Addr) (bool, error) {
 	if err := os.WriteFile(tmp, []byte(want), 0o644); err != nil {
 		return false, err
 	}
+	// systemd-resolved runs as a user of its own, and the service's umask
+	// is 077: say who may read it, explicitly.
+	os.Chmod(filepath.Dir(paths.NetShieldDropIn), 0o755)
+	os.Chmod(tmp, 0o644)
 	if err := os.Rename(tmp, paths.NetShieldDropIn); err != nil {
 		return false, err
 	}
@@ -113,28 +122,87 @@ func Engaged() (bool, string) {
 	return true, Addr
 }
 
-// Discover reads the DNS servers resolved knows of (its uplinks file lists
-// every one, global then per network), without ABA's own.
+// Discover reads the DNS servers resolved knows of: the ones set for the
+// whole system in resolved.conf (which NetShield's drop-in sets aside), then
+// every network's (resolved's uplinks file), without ABA's own.
 func Discover() (Upstreams, error) {
+	var u Upstreams
+	add := func(a netip.AddrPort) {
+		if a.Addr().String() != Addr && !slices.Contains(u.Default, a) {
+			u.Default = append(u.Default, a)
+		}
+	}
+	confs := []string{"/etc/systemd/resolved.conf"}
+	for _, d := range []string{"/etc/systemd/resolved.conf.d", "/run/systemd/resolved.conf.d", "/usr/lib/systemd/resolved.conf.d"} {
+		m, _ := filepath.Glob(filepath.Join(d, "*.conf"))
+		confs = append(confs, m...)
+	}
+	for _, c := range confs {
+		if c == paths.NetShieldDropIn {
+			continue
+		}
+		for _, a := range confServers(c) {
+			add(a)
+		}
+	}
 	f, err := os.Open(resolvedUplinks)
 	if err != nil {
-		return Upstreams{}, err
+		return u, err
 	}
 	defer f.Close()
-	var u Upstreams
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		fl := strings.Fields(sc.Text())
 		if len(fl) < 2 || fl[0] != "nameserver" {
 			continue
 		}
-		a, err := netip.ParseAddr(fl[1])
-		if err != nil || a.String() == Addr {
-			continue
+		if a, ok := parseServer(fl[1]); ok {
+			add(a)
 		}
-		u.Default = append(u.Default, netip.AddrPortFrom(a, 53))
 	}
 	return u, sc.Err()
+}
+
+// confServers reads the DNS= lines of a resolved.conf file (an empty DNS=
+// forgets the ones before it, as resolved does).
+func confServers(path string) []netip.AddrPort {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var out []netip.AddrPort
+	for _, l := range strings.Split(string(b), "\n") {
+		l = strings.TrimSpace(l)
+		v, ok := strings.CutPrefix(l, "DNS=")
+		if !ok {
+			continue
+		}
+		if strings.TrimSpace(v) == "" {
+			out = nil
+			continue
+		}
+		for _, f := range strings.Fields(v) {
+			if a, ok := parseServer(f); ok {
+				out = append(out, a)
+			}
+		}
+	}
+	return out
+}
+
+// parseServer reads "1.1.1.1", "1.1.1.1:5353", "[::1]:53", "1.1.1.1#name",
+// "fe80::1%eth0".
+func parseServer(s string) (netip.AddrPort, bool) {
+	if i := strings.IndexByte(s, '#'); i >= 0 {
+		s = s[:i]
+	}
+	if ap, err := netip.ParseAddrPort(s); err == nil {
+		return ap, true
+	}
+	if a, err := netip.ParseAddr(s); err == nil {
+		return netip.AddrPortFrom(a, 53), true
+	}
+	return netip.AddrPort{}, false
 }
 
 // FailOpenGuard says what keeps lookups working if ABA's service dies.

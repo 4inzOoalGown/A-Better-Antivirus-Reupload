@@ -28,6 +28,8 @@
     settings.canary.email = '<b>evil</b>@example.com';
     settings.phone.describe = 'ntfy (' + H + ')';
     baits.items[0].label = '<img src=x onerror=alert(5)>';
+    settings.netshield.recent[0].name = '<img src=x onerror=alert(6)>.evil.example'; settings.netshield.recent[0].listed = '';
+    settings.netshield.allow.push('<b>bold</b>.example');
   }
   // what a person typed as a secret reaches only phone-set / canary-on (the tests look)
   const secretsSent = [];

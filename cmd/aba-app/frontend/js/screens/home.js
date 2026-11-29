@@ -61,7 +61,7 @@ export function createHome(app) {
     if (p.learning) notes.push(h('li.soft', line('eye'), h('span', 'Learning mode: for now ABA only notes what touches the baits' + (p.learningUntil ? `, until ${day(p.learningUntil)}.` : '.'))));
     if (sn.update && sn.update.available) notes.push(h('li.soft', line('update'), h('button.lnk', { type: 'button', on: { click: () => app.go('settings') } }, `Version ${sn.update.latest} is ready`, line('chev'))));
     fill(probs, notes);
-    drawShield(sn.traps.netshield);
+    drawShield(sn.traps.netshield, sn.waiting.length > 0);
 
     // something waiting for an answer
     fill(wait, sn.waiting.slice(0, 2).map(w => {
@@ -89,8 +89,9 @@ export function createHome(app) {
     countUp();
   }
 
-  function drawShield(n) {
-    shield.hidden = !n || !n.supported;
+  function drawShield(n, busy) {
+    // (while something waits for an answer, Home is about that alone)
+    shield.hidden = !n || !n.supported || busy;
     if (shield.hidden) return;
     const state = !n.on ? 'off' : n.paused ? 'paused' : !n.filtering ? 'starting' : 'on';
     shield.dataset.s = state;
