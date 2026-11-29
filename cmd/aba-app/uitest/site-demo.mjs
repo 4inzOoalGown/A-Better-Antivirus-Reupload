@@ -61,7 +61,20 @@ delete fixtures['alert-hostile']; // (a test of hostile strings: not for visitor
   Object.assign(t, { time: now, latencyMs: 110, instant: true });
   for (const x of [...t.baits, ...t.did]) x.time = now;
 }
+// The website's scenario: a fake "free Nitro" stealer from Downloads (alert-frozen-nothing-sent: made-up
+// names, placeholder webhook and IDs). It isn't in the history until the visitor watches it get caught.
+fixtures['alert-site-demo'] = fixtures['alert-frozen-nothing-sent'];
+delete fixtures['alert-frozen-nothing-sent']; delete fixtures['alert-frozen-sent']; // (same ID: one story only)
+{
+  const h = fixtures.history, i = h.items.findIndex(x => x.id === fixtures['alert-site-demo'].id);
+  if (i < 0) throw new Error('history.json: no row for the demo alert');
+  fixtures.__demoRow = h.items.splice(i, 1)[0];
+  h.counts.total--; h.counts.caught--; h.counts.frozen--;
+}
 let bridge = fs.readFileSync(path.join(HERE, 'mock-bridge.js'), 'utf8');
+const catchLine = "catchNow(name = 'frozen-sent') { const a = clone(F['alert-' + name]); alerts[a.id] = a;";
+if (!bridge.includes(catchLine)) throw new Error('mock-bridge.js: catchNow changed; update site-demo.mjs');
+bridge = bridge.replace(catchLine, catchLine + " if (F.__demoRow && !history.items.some(x => x.id === a.id)) { history.items.unshift(clone(F.__demoRow)); for (const k of ['total', 'caught', 'frozen']) history.counts[k]++; }");
 // The mock's bait contents carry a test string for the markup checks; visitors see a plain fake list.
 const testLine = "<img src=x onerror=alert(9)> <script>alert(10)</script>\\n";
 if (!bridge.includes(testLine)) throw new Error('mock-bridge.js: the bait-show test line moved; update site-demo.mjs');
@@ -77,6 +90,29 @@ const DEMO_EXTRA = `
   // keyboard focus out of the page, so it waits until they've clicked or typed inside the demo.
   const focus = HTMLElement.prototype.focus;
   HTMLElement.prototype.focus = function (o) { if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return; return focus.call(this, o); };
+
+  // The demo's clock runs on from the fixtures' "now", and the catch always happens just now.
+  const F = window.__FIXTURES, API = window.go.main.API, dev = window.__abaDev;
+  const base = Date.parse(F['home-protected'].now), t0 = Date.now();
+  const demoNow = () => base + (Date.now() - t0), iso = ms => new Date(ms).toISOString();
+  const snapshot = API.Snapshot;
+  API.Snapshot = async () => { const s = await snapshot(); s.now = iso(demoNow()); return s; };
+  const clock = (h, m, s, d) => new Date(Date.UTC(2000, 0, 1, +h, +m, +s) + d).toISOString().slice(11, 19);
+  const shift = (v, d) => {
+    if (typeof v === 'string') return /^\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z$/.test(v) ? iso(Date.parse(v) + d) : v.replace(/\\b(\\d\\d):(\\d\\d):(\\d\\d)\\b/g, (_, h, m, s) => clock(h, m, s, d));
+    if (Array.isArray(v)) return v.map(x => shift(x, d));
+    if (v && typeof v === 'object') { const o = {}; for (const k in v) o[k] = shift(v[k], d); return o; }
+    return v;
+  };
+  const orig = { alert: F['alert-site-demo'], home: F['home-frozen'], row: F.__demoRow };
+  const frozenAt = Date.parse(orig.alert.report.frozenAt);
+  // Called by the website: a stealer is caught now. Returns the alert's ID for __aba.present().
+  window.__demoCatch = () => {
+    const d = demoNow() - 300 - frozenAt;
+    F['alert-site-demo'] = shift(orig.alert, d); F['home-frozen'] = shift(orig.home, d); F.__demoRow = shift(orig.row, d);
+    dev.catchNow('site-demo');
+    return orig.alert.id;
+  };
 })();
 `;
 const minBridge = (await esbuild.transform('window.__FIXTURES = ' + JSON.stringify(fixtures) + ';\n' + bridge + DEMO_EXTRA, { loader: 'js', minify: true, target: 'es2022' })).code;

@@ -58,7 +58,7 @@
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
           Download for Windows
         </a>
-        <a class="btn btn-lg btn-ghost" href="#demo">Try the app</a>
+        <a class="btn btn-lg btn-ghost" href="#demo">See it catch one</a>
       </div>
       <p class="cta-note">Free and open source. Windows 10 and 11, with early versions for <a href="#download">macOS and Linux</a>.</p>
       <p class="defender"><strong>Keep Windows Defender on.</strong> ABA doesn't replace it. It's the tripwire for whatever gets past.</p>
@@ -100,29 +100,95 @@
 </section>
 
 <!-- ═══════════ DEMO ═══════════
-     The real app's page on made-up data (app/, built by
-     cmd/aba-app/uitest/site-demo.mjs). site.js loads it into the frame when
-     it comes near the screen; until then, and without JavaScript, the
-     picture stays. -->
+     Two versions of one scenario: a made-up stealer ("NitroGen-Free.exe",
+     a fake free-Nitro program) opens the Discord login bait and is frozen.
+     Wide screens: the real app's page on made-up data (app/, built by
+     cmd/aba-app/uitest/site-demo.mjs) in a frame, loaded when it comes near.
+     Narrow screens: the same catch recorded from that page (media/catch.mp4,
+     kill.mp4), with the app's verdict laid out for a phone. The words in the
+     phone version follow the demo's alert (alert-frozen-nothing-sent.json):
+     change both together. Without JavaScript the phone version shows
+     everything at once, on a still. -->
 <section class="demo" id="demo" aria-labelledby="demo-title">
   <div class="wrap">
     <div class="demo-head">
       <h2 id="demo-title" class="sec-title">Watch it catch one</h2>
-      <p>This is the real ABA app, running in your browser on made-up data. Run the safe test: a harmless fake stealer goes for a bait.</p>
+      <p>A fake “free Nitro” program from Downloads goes looking for logins. This is the real ABA app, on made-up data.</p>
     </div>
-    <div class="demo-stage" data-demo>
+
+    <div class="demo-desk" data-demo>
       <div class="window demo-window">
-        <img class="demo-poster" src="media/app-home-1200.webp" srcset="media/app-home-1200.webp 1200w, media/app-home-2400.webp 2400w" sizes="(min-width: 1240px) 1200px, calc(100vw - 32px)" width="1200" height="750" loading="lazy" decoding="async" alt="The ABA app's home screen: “Protected”, 14 baits armed, shown as glowing gems on a green web, with labels such as Password list, MetaMask wallet and Discord login.">
+        <img class="demo-poster" src="media/app-home-1200.webp" srcset="media/app-home-1200.webp 1200w, media/app-home-2400.webp 2400w" sizes="(min-width: 1240px) 1200px, calc(100vw - 64px)" width="1200" height="750" loading="lazy" decoding="async" alt="The ABA app's home screen: “Protected”, 14 baits armed, shown as glowing gems on a green web, with labels such as Password list, MetaMask wallet and Discord login.">
         <div class="demo-frame" data-demo-frame></div>
+        <span class="sim-chip">Simulation · made-up data</span>
       </div>
       <div class="demo-bar">
         <button type="button" class="btn btn-ice" data-demo-run hidden>
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
-          <span data-demo-label>Run the safe test</span>
+          <span data-demo-label>Watch a stealer get caught</span>
         </button>
-        <p class="demo-note" data-demo-note>Click around, it's the whole app. Nothing here touches your computer.</p>
+        <p class="demo-note" data-demo-note>Then press Kill it, or open the full report. It's the whole app: click around. Nothing here touches your computer.</p>
       </div>
       <p class="sr-only" aria-live="polite" data-demo-say></p>
+    </div>
+
+    <div class="demo-phone" data-dp>
+      <div class="dp-stage">
+        <img class="dp-still" src="media/catch-frozen.webp" data-src-js="media/catch-poster.webp" width="720" height="900" loading="lazy" decoding="async" alt="The ABA app's web of baits. A red virus, the program NitroGen-Free.exe, sits frozen inside a block of ice under the Discord login bait.">
+        <video class="dp-video" muted playsinline preload="none" width="720" height="900" aria-hidden="true" tabindex="-1" data-dp-video></video>
+        <span class="sim-chip">Simulation · made-up data</span>
+        <p class="dp-status" data-dp-status aria-live="polite"></p>
+      </div>
+      <div class="dp-side">
+        <button type="button" class="btn btn-ice btn-block btn-lg" data-dp-run hidden>
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+          <span data-dp-label>Watch a stealer get caught</span>
+        </button>
+        <div class="dp-card" data-dp-card>
+          <h3 class="dp-h" data-dp-h>Frozen.</h3>
+          <p class="dp-lede"><b>NitroGen-Free.exe</b> opened your Discord login bait. ABA froze it <b class="icet">0.12&nbsp;s</b> later and cut its internet.</p>
+          <div class="dp-prog">
+            <span class="dp-virus" aria-hidden="true"></span>
+            <div><b>NitroGen-Free.exe</b><span>Unsigned. Downloaded from a Discord chat, ran from your Downloads folder.</span></div>
+          </div>
+          <div class="dp-verdict">
+            <p><b>It opened your real Chrome cookies, but nothing left this PC.</b> It packed them into a zip with the Discord bait, and was frozen before it sent anything.</p>
+          </div>
+          <ol class="dp-tl" aria-label="The two seconds that mattered">
+            <li class="tl-bad"><span class="tl-t">−1.8&nbsp;s</span><span>Read your real Chrome cookies</span></li>
+            <li><span class="tl-t">−1.6&nbsp;s</span><span>Looked up where you are (ip-api.com)</span></li>
+            <li class="tl-bait"><span class="tl-t">0</span><span>Opened the Discord login bait</span></li>
+            <li class="tl-ice"><span class="tl-t">+0.12&nbsp;s</span><span>Frozen. Internet cut.</span></li>
+          </ol>
+          <div class="dp-actions">
+            <button type="button" class="btn btn-kill" data-dp-kill hidden>
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+              <span data-dp-kill-label>Kill it</span>
+            </button>
+          </div>
+          <p class="dp-result" data-dp-result role="status" hidden>Killed NitroGen-Free.exe. The evidence is saved.</p>
+          <details class="dp-report">
+            <summary>See the full report</summary>
+            <h4>Do these now, from another device</h4>
+            <ol>
+              <li>Kill NitroGen-Free.exe. Killing it ends it for good and keeps the evidence.</li>
+              <li>Sign out of every site in Chrome. Stolen cookies let someone be you without a password; signing out makes them useless.</li>
+              <li>Change your Discord password, then log out all other sessions.</li>
+            </ol>
+            <h4>Where it was sending</h4>
+            <p>A Discord webhook, found in its memory: the thief's mailbox.</p>
+            <p class="dp-code"><code>https://discord.com/api/webhooks/1180000000000000000/EXAMPLE-not-real</code></p>
+            <h4>The zip it was packing</h4>
+            <ul>
+              <li><code>Chrome/Cookies</code>: a copy of your real file</li>
+              <li><code>Chrome/Login Data</code>: a copy of your real file</li>
+              <li><code>Discord/000005.ldb</code>: the bait. Fake, nothing lost.</li>
+            </ul>
+            <h4>What ABA did</h4>
+            <p>Froze it and the program it started, 0.12&nbsp;s after it opened the bait. Cut its internet. Saved its memory as evidence.</p>
+          </details>
+        </div>
+      </div>
     </div>
 
     <div class="proof">
@@ -133,7 +199,7 @@
         </video>
       </div>
       <div class="proof-copy">
-        <h3>That was a drill. This one is real.</h3>
+        <h3>That was a simulation. This one is real.</h3>
         <p id="proof-text">A real Discord token stealer, disguised as a game, on a Windows 11 test machine with Defender switched off. It went for a fake Discord token. ABA froze it 158&nbsp;ms later. 47 seconds, music only.</p>
         <details class="transcript">
           <summary>Read what happens in the video</summary>
