@@ -25,6 +25,7 @@ var (
 	poolsTarget   = minertrap.PoolsFile
 	serviceStop   = svcctl.Stop
 	serviceStart  = svcctl.Start
+	labelProgram  = install.LabelProgramFiles
 )
 
 // Apply installs the verified exe at src as the CLI and the service binary,
@@ -79,6 +80,14 @@ func Apply(src string, logf func(string, ...any)) error {
 		if err := install.CopyFile(pools, poolsTarget()); err != nil {
 			logf("update: the list of mining pools wasn't installed: %v", err)
 		}
+	}
+	// SELinux: an install from before ABA labelled its program files (or a
+	// system relabelled since) gets them labelled now, so that the new
+	// service runs as an ordinary service and can watch the baits.
+	if how, err := labelProgram(); err != nil {
+		logf("update: labelling the program for SELinux: %v", err)
+	} else if how != "" {
+		logf("update: program files labelled for SELinux (%s)", how)
 	}
 	// Not worth failing the update over: protection doesn't depend on it.
 	if withApp {

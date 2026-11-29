@@ -215,6 +215,9 @@ func Steps(o Options) []Step {
 			return fmt.Sprintf("%s · %d baits · %s%s", cfg.PresetName(), len(cfg.Baits), upd, TrapsSummary(cfg)), config.SaveConfig(cfg)
 		}},
 	}...)
+	// What the system's security policy needs to let the service do its work
+	// (SELinux: the program's label), once the files are in place.
+	steps = append(steps, labelSteps()...)
 	steps = append(steps, detectionSteps()...)
 	if o.CanaryEmail != "" {
 		steps = append(steps, Step{Name: "Creating canary tokens", Soft: true, Run: func() (string, error) {
@@ -228,7 +231,8 @@ func Steps(o Options) []Step {
 		Step{Name: "Planting baits", Run: func() (string, error) { return plantBaits(cfg, sec) }},
 		Step{Name: "Starting the background service", Run: func() (string, error) {
 			// Start fresh in the event log: reads made by this installer must not be replayed as alerts.
-			config.UpdateState(func(st *config.State) error { st.Bookmark = ""; return nil })
+			// (And no health report from before: the new service's first check says.)
+			config.UpdateState(func(st *config.State) error { st.Bookmark = ""; st.Health = nil; return nil })
 			if err := svcctl.InstallOrUpdate(paths.InstalledService()); err != nil {
 				return "", err
 			}

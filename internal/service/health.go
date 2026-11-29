@@ -228,13 +228,14 @@ func (s *server) healthCheck(startup bool) {
 		s.baitsChanged(checked) // a repaired bait is a new file
 		s.syncRecorder(checked) // new browser profiles, a wallet installed…
 	}
+	s.watchHealth(add)
 	s.recorderHealth(add)
 	add("Baits", ok == total, fmt.Sprintf("%d of %d healthy", ok, total))
 	if cfg.InstantFreeze {
 		// A guard is down for a moment after each open (and during this check),
 		// so "most of them" is healthy; one that stays down is reported by onBlocked.
 		armed, want := s.guardCounts()
-		add("Instant freeze", want > 0, fmt.Sprintf("on, guarding %d of %d bait files", armed, want))
+		add("Instant freeze", want > 0 && armed > 0, fmt.Sprintf("on, guarding %d of %d bait files", armed, want))
 	} else {
 		add("Instant freeze", true, "off")
 	}
