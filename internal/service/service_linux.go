@@ -63,9 +63,13 @@ func Run(console bool) error {
 	if !console && relabelled(s.log.Printf) {
 		// Started from a file SELinux didn't know as a program, systemd kept
 		// the service in its own domain, which may not watch home folders.
-		// Labelled now: systemd starts it again in a moment, as an ordinary
-		// service.
-		return errors.New("restarting with the program's new SELinux label")
+		// Labelled now: the program starts itself again, in the same process
+		// (systemd still waits for it to say it's ready), and the system
+		// policy moves it into the domain of an ordinary service on the way.
+		if exe, err := os.Executable(); err == nil {
+			err = unix.Exec(exe, os.Args, os.Environ())
+			s.log.Printf("SELinux: starting again under the new label failed: %v", err)
+		}
 	}
 	ctl := make(chan svcctl.Signal, 4)
 	done := make(chan error, 1)
@@ -131,7 +135,7 @@ func relabelled(logf func(string, ...any)) bool {
 		logf("SELinux: %s isn't labelled %s, and labelling it failed: %v (the service runs as %s)", bad[0], selinux.ProgramType, err, dom)
 		return false
 	}
-	logf("SELinux: the program files weren't labelled %s (the service ran as %s); %s", selinux.ProgramType, dom, how)
+	logf("SELinux: the program files weren't labelled %s (the service runs as %s); %s", selinux.ProgramType, dom, how)
 	return dom == "init_t"
 }
 
