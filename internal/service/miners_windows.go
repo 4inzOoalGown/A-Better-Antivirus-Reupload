@@ -40,6 +40,7 @@ func (s *server) minerTrap(on bool) {
 	defer miners.Unlock()
 	if !on {
 		if miners.trap != nil {
+			dns.miner.Store(nil)
 			miners.trap.Stop()
 			miners.trap = nil
 			s.log.Printf("miner trap: off")
@@ -47,22 +48,44 @@ func (s *server) minerTrap(on bool) {
 		if n, err := minertrap.Remove(); n > 0 || err != nil {
 			s.log.Printf("miner trap: removed %d redirect rule(s) (%v)", n, err)
 		}
+		s.dnsListen(s.dnsNeeded())
 		return
 	}
 	listed := s.loadPools()
 	if miners.trap == nil {
+		// The DNS listener is shared with NetShield (netshield.go): the trap
+		// answers the pool names on it, NetShield (when on) everything else.
+		at := s.dnsListen(true)
 		t := &minertrap.Trap{Addr: minertrap.AddrIP, DNSPort: 53, Ports: minertrap.Ports, OnCatch: s.onMiner, Logf: s.log.Printf,
+			ExternalDNS: at,
 			OnQuery: func(q minertrap.Query) {
 				if q.Pool != "" && s.once("miner-lookup|"+q.Name, time.Hour) {
 					s.log.Printf("miner trap: %s was looked up (sent to the fake pool)", q.Name)
 				}
 			}}
+		if at == "" {
+			t.ExternalDNS = "-" // no DNS: the fake pool still listens
+		}
 		if err := t.Start(); err != nil {
 			if s.once("miner-start|"+err.Error(), 6*time.Hour) {
 				s.log.Printf("miner trap: can't start: %v", err)
 			}
 		} else {
 			miners.trap = t
+			if at != "" {
+				h := func(m []byte) ([]byte, bool) {
+					resp, q, err := minertrap.Answer(m, minertrap.AddrIP)
+					if err != nil {
+						return nil, true // not a question: no answer at all
+					}
+					if q.Pool == "" {
+						return resp, false
+					}
+					t.Heard(q)
+					return resp, true
+				}
+				dns.miner.Store(&h)
+			}
 			st := t.Status()
 			s.log.Printf("miner trap: on: DNS at %s, fake pool on %d ports", st.DNS, len(st.Pool))
 			if len(st.Failed) > 0 {
@@ -138,6 +161,7 @@ func fetchPools() error {
 func (s *server) minerTrapStop() {
 	miners.Lock()
 	defer miners.Unlock()
+	dns.miner.Store(nil)
 	if miners.trap != nil {
 		miners.trap.Stop()
 		miners.trap = nil
@@ -189,7 +213,7 @@ func (s *server) minerHealth(add func(name string, ok bool, detail string)) {
 		add("Miner trap", false, fmt.Sprintf("%v (the service fetches it again every hour; ABA-Setup.exe brings it too)", listErr))
 	case t == nil:
 		add("Miner trap", false, "the fake pool isn't running (see the service log)")
-	case t.Status().DNS == "":
+	case t.Status().DNS == "" || t.Status().DNS == "-":
 		add("Miner trap", false, "its DNS responder couldn't start on "+minertrap.Addr+" port 53 (something else holds it): pool names lead nowhere, but nothing is caught")
 	case err != nil || n != minertrap.Expected():
 		add("Miner trap", false, fmt.Sprintf("the redirect isn't fully in place (%d of %d rules)", n, minertrap.Expected()))

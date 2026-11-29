@@ -15,10 +15,11 @@ import (
 	"time"
 )
 
-// CheckName is a name the resolver answers itself, with Addr: a lookup of
-// it through the system tells whether the system's lookups reach NetShield
-// (the health check, the tests). Under .invalid, which no real name is.
-const CheckName = "netshield-check.aba.invalid"
+// CheckName is a name the resolver answers itself, with its own address: a
+// lookup of it through the system tells whether the system's lookups reach
+// NetShield (the service's check, the tests). Under .example, which no real
+// name is, and which no system resolver answers by itself (as some do .invalid).
+const CheckName = "netshield-check.aba.example"
 
 // DoHCanary is Firefox's signal: a network whose DNS says this name doesn't
 // exist asks Firefox not to switch on its own encrypted DNS by itself
