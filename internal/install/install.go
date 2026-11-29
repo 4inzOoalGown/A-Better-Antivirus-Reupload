@@ -30,6 +30,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/netguard"
 	"github.com/vulnix0x4/a-better-antivirus/internal/notify"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
+	"github.com/vulnix0x4/a-better-antivirus/internal/people"
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/respond"
@@ -73,6 +74,7 @@ func CustomID(path string) string {
 // Steps returns the install plan.
 func Steps(o Options) []Step {
 	var u config.UserInfo
+	var switched bool // protection moves to u from someone else (see Person)
 	var cfg *config.Config
 	var sec *config.Secrets
 	self, _ := os.Executable()
@@ -87,12 +89,16 @@ func Steps(o Options) []Step {
 			if !procinfo.SelfElevated() {
 				return "", errors.New("installing needs administrator rights")
 			}
-			var err error
-			u, err = CurrentUser()
+			ch, err := Person()
 			if err != nil {
 				return "", err
 			}
-			return "protecting " + u.Name + " · " + u.Profile, nil
+			u, switched = ch.User, ch.Switched
+			out := "protecting " + u.Name + " · " + u.Profile
+			if ch.Note != "" {
+				out += " · " + ch.Note
+			}
+			return out, nil
 		}},
 	}
 	steps = append(steps, cleanupSteps()...)
@@ -136,7 +142,13 @@ func Steps(o Options) []Step {
 			// This install's own bait names: chosen once, when the first baits are
 			// planted. An install that already has baits keeps the names it has.
 			variant, embedded, names := cfg.User.Variant, cfg.User.Embedded, cfg.User.Names
-			if variant == "" && len(ourBaits()) == 0 {
+			if switched {
+				// Where the baits inside real apps go, and which names were
+				// in the way, were settled in the other person's folders:
+				// settled again in u's (their baits move: see plantBaits).
+				embedded, names = nil, nil
+			}
+			if variant == "" && !anyPlanted() {
 				b := make([]byte, 8)
 				rand.Read(b)
 				variant = hex.EncodeToString(b)
@@ -185,7 +197,7 @@ func Steps(o Options) []Step {
 				selected[id] = true
 			}
 			cfg.User.DecoyBrowser = baits.ChooseHost(selected)
-			planted := ourBaits()
+			planted := OurBaits(cfg.User.SID)
 			for _, a := range baits.Plan(cfg.User, planted) {
 				if selected[a.Spec.ID] && a.Available {
 					cfg.Baits = append(cfg.Baits, config.BaitConfig{ID: a.Spec.ID})
@@ -322,18 +334,16 @@ func SendTest(p config.PhoneConfig) error {
 		Title: "A Better Antivirus is set up", Body: "Phone alerts work: if something takes the bait on your " + platform.PC + ", you'll hear about it here.", Priority: 3})
 }
 
-// ourBaits returns IDs of baits currently in state (so our own decoy folders
-// don't count as "the real app is installed").
-func ourBaits() map[string]bool {
-	m := map[string]bool{}
+// anyPlanted reports whether any bait is on record (not retired), whoever's.
+func anyPlanted() bool {
 	if st, err := config.LoadState(); err == nil {
-		for id, b := range st.Baits {
+		for _, b := range st.Baits {
 			if b.Status != "retired" {
-				m[id] = true
+				return true
 			}
 		}
 	}
-	return m
+	return false
 }
 
 // placeEmbedded settles which folder a bait inside a real app gets (one the
@@ -370,7 +380,7 @@ func AddCatalogBait(cfg *config.Config, id string) error {
 		}
 		selected[b.ID] = true
 	}
-	planted := ourBaits()
+	planted := OurBaits(cfg.User.SID)
 	if cfg.User.DecoyBrowser == "" {
 		cfg.User.DecoyBrowser = baits.ChooseHost(selected)
 	}
@@ -420,6 +430,7 @@ func RenameBaits(cfg *config.Config) (string, error) {
 	}
 	moved := 0
 	err := config.UpdateState(func(st *config.State) error {
+		people.FillOwners(st, cfg.User)
 		// Baits that live inside another one first (see plantBaits).
 		for _, dependentsFirst := range []bool{true, false} {
 			for id, bs := range st.Baits {
@@ -427,7 +438,7 @@ func RenameBaits(cfg *config.Config) (string, error) {
 				if !ok || custom[id] || bs.Status == "retired" || (len(spec.RequiresAny) > 0) != dependentsFirst || !baits.Moved(bs, spec, cfg.User) {
 					continue
 				}
-				if baits.Remove(bs, cfg.User) != nil {
+				if baits.Remove(bs, st.OwnerOf(bs, cfg.User)) != nil {
 					continue // stays where it is, and on record: see plantBaits
 				}
 				delete(st.Baits, id)
@@ -455,9 +466,12 @@ func SyncBaits(cfg *config.Config) (string, error) {
 }
 
 func plantBaits(cfg *config.Config, sec *config.Secrets) (string, error) {
-	created, removed, n := 0, 0, 0
-	var errs []string
+	created, removed, moved, n := 0, 0, 0, 0
+	var errs, notes []string
 	err := config.UpdateState(func(st *config.State) error {
+		// Whose each bait is (see BaitState.Owner): every one is changed and
+		// taken away through its own person's folders.
+		people.FillOwners(st, cfg.User)
 		g := baits.GenFromPersona(st.Persona)
 		st.Persona = g.Persona()
 		for _, t := range sec.Canary.Tokens {
@@ -471,9 +485,20 @@ func plantBaits(cfg *config.Config, sec *config.Secrets) (string, error) {
 		// whose host browser changed. Dependents go first so their files don't
 		// keep the host's folders alive.
 		host := baits.BrowserUserData(cfg.User, cfg.User.DecoyBrowser)
+		// A bait from the catalog in someone else's folders: protection moved
+		// to cfg.User (see Person), or an older version's re-run from another
+		// account left it there. It moves to cfg.User's folders. (A bait you
+		// made of a file of your own stays where it is, whoever's it is.)
+		elsewhere := func(id string) bool {
+			bs := st.Baits[id]
+			return bs.Owner != "" && !strings.EqualFold(bs.Owner, cfg.User.SID) && want[id].Path == ""
+		}
 		drop := func(id string) bool {
 			bs := st.Baits[id]
 			if _, ok := want[id]; !ok {
+				return true
+			}
+			if elsewhere(id) {
 				return true
 			}
 			if spec, ok := baits.ByID(id); ok && len(spec.RequiresAny) > 0 && len(bs.Files) > 0 {
@@ -487,15 +512,27 @@ func plantBaits(cfg *config.Config, sec *config.Secrets) (string, error) {
 				if (len(spec.RequiresAny) > 0) != dependentsFirst || !drop(id) {
 					continue
 				}
-				if err := baits.Remove(bs, cfg.User); err != nil {
+				away := elsewhere(id)
+				if bs.Status == "retired" && away {
+					delete(st.Baits, id) // the other person's real app: nothing to take away
+					continue
+				}
+				if err := baits.Remove(bs, st.OwnerOf(bs, cfg.User)); err != nil {
 					// Keep it on record (and watched) rather than leave a decoy
 					// nobody knows about: the next change to the baits, or
 					// `aba bait remove` again, tries once more.
+					if away {
+						// Still watched where it is, and put right there.
+						notes = append(notes, fmt.Sprintf("%s stays in the other account's folders for now (%v)", bs.Name, err))
+						continue
+					}
 					errs = append(errs, fmt.Sprintf("couldn't take away bait %s (%v); it stays in place for now, try again in a moment", id, err))
 					continue
 				}
 				delete(st.Baits, id)
-				if _, still := want[id]; !still {
+				if away {
+					moved++
+				} else if _, still := want[id]; !still {
 					removed++
 				}
 			}
@@ -511,7 +548,7 @@ func plantBaits(cfg *config.Config, sec *config.Secrets) (string, error) {
 					continue // the real app moved in: never plant fake data over it again
 				}
 				if probs := baits.Check(old); len(probs) > 0 {
-					baits.Repair(old, spec, cfg.User, g, probs)
+					baits.Repair(old, spec, st.OwnerOf(old, cfg.User), g, probs)
 				}
 				continue
 			}
@@ -533,6 +570,7 @@ func plantBaits(cfg *config.Config, sec *config.Secrets) (string, error) {
 				n++
 			}
 		}
+		st.RecordOwner(cfg.User)
 		return nil
 	})
 	if err != nil {
@@ -547,6 +585,12 @@ func plantBaits(cfg *config.Config, sec *config.Secrets) (string, error) {
 	}
 	if removed > 0 {
 		out += fmt.Sprintf(", %d removed", removed)
+	}
+	if moved > 0 {
+		out += fmt.Sprintf(", %d moved to %s's folders", moved, cfg.User.Name)
+	}
+	if len(notes) > 0 {
+		out += "; " + strings.Join(notes, "; ")
 	}
 	return out, nil
 }
@@ -657,6 +701,9 @@ func UninstallSteps(purge bool) []Step {
 				u = cfg.User
 			}
 			err := config.UpdateState(func(st *config.State) error {
+				// Each through its own person's folders (see BaitState.Owner):
+				// none is left behind in an account ABA protected before.
+				people.FillOwners(st, u)
 				// Baits that live inside another one (MetaMask inside a fake
 				// browser) first: a folder ABA made is only removed once it's
 				// empty, so the browser's goes after what's inside it.
@@ -667,7 +714,7 @@ func UninstallSteps(purge bool) []Step {
 				inside := func(id string) bool { s, ok := baits.ByID(id); return ok && len(s.RequiresAny) > 0 }
 				sort.SliceStable(ids, func(i, j int) bool { return inside(ids[i]) && !inside(ids[j]) })
 				for _, id := range ids {
-					baits.Remove(st.Baits[id], u)
+					baits.Remove(st.Baits[id], st.OwnerOf(st.Baits[id], u))
 					delete(st.Baits, id)
 					n++
 				}

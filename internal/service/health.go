@@ -11,6 +11,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/netguard"
+	"github.com/vulnix0x4/a-better-antivirus/internal/people"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 )
 
@@ -64,6 +65,16 @@ func (s *server) healthCheck(startup bool) {
 	if err != nil {
 		st = config.NewState()
 	}
+	if _, known := st.BaitOwners[cfg.User.SID]; people.FillOwners(st, cfg.User) || (!known && cfg.User.SID != "") {
+		// Whose each bait is, on record (baits from before it was: see
+		// people.FillOwners), so each is put right in its own person's folders.
+		config.UpdateState(func(cur *config.State) error {
+			people.FillOwners(cur, cfg.User)
+			cur.RecordOwner(cfg.User)
+			return nil
+		})
+		st.RecordOwner(cfg.User)
+	}
 	{
 		g = baits.GenFromPersona(st.Persona)
 		if sec != nil {
@@ -78,9 +89,10 @@ func (s *server) healthCheck(startup bool) {
 			}
 			total++
 			spec, known := baits.SpecByID(cfg, id)
+			u := st.OwnerOf(bs, cfg.User) // whose folders it's in
 			// A fake profile inside a real browser that the browser has now taken
 			// as one of its own (it reached that profile number): out of its way.
-			if known && baits.Adopted(spec, cfg.User) && s.mayRetire(retiring, id, bs.Name) {
+			if known && baits.Adopted(spec, u) && s.mayRetire(retiring, id, bs.Name) {
 				retiring++
 				retire = append(retire, id)
 				name := bs.Name
@@ -91,7 +103,7 @@ func (s *server) healthCheck(startup bool) {
 				continue
 			}
 			if known && spec.Kind != baits.KindFile {
-				if m, genuine := baits.Installed(spec, cfg.User); m != "" {
+				if m, genuine := baits.Installed(spec, u); m != "" {
 					name := bs.Name
 					switch {
 					case !genuine:
@@ -125,7 +137,7 @@ func (s *server) healthCheck(startup bool) {
 				}
 			}
 			if startup && known {
-				baits.Blend(bs, spec, cfg.User, g) // installs from older versions: see baits.Blend
+				baits.Blend(bs, spec, u, g) // installs from older versions: see baits.Blend
 			}
 			probs := baits.Check(bs)
 			bs.LastCheck = time.Now()
@@ -148,7 +160,7 @@ func (s *server) healthCheck(startup bool) {
 						st.Baits[id], bs = c, c // put right meanwhile, or nothing to repair it from
 						return errStale
 					}
-					rerr = baits.Repair(c, spec, cfg.User, g, probs)
+					rerr = baits.Repair(c, spec, st.OwnerOf(c, cfg.User), g, probs)
 					st.Baits[id], bs = c, c // what's saved with the rest below
 					return nil
 				})
@@ -195,7 +207,7 @@ func (s *server) healthCheck(startup bool) {
 			s.guard(nil) // let go of the files about to be removed; reload re-arms the rest
 		}
 		for _, id := range retire {
-			baits.Retire(st, cfg.User, id, "real app installed")
+			baits.Retire(st, st.OwnerOf(st.Baits[id], cfg.User), id, "real app installed")
 		}
 	}
 	checked := st

@@ -186,3 +186,24 @@ func CleanProcessIfElevated() {
 	}
 	CleanProcess()
 }
+
+// Profiles are the machine's list of profiles: account SID -> profile folder
+// (only accounts with one that's a full path).
+func Profiles() map[string]string {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, profileList, registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return nil
+	}
+	defer k.Close()
+	sids, err := k.ReadSubKeyNames(-1)
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, sid := range sids {
+		if p := ProfileDir(sid); p != "" {
+			out[sid] = p
+		}
+	}
+	return out
+}
