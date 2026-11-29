@@ -156,6 +156,22 @@ func (c *Classifier) SystemBinary(image string) bool {
 	return c.Env.locate(image, 1) == locSystem
 }
 
+// FileManager reports whether image is the system's own file manager
+// (Explorer, Finder, the desktop's file manager on Linux), where it's kept
+// (only administrators can change it there): the program a person deletes
+// or renames their files with.
+func (c *Classifier) FileManager(image string) bool {
+	if image == "" || c.UserWritable(image) {
+		return false
+	}
+	for _, f := range systemFileManagers {
+		if f = c.Env.expand(f); f == image || (paths.FoldsCase() && strings.EqualFold(f, image)) {
+			return true
+		}
+	}
+	return false
+}
+
 // OSVendorSigned reports whether sig is a valid signature of the operating
 // system's own maker (Microsoft on Windows, Apple on macOS).
 func OSVendorSigned(sig provenance.Result) bool { return sig.Valid && osVendor(sig.Signer) }

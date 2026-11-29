@@ -196,6 +196,13 @@ func (s *server) healthCheck(startup bool) {
 			}
 			bs.Status, bs.StatusNote = "ok", "repaired "+time.Now().Format("Jan 2 15:04")
 			ok++
+			if kind == alerts.KindBaitMissing && s.eng.OwnDeleted(id) {
+				// You deleted or renamed it yourself, in the file manager: put
+				// back without a word (the delete is in the history).
+				s.log.Printf("bait %s: put back (its person deleted or renamed it in the file manager)", id)
+				bs.StatusNote = "put back " + time.Now().Format("Jan 2 15:04") + " after you deleted or renamed it"
+				continue
+			}
 			if kind != "" && !startup {
 				k, t, h := kind, title, hits
 				raised = append(raised, func() {
