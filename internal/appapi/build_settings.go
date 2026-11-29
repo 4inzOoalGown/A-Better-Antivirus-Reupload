@@ -50,7 +50,7 @@ func (s *Source) phoneView() Phone {
 		return out
 	}
 	p := s.Secrets.Phone
-	out.On, out.Via, out.Describe = true, p.Kind, p.Describe()
+	out.On, out.Via, out.Describe, out.Problem = true, p.Kind, p.Describe(), p.SendProblem()
 	switch p.Kind {
 	case "ntfy":
 		srv := p.Ntfy.Server

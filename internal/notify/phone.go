@@ -228,6 +228,12 @@ func (s *Sender) do(req *http.Request) error {
 
 func (s *Sender) ntfy(ctx context.Context, m Message) error {
 	n := s.Phone.Ntfy
+	// (Checked when it was set; this catches one set before plain http://
+	// was kept to your own network: the alert and the topic would cross the
+	// internet readable by anyone on the way.)
+	if err := config.CheckNtfyServer(ntfyServer(n)); err != nil {
+		return fmt.Errorf("not sent: %w; change it with `aba phone` (or the app's Settings)", err)
+	}
 	req, err := http.NewRequestWithContext(ctx, "POST", ntfyServer(n)+"/"+url.PathEscape(n.Topic), strings.NewReader(m.Body))
 	if err != nil {
 		return err

@@ -550,6 +550,7 @@ button.cell:hover{background:rgba(255,255,255,.06)}
 @keyframes pushIn{from{opacity:0;transform:translateY(-50px) scale(.9)}}
 .sp-foot{position:absolute;left:0;right:0;bottom:0;padding:38px 24px 22px;display:flex;align-items:center;justify-content:space-between;gap:12px;background:linear-gradient(transparent,#141815 42%);font-size:14px;color:var(--ink2)}
 .sp-foot span{max-width:190px}
+.sp-problem{position:absolute;left:24px;right:24px;bottom:92px;z-index:2;margin:0;padding:10px 12px;border-radius:12px;background:#2a1714;box-shadow:0 0 0 6px #141815;border:1px solid rgba(255,85,69,.4);color:#ffc2ba;font-size:13px;line-height:1.4}
 .s-upd{right:28px;top:582px;width:428px;height:246px;padding:22px 24px;display:grid;grid-template-columns:54px 1fr;gap:4px 16px;align-content:start}
 .s-upd .tog{position:absolute;right:24px;top:24px}
 .s-upd>div:not(.s-ubtns):not(.s-prog){padding-right:66px;min-width:0}

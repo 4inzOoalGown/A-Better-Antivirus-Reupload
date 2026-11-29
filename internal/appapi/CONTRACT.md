@@ -217,7 +217,9 @@ The rest of `aba configure` (PARITY.md has every step):
   (https://ntfy.sh/********cd)"), minTier `info|warn|critical`, and for the
   channel in use one of: `ntfy` {server, topic (masked: at most its last 2 characters), hasToken},
   `discord` {host}, `pushover` {set}, `email` {host, port, implicitTls,
-  username, hasPassword, from, to}}. **No stored secret is ever in it**:
+  username, hasPassword, from, to}, and `problem` when alerts set up this way
+  aren't sent (an ntfy server on plain http:// over the internet: "alerts
+  aren't sent: ..."). **No stored secret is ever in it**:
   "Show my topic" is Act `phone-reveal` (the app shows it in its own
   window); a form saved with a secret field left empty keeps the stored one.
 
@@ -300,7 +302,7 @@ string holding a JSON object (unknown fields are refused, 8 KB at most).
 | `clipboard-test` | | | the clipper test (don't touch mouse or keyboard for a few seconds) | |
 | `clipboard-key` | a bait wallet address | | the app shows its private key in its own window | |
 | `miners-test` | | | the miner test | |
-| `uninstall` | | `""` or `purge` (also delete alert history) | remove ABA; the app closes after | |
+| `uninstall` | | `""` or `purge` (also delete alert history) | remove ABA (`aba uninstall --from-app`: the CLI leaves the calling app open, if it really is the installed app, so it can show the canary tokens' links in its own window); the app closes 8 s after, deleting its own WebView2 profile | |
 | `netshield` | | `on`/`off` | NetShield on or off | |
 | `netshield-list` | a list's ID | `on`/`off` | block that list or not | |
 | `netshield-allow` `netshield-unallow` | | a site (`example.com`, or an address with one) | unblock it (and everything under it), or let the lists block it again | |
