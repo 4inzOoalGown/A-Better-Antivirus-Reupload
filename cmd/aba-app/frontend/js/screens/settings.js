@@ -21,7 +21,7 @@ const ACT = {
 };
 const TIERS = [['warn', 'Suspicious', 'Odd, but maybe yours'], ['critical', 'Likely stealer', 'Nobody vouches for it, and it went for a bait']];
 const TIER_PICK = [
-  { id: 'info', label: 'Everything', icon: 'eye', color: COLORS.green, title: 'Even harmless touches' },
+  { id: 'info', label: 'Everything', icon: 'eye', color: COLORS.green, title: 'Everything this PC shows you. Quiet notes stay in History' },
   { id: 'warn', label: 'Suspicious and worse', icon: 'warn', color: COLORS.amber },
   { id: 'critical', label: 'Only likely stealers', icon: 'virus', color: COLORS.red },
 ];
@@ -303,7 +303,7 @@ export function createSettings(app) {
   function preview() {
     const ph = S.phone; const on = ph.on; const v = via || ph.via || 'ntfy';
     const app_ = { ntfy: ['ntfy', 'bell'], discord: ['Discord', 'discord'], pushover: ['Pushover', 'phone'], email: ['Mail', 'mail'] }[v] || ['ntfy', 'bell'];
-    const tierWords = { info: 'Everything ABA notices', warn: 'Suspicious programs and likely stealers', critical: 'Only likely stealers' }[ph.minTier] || '';
+    const tierWords = { info: 'Everything ABA shows on this PC', warn: 'Suspicious programs and likely stealers', critical: 'Only likely stealers' }[ph.minTier] || '';
     fill(phonePanel,
       h('div.ph', h('h3', 'Phone alerts'), h('span.state', { data: { on: on ? '1' : '0' } }, on ? `On, by ${VIA[ph.via] || ph.via}` : 'Not set up')),
       h('div.phone', { class: on ? '' : 'off' }, h('div.ph-notch'), h('div.ph-time', '14:02'), h('div.ph-date', 'Friday, November 27'),
