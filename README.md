@@ -377,6 +377,7 @@ The script downloads the latest release for your machine, checks that its checks
 
 ```
 go test ./...
+go run ./scripts/winres                 # Windows icons, manifest and file properties (made, not kept in git)
 go build -o dist/aba.exe ./cmd/aba
 ```
 
