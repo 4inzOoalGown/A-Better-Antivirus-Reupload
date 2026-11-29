@@ -278,6 +278,7 @@ func (a *App) run() int {
 	if err != nil {
 		a.fatal(err)
 	}
+	trace("wails.Run returned: %v", err)
 	if a.uninstalled.Load() {
 		err := appsec.RemoveWebViewDir()
 		trace("removed the WebView2 profile after uninstall: %v", err)
