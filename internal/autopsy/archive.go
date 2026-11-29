@@ -29,7 +29,7 @@ const maxEntries = 500
 // archiveKind says what kind of archive a file is, from its first bytes
 // ("" if none ABA can read; "7z" and "rar" are recognised but not read).
 func archiveKind(p string) string {
-	f, err := os.Open(p)
+	f, err := baits.OpenUserFile(p)
 	if err != nil {
 		return ""
 	}
@@ -91,7 +91,7 @@ func (f *knownFile) crcOf() (uint32, bool) {
 		return f.crc, f.crcOK
 	}
 	f.crcDone = true
-	fh, err := os.Open(f.path)
+	fh, err := baits.OpenUserFile(f.path)
 	if err != nil {
 		return 0, false
 	}
@@ -224,7 +224,7 @@ func (k *known) listArchive(p, kind string) (entries []alerts.ArchiveEntry, more
 		}
 		return entries, more, nil
 	case "tar", "tar.gz":
-		fh, err := os.Open(p)
+		fh, err := baits.OpenUserFile(p)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -284,7 +284,7 @@ func (k *known) sizeKnown(n int64) bool {
 
 // fileCRC checksums a loose file (at most 1 GB of it).
 func fileCRC(p string) (uint32, bool) {
-	f, err := os.Open(p)
+	f, err := baits.OpenUserFile(p)
 	if err != nil {
 		return 0, false
 	}

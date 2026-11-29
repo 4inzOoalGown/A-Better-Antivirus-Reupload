@@ -109,18 +109,41 @@ func TestBeforeItWasABait(t *testing.T) {
 	bait := "/Users/a/Library/Application Support/Exodus/exodus.wallet/seed.seco"
 	w := New()
 	w.Sync([]string{bait})
-	added := time.Date(2026, 11, 21, 12, 9, 22, 50e6, time.UTC) // between the two lines' times
-	w.added[strings.ToLower(bait)] = added
+	k := strings.ToLower(bait)
+	added := w.added[k] // now, with the monotonic clock
+	at := func(d time.Duration) Event {
+		return Event{Path: bait, At: added.Round(0).Add(d), Got: time.Now()}
+	}
+	if !w.before(at(-time.Second)) {
+		t.Error("a write a second before it became a bait, heard of just now, was judged")
+	}
+	if w.before(at(time.Millisecond)) {
+		t.Error("an open after it became a bait was skipped")
+	}
+	if w.before(at(-time.Minute)) {
+		t.Error("an open a minute before (a clock set back?) was skipped")
+	}
+	// Heard of long after the file became a bait: judged, whatever the clock says.
+	old := Event{Path: bait, At: added.Round(0).Add(-time.Second), Got: added.Add(time.Minute)}
+	if w.before(old) {
+		t.Error("an event heard of a minute after the file became a bait was skipped")
+	}
+	// Through eslogger's lines: the write from before is dropped, the read after isn't.
+	w.added[k] = time.Now()
 	var evs []Event
 	w.OnEvent = func(e Event) { evs = append(evs, e) }
-	late := strings.Replace(openLine, "2026-11-21T12:09:22.076352006Z", "2026-11-21T12:09:22.100Z", 1)
-	w.read(strings.NewReader(writeLine + "\n" + late + "\n"))
+	stamp := func(line string, d time.Duration) string {
+		return strings.Replace(line, `"time":"2026-11-21T12:09:22Z"`, `"time":"`+w.added[k].Add(d).UTC().Format(time.RFC3339Nano)+`"`, 1)
+	}
+	read := strings.Replace(openLine, `"time":"2026-11-21T12:09:22.076352006Z"`, `"time":"2026-11-21T12:09:22Z"`, 1)
+	w.read(strings.NewReader(stamp(writeLine, -time.Second) + "\n" + stamp(read, 100*time.Millisecond) + "\n"))
 	if len(evs) != 1 || evs[0].Op != Read {
 		t.Fatalf("want only the read after it became a bait, got %+v", evs)
 	}
 	// Synced again (another bait added): the time stays the first one.
+	first := w.added[k]
 	w.Sync([]string{bait, "/Users/a/x"})
-	if !w.added[strings.ToLower(bait)].Equal(added) {
+	if !w.added[k].Equal(first) {
 		t.Error("a bait's time was reset by a later sync")
 	}
 }

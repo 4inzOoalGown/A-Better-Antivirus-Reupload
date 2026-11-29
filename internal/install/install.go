@@ -193,13 +193,12 @@ func Steps(o Options) []Step {
 					settleNames(cfg, a.Spec, planted)
 				}
 			}
-			for _, p := range o.CustomBaits {
-				p, err := baits.CustomPath(filepath.Clean(p), cfg.User)
-				if err != nil {
-					return "", fmt.Errorf("custom bait: %w", err)
-				}
-				cfg.Baits = append(cfg.Baits, config.BaitConfig{ID: CustomID(p), Path: p})
-			}
+			// A file you made a bait under an older version may not be one ABA
+			// takes any more (outside your home folder, reached through a
+			// link): left out, with a word, rather than setup failing. Planting
+			// then takes it off ABA's list (a file you had is kept).
+			custom, leftOut := customBaits(o.CustomBaits, cfg.User)
+			cfg.Baits = append(cfg.Baits, custom...)
 			sec, _ = config.LoadSecrets()
 			if sec == nil {
 				sec = &config.Secrets{}
@@ -212,7 +211,11 @@ func Steps(o Options) []Step {
 			if cfg.AutoUpdate {
 				upd = "automatic updates"
 			}
-			return fmt.Sprintf("%s · %d baits · %s%s", cfg.PresetName(), len(cfg.Baits), upd, TrapsSummary(cfg)), config.SaveConfig(cfg)
+			detail := fmt.Sprintf("%s · %d baits · %s%s", cfg.PresetName(), len(cfg.Baits), upd, TrapsSummary(cfg))
+			if len(leftOut) > 0 {
+				detail += " · " + strings.Join(leftOut, " · ")
+			}
+			return detail, config.SaveConfig(cfg)
 		}},
 	}...)
 	// What the system's security policy needs to let the service do its work
@@ -615,6 +618,21 @@ func CopyFile(src, dst string) error {
 		scheduleDelete(old)
 	}
 	return os.Rename(tmp, dst)
+}
+
+// customBaits checks the files you made baits (see baits.CustomPath). One
+// that isn't taken any more (made a bait under an older version, outside
+// your home folder or reached through a link) is left out, and said why.
+func customBaits(files []string, u config.UserInfo) (keep []config.BaitConfig, leftOut []string) {
+	for _, p := range files {
+		cp, err := baits.CustomPath(filepath.Clean(p), u)
+		if err != nil {
+			leftOut = append(leftOut, fmt.Sprintf("%s is no longer a bait (%v)", p, err))
+			continue
+		}
+		keep = append(keep, config.BaitConfig{ID: CustomID(cp), Path: cp})
+	}
+	return keep, leftOut
 }
 
 // ---- Uninstall ----

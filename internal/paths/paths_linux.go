@@ -7,6 +7,8 @@ package paths
 
 import (
 	"fmt"
+	"os"
+	"strconv"
 
 	"golang.org/x/sys/unix"
 )
@@ -46,4 +48,30 @@ func FileID(p string) (string, bool) {
 		return "", false
 	}
 	return fmt.Sprintf("%x:%x", uint64(st.Dev), uint64(st.Ino)), true
+}
+
+// OpenRegular opens the ordinary file at p for reading, and nothing else:
+// not a device, a pipe or a socket, wherever links on the way lead. ABA runs
+// as root, and a name in your folders can be made to lead to /dev/watchdog
+// (opening it restarts some machines) or to a pipe that never answers. The
+// file is looked at first without being opened (O_PATH), and only then
+// opened, through that very handle.
+func OpenRegular(p string) (*os.File, error) {
+	h, err := unix.Open(p, unix.O_PATH|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: p, Err: err}
+	}
+	defer unix.Close(h)
+	var st unix.Stat_t
+	if err := unix.Fstat(h, &st); err != nil {
+		return nil, &os.PathError{Op: "stat", Path: p, Err: err}
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG {
+		return nil, &os.PathError{Op: "open", Path: p, Err: errNotRegular}
+	}
+	fd, err := unix.Open("/proc/self/fd/"+strconv.Itoa(h), unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: p, Err: err}
+	}
+	return os.NewFile(uintptr(fd), p), nil
 }

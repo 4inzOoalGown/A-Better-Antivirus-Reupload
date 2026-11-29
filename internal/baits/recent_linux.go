@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -38,9 +39,23 @@ func kdeRecentDir(u config.UserInfo) string {
 	return filepath.Join(u.LocalAppData, "RecentDocuments")
 }
 
-// readPlain reads an ordinary file (not through a link) of at most max bytes.
+// readPlain reads an ordinary file of at most max bytes, not through a link
+// at its own name, and never a device or a pipe whatever folder links lead
+// to: the name is looked at without being opened (O_PATH) first, and only an
+// ordinary file is then opened, through that very handle.
 func readPlain(p string, max int64) ([]byte, os.FileInfo, error) {
-	fd, err := unix.Open(p, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	h, err := unix.Open(p, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	var st unix.Stat_t
+	err = unix.Fstat(h, &st)
+	if err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Size > max {
+		unix.Close(h)
+		return nil, nil, errors.New("not an ordinary file of a sensible size")
+	}
+	fd, err := unix.Open("/proc/self/fd/"+strconv.Itoa(h), unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK, 0)
+	unix.Close(h)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -49,9 +64,6 @@ func readPlain(p string, max int64) ([]byte, os.FileInfo, error) {
 	fi, err := f.Stat()
 	if err != nil {
 		return nil, nil, err
-	}
-	if !fi.Mode().IsRegular() || fi.Size() > max {
-		return nil, nil, errors.New("not an ordinary file of a sensible size")
 	}
 	b, err := io.ReadAll(io.LimitReader(f, max))
 	return b, fi, err
@@ -116,14 +128,22 @@ func RecentHits(u config.UserInfo, baitPaths map[string]string) (int, string) {
 	want := wanted(baitPaths)
 	n := 0
 	where := ""
+	// Read with the rights of whoever the lists belong to (see asOwner): ABA
+	// is root here, the folders are theirs to point anywhere.
 	if x := xbelFile(u); x != "" {
-		if b, _, err := readPlain(x, 64<<20); err == nil {
-			where = x
-			_, n = xbelWithout(b, want)
-		}
+		asOwner(x, func() {
+			if b, _, err := readPlain(x, 64<<20); err == nil {
+				where = x
+				_, n = xbelWithout(b, want)
+			}
+		})
 	}
 	if d := kdeRecentDir(u); d != "" {
-		if entries, err := os.ReadDir(d); err == nil {
+		asOwner(d, func() {
+			entries, err := os.ReadDir(d)
+			if err != nil {
+				return
+			}
 			if where == "" {
 				where = d
 			}
@@ -132,18 +152,18 @@ func RecentHits(u config.UserInfo, baitPaths map[string]string) (int, string) {
 					n++
 				}
 			}
-		}
+		})
 	}
 	return n, where
 }
 
 // CleanRecentFor takes baits out of the desktop's recent-files lists, with
-// the person's own rights (the lists are theirs: see asOwner). It returns
+// the person's own rights (the lists are theirs: see asPerson). It returns
 // what it changed.
 func CleanRecentFor(u config.UserInfo, baitPaths map[string]string) (removed []string) {
 	want := wanted(baitPaths)
 	if x := xbelFile(u); x != "" {
-		asOwner(x, func() {
+		asPerson(u, x, func() {
 			b, fi, err := readPlain(x, 64<<20)
 			if err != nil {
 				return
@@ -162,6 +182,12 @@ func CleanRecentFor(u config.UserInfo, baitPaths map[string]string) (removed []s
 			if e := f.Close(); err == nil {
 				err = e
 			}
+			// A desktop app may have added to the list meanwhile (GTK rewrites
+			// it whole): put ours in place only if the list is still what was
+			// read, else leave it for the next check.
+			if now, _, e := readPlain(x, 64<<20); err == nil && (e != nil || !bytes.Equal(now, b)) {
+				err = errors.New("the list changed meanwhile")
+			}
 			if err != nil || os.Rename(tmp, x) != nil {
 				os.Remove(tmp)
 				return
@@ -172,7 +198,7 @@ func CleanRecentFor(u config.UserInfo, baitPaths map[string]string) (removed []s
 		})
 	}
 	if d := kdeRecentDir(u); d != "" {
-		asOwner(d, func() {
+		asPerson(u, d, func() {
 			entries, err := os.ReadDir(d)
 			if err != nil {
 				return
