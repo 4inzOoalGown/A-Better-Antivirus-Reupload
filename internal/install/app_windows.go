@@ -337,12 +337,16 @@ func removeAppData() (string, error) {
 			n++
 		}
 	}
-	msg := fmt.Sprintf("%d profile(s)", n)
-	if n == 0 {
+	var msg string
+	switch {
+	case n > 0 && busyLeft > 0:
+		msg = fmt.Sprintf("%d profile(s); the open app's own goes when it closes", n)
+	case n > 0:
+		msg = fmt.Sprintf("%d profile(s)", n)
+	case busyLeft > 0:
+		msg = "the open app's own goes when it closes"
+	default:
 		msg = "there was none"
-	}
-	if busyLeft > 0 {
-		msg += "; the open app's own goes when it closes"
 	}
 	return msg, errors.Join(errs...)
 }
