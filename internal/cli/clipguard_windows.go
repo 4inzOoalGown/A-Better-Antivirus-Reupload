@@ -263,15 +263,7 @@ func runClipboardTest() error {
 	if err != nil {
 		return err
 	}
-	defer func() {
-		clipper.Close()
-		for i := 0; i < 20; i++ {
-			if _, err := os.Stat(clipper.Path); err != nil || os.Remove(clipper.Path) == nil {
-				return
-			}
-			time.Sleep(250 * time.Millisecond)
-		}
-	}()
+	defer clipper.Close() // (deletes its file through its handle, never by name)
 	pid := clipper.PID
 	os.Remove(paths.ClipboardTestFile())
 	tr, _ := json.Marshal(engine.TestRequest{PID: pid, Nonce: strconv.Itoa(int(pid)), Since: time.Now(), Clipboard: true})

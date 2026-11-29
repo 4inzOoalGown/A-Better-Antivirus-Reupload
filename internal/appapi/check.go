@@ -436,10 +436,12 @@ func prepareMore(kind, id, arg string, ex Exists) (args []string, stdin []byte, 
 		switch {
 		case id != "":
 			return nil, nil, errors.New("uninstall takes no ID")
+		// --from-app: the CLI leaves this app open (it still has to show the
+		// canary tokens' links); see install.SpareCallingApp.
 		case arg == "":
-			return []string{"uninstall"}, nil, nil
+			return []string{"uninstall", "--from-app"}, nil, nil
 		case arg == "purge":
-			return []string{"uninstall", "--purge"}, nil, nil
+			return []string{"uninstall", "--purge", "--from-app"}, nil, nil
 		}
 		return nil, nil, fmt.Errorf("uninstall takes \"\" or purge, not %q", arg)
 	}

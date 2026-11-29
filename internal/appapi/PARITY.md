@@ -77,7 +77,7 @@ command line (where any program on the PC can read them).
 | setup's "Keep baits out of your Recent files?" | `Settings().cleanRecent` | `recent` (`on`/`off`) | new: `aba recent on/off` |
 | setup's "Learning mode?" | see `learn-days` | | |
 | `aba configure` (the whole wizard) | all of the above | each step on its own | the app changes one thing at a time, as the CLI commands above do; nothing is reinstalled |
-| `aba uninstall` | | `uninstall` ("") | the app closes once it's done |
+| `aba uninstall` | | `uninstall` (""; runs `aba uninstall --from-app`) | the app closes once it's done (and has shown the canary links) |
 | `aba uninstall --purge` | | `uninstall` (`purge`) | |
 
 ## Not in the app

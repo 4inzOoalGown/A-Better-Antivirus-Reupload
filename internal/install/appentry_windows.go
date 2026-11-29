@@ -72,7 +72,7 @@ func appSteps(version string) []Step {
 	self, _ := os.Executable()
 	return []Step{
 		// The desktop app first: the Start menu entry below is made for it.
-		{Name: "Installing the ABA app", Soft: true, Run: func() (string, error) { return installApp(self) }},
+		{Name: "Installing the ABA app", Soft: true, Run: func() (string, error) { return installApp(self, version) }},
 		{Name: "Adding ABA to Installed apps and the Start menu", Soft: true, Run: func() (string, error) {
 			return "listed as \"" + AppName + "\"", RegisterApp(version)
 		}},

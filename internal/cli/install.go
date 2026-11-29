@@ -269,7 +269,7 @@ func responseLine(cfg *config.Config) string {
 }
 
 func uninstallCmd() *cobra.Command {
-	var purge, yes bool
+	var purge, yes, fromApp bool
 	c := &cobra.Command{
 		Use:   "uninstall",
 		Short: words.uninstallShort,
@@ -293,6 +293,11 @@ func uninstallCmd() *cobra.Command {
 				}
 				fmt.Println()
 			}
+			if fromApp {
+				// The app waits for this to show the canary tokens' links: it
+				// isn't closed under it (only when it really is the app).
+				install.SpareCallingApp()
+			}
 			links := install.CanaryLinks() // (gone with the secrets file afterwards)
 			if err := ui.RunSteps("Removing A Better Antivirus", install.UninstallSteps(purge)); err != nil {
 				return err
@@ -315,5 +320,7 @@ func uninstallCmd() *cobra.Command {
 	}
 	c.Flags().BoolVar(&purge, "purge", false, "also delete alert history and logs")
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "don't ask for confirmation")
+	c.Flags().BoolVar(&fromApp, "from-app", false, "asked for in the ABA app (which stays open to show what's left to do)")
+	c.Flags().MarkHidden("from-app")
 	return c
 }

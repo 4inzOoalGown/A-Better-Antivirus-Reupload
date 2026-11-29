@@ -309,6 +309,7 @@ export function createSettings(app) {
       h('div.phone', { class: on ? '' : 'off' }, h('div.ph-notch'), h('div.ph-time', '14:02'), h('div.ph-date', 'Friday, November 27'),
         h('div.push', { data: { via: v } }, tile(app_[1], v === 'discord' ? COLORS.ice : COLORS.green, 't-sm'), h('div', h('em', app_[0].toUpperCase() + ' · now'), h('b', 'ABA froze a program'), h('p', 'NitroGen-Free.exe opened your Discord login bait. Open ABA to decide.'))),
         on ? h('div.push.p2', { data: { via: v } }, tile(app_[1], v === 'discord' ? COLORS.ice : COLORS.green, 't-sm'), h('div', h('em', app_[0].toUpperCase() + ' · 2 min ago'), h('b', 'ABA test'), h('p', 'If you can read this, phone alerts work.'))) : null),
+      on && ph.problem ? h('p.sp-problem', { role: 'alert' }, 'Not sent: ' + ph.problem.replace(/^alerts aren.t sent: /, '').replace(/([^.])$/, '$1.') + ' Change it on the left and save.') : null,
       h('div.sp-foot', h('div', h('b', on ? (ph.describe || VIA[ph.via]) : 'Nothing is sent yet.'), on ? h('span', tierWords) : h('span', 'Pick a way on the left and save.')),
         on ? button('Send a test', { icon: 'bell', cls: 'sm', onClick: async () => { const r = await app.bridge.act('phone-test'); toast(r.message || (r.ok ? 'Sent. Check your phone.' : "Couldn't send it."), r.ok ? 'ok' : 'bad'); } }) : null));
   }
