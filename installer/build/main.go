@@ -230,6 +230,22 @@ func compile(script, out, binDir, version string, preview bool) error {
 		args = append(args, "/DPreview")
 	} else {
 		args = append(args, "/DBinDir="+binDir)
+		// The SHA-256 of each file Setup carries: it checks its copies against
+		// them before it runs anything (see RunAba in aba.iss).
+		for _, w := range []string{"aba", "aba-app"} {
+			for _, a := range []string{"amd64", "arm64"} {
+				sum, err := sha256File(staged(binDir, w, a))
+				if err != nil {
+					return err
+				}
+				args = append(args, "/DSha256_"+strings.ReplaceAll(w, "-", "_")+"_"+a+"="+sum)
+			}
+		}
+		sum, err := sha256File(filepath.Join(filepath.Dir(script), "..", "internal", "minertrap", "miner-pools.txt"))
+		if err != nil {
+			return err
+		}
+		args = append(args, "/DSha256_pools="+sum)
 	}
 	target := filepath.Join(out, name)
 	if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
