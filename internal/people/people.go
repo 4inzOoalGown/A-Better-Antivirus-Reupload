@@ -28,6 +28,12 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 )
 
+// The system lookups FillOwners makes (tests swap them).
+var (
+	pathOwner = ownerOfPath
+	lookupID  = lookup
+)
+
 // Current is the person at this computer: whom an install protects (see
 // the package comment).
 func Current() (config.UserInfo, error) { return current() }
@@ -86,7 +92,7 @@ func FillOwners(st *config.State, cur config.UserInfo) bool {
 		}
 		owner := cur.SID
 		if p := bs.Files[0].Path; !Under(p, cur) {
-			if o := OwnerOfPath(p); o != "" {
+			if o := pathOwner(p); o != "" {
 				owner = o
 			}
 		}
@@ -100,7 +106,7 @@ func FillOwners(st *config.State, cur config.UserInfo) bool {
 		if _, ok := st.BaitOwners[owner]; ok {
 			continue
 		}
-		u, err := lookup(owner)
+		u, err := lookupID(owner)
 		if err != nil {
 			u = config.UserInfo{SID: owner}
 		}
