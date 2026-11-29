@@ -21,7 +21,9 @@ itself; only `app/` is built (see below).
 1. **Hero.** What ABA is in one line, the Windows download, and a picture of the app after a catch.
    "Keep Windows Defender on" stays here. Don't remove it.
 2. **How it works.** Three steps on one tripwire: it sets out bait, something bites, ABA freezes it.
-3. **Watch it catch one.** The live demo, then the real video (a real stealer, frozen in 158 ms).
+3. **Watch it catch one.** A made-up stealer ("NitroGen-Free.exe", a fake free-Nitro program) opens the
+   Discord login bait and is frozen; visitors can kill it and read the report. Labelled "Simulation ·
+   made-up data". Then the real video (a real stealer, frozen in 158 ms).
 4. **Set the trap.** Downloads: Windows first, macOS and Linux beside it.
 5. **Questions.** Short answers; the honest limits link to the README's full list.
 6. **Keep it free.** Ko-fi and GitHub Sponsors.
@@ -37,7 +39,16 @@ Everything the page says follows the README. If ABA's behaviour changes, update 
 cd cmd/aba-app/uitest && npm ci && node site-demo.mjs
 ```
 
-Run it again whenever the app's page or its fixtures change, and commit what it writes. The script
+Run it again whenever the app's page or its fixtures change, and commit what it writes. The scenario is
+`alert-frozen-nothing-sent.json` (as `alert-site-demo`); `window.__demoCatch()` in the frame stamps it
+"just now" and the page passes it to the app's own `present()`, which plays the crawl, the freeze and the
+Caught screen.
+
+**Phones and tablets (under 980 px)** don't get the frame: the app at that size is unreadable. They get
+`media/catch.mp4` and `media/kill.mp4`, the same catch recorded frame by frame from `app/` with the app's
+text hidden and a tall crop that follows the camera, plus the verdict written out in `index.html`
+(`.demo-phone`). If the scenario's words change, change both. Stills: `catch-poster.webp` (before),
+`catch-frozen.webp` (no JavaScript, reduced motion), `catch-killed.webp`. The script
 bundles and minifies the JavaScript (three.js included), so the demo needs no import map and no inline
 script. `js/site.js` loads it into a frame only when the demo comes near the screen (not at all with
 Save-Data until the button is pressed), draws it at the app's own size (1440 x 900) scaled to fit, and
