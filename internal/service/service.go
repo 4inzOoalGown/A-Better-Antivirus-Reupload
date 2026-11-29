@@ -37,6 +37,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/recorder"
 	"github.com/vulnix0x4/a-better-antivirus/internal/session"
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
+	"github.com/vulnix0x4/a-better-antivirus/internal/watchdog"
 )
 
 var Version = "dev"
@@ -167,6 +168,15 @@ func (s *server) run(ctx context.Context, ctl <-chan svcctl.Signal) error {
 	}
 	s.markReady()
 	s.safe("startup health check", func() { s.healthCheck(true) })
+	// The "ABA isn't running" warning, for installs from before it (or with
+	// it taken away): see package watchdog.
+	go s.safe("watchdog", func() {
+		if changed, err := watchdog.Ensure(); err != nil {
+			s.log.Printf("the \"ABA isn't running\" warning: %v", err)
+		} else if changed {
+			s.log.Printf("the \"ABA isn't running\" warning is in place")
+		}
+	})
 
 	// Per-PID workers: events from one process are handled in order (so they
 	// aggregate into one alert) while different processes don't wait on each other.

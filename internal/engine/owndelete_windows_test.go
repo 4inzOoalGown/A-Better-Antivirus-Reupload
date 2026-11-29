@@ -6,7 +6,6 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
 )
 
-
 // You delete (or rename) one of your own baits in Explorer: it's noted in
 // the history, nobody is interrupted, no phone alert, and the health check
 // is told to put it back without an alert (OwnDeleted). Anything else

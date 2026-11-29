@@ -35,6 +35,8 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/respond"
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
+	"github.com/vulnix0x4/a-better-antivirus/internal/sysenv"
+	"github.com/vulnix0x4/a-better-antivirus/internal/watchdog"
 )
 
 // Options chosen in the wizard (or flags).
@@ -242,11 +244,14 @@ func Steps(o Options) []Step {
 			// Start fresh in the event log: reads made by this installer must not be replayed as alerts.
 			config.UpdateState(func(st *config.State) error { st.Bookmark = ""; return nil })
 			if err := svcctl.InstallOrUpdate(paths.InstalledService()); err != nil {
-				return "", err
+				return "", AppControlHint(err)
 			}
-			return "\"" + paths.ServiceDisplayName + "\", starts with " + platform.OSName(), svcctl.Start()
+			return "\"" + paths.ServiceDisplayName + "\", starts with " + platform.OSName(), AppControlHint(svcctl.Start())
 		}},
 		Step{Name: "Adding aba to your PATH", Soft: true, Run: func() (string, error) { return "", AddToPath(paths.InstallDir()) }},
+		// Says so on the screen if the service ever isn't running (stopped,
+		// removed, its program quarantined): see package watchdog.
+		Step{Name: "Setting up the \"ABA isn't running\" warning", Soft: true, Run: watchdog.Install},
 	)
 	steps = append(steps, permissionSteps()...)
 	steps = append(steps, appSteps(o.Version)...)
@@ -678,6 +683,8 @@ func CanaryLinks() []string {
 // canary tokens' links: CanaryLinks, beforehand.)
 func UninstallSteps(purge bool) []Step {
 	steps := []Step{
+		// First, so that taking the service away doesn't set it off.
+		{Name: "Removing the \"ABA isn't running\" warning", Soft: true, Run: func() (string, error) { return "", watchdog.Remove() }},
 		{Name: "Stopping and removing the service", Run: func() (string, error) { return "", svcctl.Delete() }},
 		{Name: "Removing the miner trap", Run: func() (string, error) {
 			n, err := minertrap.Remove()
@@ -742,6 +749,21 @@ func UninstallSteps(purge bool) []Step {
 		}},
 	}...)
 	return steps
+}
+
+// AppControlHint adds to err why it most likely happened when Windows
+// refuses programs it doesn't know (Smart App Control on, S mode): ABA's
+// aren't signed yet.
+func AppControlHint(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case sysenv.SMode():
+		return fmt.Errorf("%w. Windows is in S mode, which only runs apps from the Microsoft Store, so ABA can't run here", err)
+	case sysenv.SmartAppControl() == "on":
+		return fmt.Errorf("%w. Smart App Control is on: it blocks programs that aren't signed or known to Microsoft, and ABA's aren't signed yet (see `aba doctor`)", err)
+	}
+	return err
 }
 
 // Reload asks the running service to re-read its configuration.
