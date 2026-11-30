@@ -63,7 +63,8 @@ type found struct {
 	parents []procinfo.Parent
 	modules []alerts.Module
 	more    int
-	listed  bool // modules were looked for
+	listed  bool           // modules were looked for
+	origin  *origin.Origin // the download mark of the script it ran
 }
 
 // afterAlert looks at what a's program ran and (while it's frozen) had
@@ -103,7 +104,7 @@ func (e *Engine) afterAlert(a *alerts.Alert, c autopsy.Case) bool {
 		e.Ops.Logf("alert %s: looking at what it ran and loaded took too long; left out", a.ID)
 		return false
 	}
-	if f.hosted == nil && f.parents == nil && !f.listed {
+	if f.hosted == nil && f.parents == nil && !f.listed && f.origin == nil {
 		return false
 	}
 	// A new copy of the program's details, not a change to the one others
@@ -118,6 +119,9 @@ func (e *Engine) afterAlert(a *alerts.Alert, c autopsy.Case) bool {
 	}
 	if f.listed {
 		np.Modules, np.ModulesMore = f.modules, f.more
+	}
+	if f.origin != nil {
+		np.Origin = f.origin // the script's mark first, as before the alert it used to be
 	}
 	a.Process = &np
 	e.mu.Unlock()
@@ -156,7 +160,10 @@ func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Cas
 			nh = &hc
 		}
 		nh.Unchecked = false
-		if nh.Path != "" && !nh.Remote && !nh.Missing && nh.Skip == "" {
+		if nh.Path != "" && !nh.Remote && nh.Skip == "" && (!nh.Missing || hosted.Absolute(nh.Path)) {
+			// (A file the search didn't find is looked at once more: "not
+			// there" and "reached through a link" are different answers.)
+			nh.Missing = false
 			facts, ok := examine(nh.Path)
 			switch {
 			case !ok:
@@ -183,6 +190,19 @@ func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Cas
 			}
 		}
 		f.hosted = nh
+	}
+
+	// The download mark of the script a runtime ran (python.exe x.py),
+	// named by its command line: looked at like the payload.
+	if s := droppedScript(p); s != "" {
+		if f.hosted != nil && paths.Same(f.hosted.Path, s) {
+			f.origin = f.hosted.Origin
+		} else if facts, ok := examine(s); ok && facts.ID != "" && facts.Bait == "" && facts.Skip != safefile.SkipLink && facts.Skip != safefile.SkipHeld {
+			var o *origin.Origin
+			if within(e.stepWait, func() { o = origin.Find(s) }) {
+				f.origin = o
+			}
+		}
 	}
 
 	// Who signed what started it.
