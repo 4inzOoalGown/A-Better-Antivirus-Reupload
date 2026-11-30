@@ -30,9 +30,10 @@ const (
 func InstalledCLI() string     { return filepath.Join(InstallDir(), CLIExe) }
 func InstalledService() string { return filepath.Join(InstallDir(), ServiceExe) }
 
-// InstalledApp is the desktop app, when it's installed (Windows only for
-// now): next to the CLI, in the admin-only install folder.
-func InstalledApp() string { return filepath.Join(InstallDir(), AppExe) }
+// InstalledApp is the desktop app's program, when it's installed: next to
+// the CLI, in the admin-only install folder (Windows, Linux), or inside
+// /Applications/ABA.app (macOS; paths_<os>.go).
+func InstalledApp() string { return installedApp() }
 
 func ConfigFile() string  { return filepath.Join(DataDir(), "config.json") }
 func StateFile() string   { return filepath.Join(DataDir(), "state.json") }

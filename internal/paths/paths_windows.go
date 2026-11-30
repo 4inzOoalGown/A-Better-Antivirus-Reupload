@@ -49,6 +49,8 @@ func DataDir() string {
 	return filepath.Join(sysenv.Machine().Defaults().ProgramData, dataDirName)
 }
 
+func installedApp() string { return filepath.Join(InstallDir(), AppExe) }
+
 // AppOffFile marks an install that was asked to leave the app out.
 func AppOffFile() string { return filepath.Join(InstallDir(), AppOffName) }
 
