@@ -43,6 +43,10 @@ type Info struct {
 	OS string `json:"os"`
 	// Service: why ABA's service didn't answer ("" when it did).
 	Service string `json:"service,omitempty"`
+	// SoftwareGL: this machine draws without a GPU (the page can't tell:
+	// WebKit hides the renderer's name); the page draws its light scene.
+	SoftwareGL bool   `json:"softwareGL,omitempty"`
+	GL         string `json:"gl,omitempty"`
 }
 
 func (p *API) Info() Info {
@@ -56,6 +60,7 @@ func (p *API) Info() Info {
 	if a.serviceErr != nil {
 		in.Service = a.serviceErr.Error()
 	}
+	in.GL, in.SoftwareGL = a.gl, softwareGL(a.gl)
 	if a.mode == "full" && !a.selftest {
 		in.Tour, in.Welcome = a.info.Tour, a.info.Welcome
 		if in.Tour == nil {

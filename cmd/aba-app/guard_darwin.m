@@ -108,6 +108,7 @@ const char *aba_guard_last(void) { return aba_last; }
 const char *aba_engine(void) { return "WKWebView"; }
 const char *aba_guard_trouble(void) { return ""; }
 void aba_guard_debug(int on) {}
+void aba_gl_renderer(char *out, int n) { out[0] = 0; } // WKWebView says what it has
 
 // ---- a secret, in a window of the app's own (never on the page) ----
 

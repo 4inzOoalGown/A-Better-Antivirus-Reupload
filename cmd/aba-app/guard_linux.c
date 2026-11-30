@@ -7,6 +7,8 @@
 
 #include <gtk/gtk.h>
 #include <webkit2/webkit2.h>
+#include <epoxy/egl.h>
+#include <epoxy/gl.h>
 #include <stdio.h>
 #include <string.h>
 #include "_cgo_export.h"
@@ -196,4 +198,39 @@ void aba_show_private(const char *title, const char *text) {
 	struct aba_msg m = { title, text, 0 };
 	g_idle_add(aba_private_show, &m);
 	while (!m.done) g_usleep(50000);
+}
+
+// ---- what draws the page: a GPU, or Mesa's software renderer ----
+
+// aba_gl_renderer writes the OpenGL renderer this machine gives programs
+// (asked of EGL, without a window) into out: "llvmpipe (LLVM 19…)" in a VM
+// without a GPU. WebKit doesn't tell the page (it says "Apple GPU"), and
+// the page draws a lighter scene for software. "" if EGL can't say.
+void aba_gl_renderer(char *out, int n) {
+	out[0] = 0;
+	if (!epoxy_has_egl()) return;
+	EGLDisplay d = EGL_NO_DISPLAY;
+	if (epoxy_has_egl_extension(EGL_NO_DISPLAY, "EGL_MESA_platform_surfaceless"))
+		d = eglGetPlatformDisplayEXT(EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, NULL);
+	if (d == EGL_NO_DISPLAY) return;
+	EGLint major, minor;
+	if (!eglInitialize(d, &major, &minor)) return;
+	if (eglBindAPI(EGL_OPENGL_ES_API)) {
+		EGLint attrs[] = { EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_NONE };
+		EGLConfig cfg;
+		EGLint got = 0;
+		if (eglChooseConfig(d, attrs, &cfg, 1, &got) && got == 1) {
+			EGLint cattrs[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
+			EGLContext c = eglCreateContext(d, cfg, EGL_NO_CONTEXT, cattrs);
+			if (c != EGL_NO_CONTEXT) {
+				if (eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, c)) {
+					const char *r = (const char *)glGetString(GL_RENDERER);
+					if (r) snprintf(out, n, "%s", r);
+					eglMakeCurrent(d, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+				}
+				eglDestroyContext(d, c);
+			}
+		}
+	}
+	eglTerminate(d);
 }

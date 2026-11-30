@@ -53,3 +53,16 @@ func TestReadTicket(t *testing.T) {
 		}
 	}
 }
+
+func TestSoftwareGL(t *testing.T) {
+	for _, r := range []string{"llvmpipe (LLVM 19.1.1, 128 bits)", "softpipe", "SwiftShader Device", "Mesa swrast"} {
+		if !softwareGL(r) {
+			t.Errorf("%q: not software", r)
+		}
+	}
+	for _, r := range []string{"", "AMD Radeon RX 7800 XT (radeonsi, navi32)", "Mesa Intel(R) Graphics (ADL GT2)", "virgl (ANGLE)", "Apple GPU"} {
+		if softwareGL(r) {
+			t.Errorf("%q: software", r)
+		}
+	}
+}
