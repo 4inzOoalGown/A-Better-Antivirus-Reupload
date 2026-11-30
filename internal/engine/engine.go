@@ -72,6 +72,9 @@ type Ops interface {
 	Hold(pids []uint32)
 	// Ancestors are the processes that started pid: parent first.
 	Ancestors(pid uint32) []procinfo.Ancestor
+	// Siblings are the running processes pid's parent started around the
+	// same time as pid, when that parent has exited (procinfo.Siblings).
+	Siblings(pid uint32) []procinfo.Ancestor
 	// SuspendMore freezes root and what it started, leaving out already.
 	SuspendMore(root uint32, already []uint32) []uint32
 	// RunningImage lists the processes running the executable at path.
@@ -1132,6 +1135,23 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 			for _, p := range e.Ops.RunningImage(image) { // other running copies of the same unsigned file
 				if p != oa.PID && !hasPID(frozen, p) && e.partOfIt(cls, p, image) {
 					grow(p, image)
+				}
+			}
+		}
+		// A loader that hollowed out Windows programs and exited (a miner and
+		// the watchdog that restarts it) leaves them running side by side with
+		// nothing else in common: freezing only the one caught lets the other
+		// bring it back after a kill. So when the caught one is a Windows
+		// program running code that isn't from its file (or mining), the
+		// Windows programs its exited parent started around it that do the
+		// same are frozen with it.
+		if cls.SystemBinary(image) && (access == "mine" || injectedNow(e.Ops, oa.PID)) {
+			for _, s := range e.Ops.Siblings(oa.PID) {
+				if hasPID(frozen, s.PID) || !cls.SystemBinary(s.Image) || !e.touchable(s.PID, s.Image) || e.isFrozen(s.PID, s.CreateTime) {
+					continue
+				}
+				if _, found := e.Ops.InjectedCode(s.PID); found {
+					grow(s.PID, s.Image)
 				}
 			}
 		}
@@ -2295,6 +2315,12 @@ func (e *Engine) SystemAlert(kind string, tier config.Tier, title, summary strin
 	e.Ops.SaveAlert(a)
 	e.tell(a)
 	return a
+}
+
+// injectedNow reports whether pid runs code that isn't from any file on disk.
+func injectedNow(ops Ops, pid uint32) bool {
+	_, found := ops.InjectedCode(pid)
+	return found
 }
 
 // ProcessDetails is the default Forensics implementation.

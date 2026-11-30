@@ -38,6 +38,13 @@ func InjectedCode(pid uint32) (detail string, found bool) {
 		return "", false
 	}
 	defer windows.CloseHandle(h)
+	// Hollowed out first: the program it runs isn't its file at all. That's
+	// proof whatever the program is (a .NET tool hollowed out by a .NET
+	// stealer hosts a JIT too) and however small what it runs (a miner's
+	// watchdog is a few KB of code).
+	if hollowed(h) {
+		return "the program running in it isn't its file on disk (it was hollowed out): something else runs inside it", true
+	}
 	if jit := hostsJIT(h); jit != "" {
 		return "", false
 	}
@@ -144,4 +151,28 @@ func hostsJIT(h windows.Handle) string {
 		}
 	}
 	return ""
+}
+
+// pebImageBase is where PEB.ImageBaseAddress is (64-bit PEB; a 32-bit
+// program under WOW64 has one too, the one NtQueryInformationProcess gives).
+const pebImageBase = 0x10
+
+// hollowed reports whether the main program of the process h is private
+// memory instead of a mapping of its executable: process hollowing (start a
+// Windows program suspended, swap its code for another program's, let it
+// run). A process Windows started normally always runs a mapped image.
+func hollowed(h windows.Handle) bool {
+	var pbi windows.PROCESS_BASIC_INFORMATION
+	if err := windows.NtQueryInformationProcess(h, windows.ProcessBasicInformation, unsafe.Pointer(&pbi), uint32(unsafe.Sizeof(pbi)), nil); err != nil || pbi.PebBaseAddress == nil {
+		return false
+	}
+	var base uintptr
+	if err := readMem(h, uintptr(unsafe.Pointer(pbi.PebBaseAddress))+pebImageBase, unsafe.Pointer(&base), unsafe.Sizeof(base)); err != nil || base == 0 {
+		return false
+	}
+	var mbi windows.MemoryBasicInformation
+	if err := windows.VirtualQueryEx(h, base, &mbi, unsafe.Sizeof(mbi)); err != nil {
+		return false
+	}
+	return mbi.State == windows.MEM_COMMIT && mbi.Type == memPrivate
 }
