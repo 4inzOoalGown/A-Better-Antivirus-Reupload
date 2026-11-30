@@ -233,3 +233,6 @@ func permissionSteps() []Step {
 
 // tidyAfterData: the data folder has nothing around it of ABA's to remove.
 func tidyAfterData() {}
+
+// appAsks: no ABA app here yet, so no welcome tour to leave anything to.
+func appAsks() bool { return false }

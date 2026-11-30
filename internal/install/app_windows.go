@@ -464,3 +464,7 @@ func isApp(img string) bool {
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// appAsks: the app is installed here, so its welcome tour can ask what a
+// first install left open (see leaveTour).
+func appAsks() bool { return AppWanted() && fileExists(paths.InstalledApp()) }
