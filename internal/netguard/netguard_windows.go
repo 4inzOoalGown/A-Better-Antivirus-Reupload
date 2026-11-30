@@ -384,6 +384,11 @@ func appIDFor(exe string) (string, error) {
 	})
 	switch {
 	case skip == safefile.SkipBusy:
+		// Every look is taken (files that never answer): the name is made
+		// from the path alone, so the program is still cut off.
+		if id, ok := driveAppID(exe); ok {
+			return id, nil
+		}
 		return "", errors.New("finding the program's name: " + safefile.SkipBusy)
 	case skip != "":
 		return "", errors.New("finding the program's name took too long")
@@ -412,6 +417,30 @@ func networkAppID(exe string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// driveAppID is the app ID made from exe's path alone, nothing opened: its
+// drive's kernel name (QueryDosDevice) and the rest as written, in lower
+// case. Only when no look can be had: a path with a link or an 8.3 short
+// name in it gives a name WFP won't match (the kernel's name for a running
+// program has neither, as a rule).
+func driveAppID(exe string) (string, bool) {
+	if len(exe) < 4 || exe[1] != ':' || exe[2] != '\\' {
+		return "", false
+	}
+	drive, err := windows.UTF16PtrFromString(exe[:2])
+	if err != nil {
+		return "", false
+	}
+	buf := make([]uint16, 1024)
+	if n, err := windows.QueryDosDevice(drive, &buf[0], uint32(len(buf))); err != nil || n == 0 {
+		return "", false
+	}
+	dev := windows.UTF16ToString(buf)
+	if !strings.HasPrefix(strings.ToLower(dev), `\device\`) {
+		return "", false // (a SUBST drive: \??\C:\somewhere)
+	}
+	return strings.ToLower(dev + exe[2:]), true
 }
 
 // plainAppID is appIDFor by the plain route (links followed): only for
