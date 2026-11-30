@@ -217,9 +217,10 @@ void aba_gl_renderer(char *out, int n) {
 	if (!eglInitialize(d, &major, &minor)) return;
 	if (eglBindAPI(EGL_OPENGL_ES_API)) {
 		EGLint attrs[] = { EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_NONE };
-		EGLConfig cfg;
+		EGLConfig cfg = EGL_NO_CONFIG_KHR; // (surfaceless displays may have no configs at all)
 		EGLint got = 0;
-		if (eglChooseConfig(d, attrs, &cfg, 1, &got) && got == 1) {
+		if (!eglChooseConfig(d, attrs, &cfg, 1, &got) || got != 1) cfg = EGL_NO_CONFIG_KHR;
+		{
 			EGLint cattrs[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
 			EGLContext c = eglCreateContext(d, cfg, EGL_NO_CONTEXT, cattrs);
 			if (c != EGL_NO_CONTEXT) {
