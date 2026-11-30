@@ -56,6 +56,18 @@ func TestOwnDeleteOfSeveralBaitsIsTold(t *testing.T) {
 	if e.OwnDeleted("desktop-passwords") || e.OwnDeleted("discord") {
 		t.Fatal("put back quietly after several baits went")
 	}
+	// The second one after the health check already put the first back: still
+	// a second one.
+	e, f, del = ownSetup(t)
+	del(4000, bobSID, desktopBait)
+	if !e.OwnDeleted("desktop-passwords") {
+		t.Fatal("the first wasn't quiet")
+	}
+	f.images[4100] = explorerExe
+	del(4100, bobSID, discordBait)
+	if len(f.desktop) == 0 || e.OwnDeleted("discord") {
+		t.Fatalf("a second bait after the first was put back: popups %v", f.desktop)
+	}
 	// The same from two Explorer processes.
 	e, f, del = ownSetup(t)
 	f.images[4100] = explorerExe

@@ -129,7 +129,7 @@ type Engine struct {
 	eventFrozen map[uint32]time.Time        // processes the event-log path froze
 	marks       map[uint32]mark             // processes seen using a trick to dodge detection
 	team        []teamRead                  // recent bait reads by anyone, for sweeps split over several processes
-	ownDeletes  map[string]time.Time        // bait ID -> when its person deleted it themselves (see ownDelete)
+	ownDeletes  map[string]ownDel           // bait ID -> when its person deleted it themselves (see ownDelete)
 	baitOwners  map[string]string           // bait ID -> whose it is (config.BaitState.Owner; "" for the protected person)
 
 	hosts     map[uint32]hostSeen  // browser facts gathered per opener, before anything was frozen (see host.go)
@@ -230,7 +230,7 @@ func New(ops Ops, selfPID uint32) *Engine {
 		seen: map[string]time.Time{}, touched: map[uint32]*sweep{}, wrecked: map[uint32]*sweep{}, sids: map[uint32]string{},
 		pending: map[uint32]chan struct{}{}, later: map[uint32][]alerts.BaitHit{}, eventFrozen: map[uint32]time.Time{}, marks: map[uint32]mark{},
 		hosts: map[uint32]hostSeen{}, hostLocks: map[string]*hostLock{}, roots: map[uint32][]uint32{}, adoptWait: adoptWait, takeWait: takeWait,
-		ownDeletes: map[string]time.Time{}}
+		ownDeletes: map[string]ownDel{}}
 }
 
 // Configure (re)loads config and the bait index.
@@ -793,7 +793,10 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	if oa.Alias != "" && access != "delete" {
 		// A bait read (or changed) under another name: a copy of one moved
 		// away (see OwnDeleted) is being used. Not put back quietly.
-		delete(e.ownDeletes, baitID)
+		if d, ok := e.ownDeletes[baitID]; ok {
+			d.used = true // (still counts for ownDeleteAlone)
+			e.ownDeletes[baitID] = d
+		}
 	}
 	if inc := e.incidents[oa.PID]; !instant && inc != nil && ((inc.quiet && access != "read") || (inc.alert.Tier != config.TierCritical && hostOpen && !inc.alert.Verdict.Host)) {
 		// Same: noted quietly as a read, and now it goes to change or delete
@@ -1550,7 +1553,7 @@ func (e *Engine) noteAfter(oa *detect.Access) {
 	cp, changed := e.did(inc.alert, hit)
 	loud := false
 	if changed && inc.own && hit.Access == "delete" {
-		e.ownDeletes = map[string]time.Time{} // several baits: none of them is put back quietly (e.mu is held)
+		e.forgetOwnDeletes() // several baits: none of them is put back quietly (e.mu is held)
 	}
 	if changed && inc.quiet && cp.Kind != alerts.KindRead {
 		// Noted quietly as a read; it went on to overwrite or delete the
@@ -2221,14 +2224,31 @@ func (e *Engine) ownDelete(cfg *config.Config, cls *classify.Classifier, oa *det
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for id, t := range e.ownDeletes {
-		if id != baitID && time.Since(t) < ownDeleteAlone {
+	for id, d := range e.ownDeletes {
+		if id != baitID && time.Since(d.at) < ownDeleteAlone {
 			// A second one: none of them is put back quietly.
-			e.ownDeletes = map[string]time.Time{}
+			e.forgetOwnDeletes()
 			return false
 		}
 	}
 	return true
+}
+
+// ownDel is a bait deleted by its own person (see ownDelete). used: no
+// longer to be put back quietly (taken by the health check, or its moved
+// copy was used); it still counts against a second one for a while.
+type ownDel struct {
+	at   time.Time
+	used bool
+}
+
+// forgetOwnDeletes takes the quiet back from every recent own delete
+// (e.mu is held).
+func (e *Engine) forgetOwnDeletes() {
+	for id, d := range e.ownDeletes {
+		d.used = true
+		e.ownDeletes[id] = d
+	}
 }
 
 // fileTime is a Windows FILETIME (100 ns since 1601) as a time.
@@ -2242,7 +2262,7 @@ func fileTime(ft int64) time.Time {
 
 func (e *Engine) noteOwnDelete(id string) {
 	e.mu.Lock()
-	e.ownDeletes[id] = time.Now()
+	e.ownDeletes[id] = ownDel{at: time.Now()}
 	e.mu.Unlock()
 }
 
@@ -2253,14 +2273,18 @@ func (e *Engine) noteOwnDelete(id string) {
 func (e *Engine) OwnDeleted(id string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for k, t := range e.ownDeletes {
-		if time.Since(t) > ownDeleteKeep {
+	for k, d := range e.ownDeletes {
+		if time.Since(d.at) > ownDeleteKeep {
 			delete(e.ownDeletes, k)
 		}
 	}
-	_, ok := e.ownDeletes[id]
-	delete(e.ownDeletes, id)
-	return ok
+	d, ok := e.ownDeletes[id]
+	if !ok || d.used {
+		return false
+	}
+	d.used = true
+	e.ownDeletes[id] = d
+	return true
 }
 
 // SystemAlert raises an alert not tied to a reader (tamper, missing bait, retirement).
