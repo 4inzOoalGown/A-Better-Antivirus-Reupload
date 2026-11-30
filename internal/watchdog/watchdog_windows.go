@@ -14,6 +14,11 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/sysenv"
 )
 
+// taskVersion changes whenever the task does (its definition isn't read
+// back): it's in the script, which Ensure compares, so an install with an
+// older task gets this one. 2: no //B (batch mode hides the message).
+const taskVersion = 2
+
 // ScriptName is the check's script, next to ABA's programs (Program Files:
 // only administrators can change it; anyone can read it).
 const ScriptName = "famcheck.js"
@@ -40,7 +45,7 @@ func script() string {
 // in, every hour, and when ABA's service stops unexpectedly, with Windows'
 // own script host, so it works even if ABA's programs are gone. It only
 // reads the service's state and shows a message: it changes nothing.
-// Made by ABA's setup; ` + "`aba uninstall`" + ` removes it.
+// Made by ABA's setup; ` + "`aba uninstall`" + ` removes it. (Task version ` + fmt.Sprint(taskVersion) + `.)
 var SERVICE = ` + jsString(paths.ServiceName) + `;
 var NAME = ` + jsString(paths.ServiceDisplayName) + `;
 var PROGRAM = ` + jsString(paths.InstalledService()) + `;
@@ -135,12 +140,16 @@ func taskXML() string {
   <Actions Context="Users">
     <Exec>
       <Command>` + esc.Replace(system32("wscript.exe")) + `</Command>
-      <Arguments>` + esc.Replace(`//B //NoLogo //E:jscript "`+scriptFile()+`"`) + `</Arguments>
+      <Arguments>` + esc.Replace(taskArguments()) + `</Arguments>
     </Exec>
   </Actions>
 </Task>
 `
 }
+
+// taskArguments are the script host's: not //B, which would hide the
+// message (batch mode suppresses Popup too, found in the lab).
+func taskArguments() string { return `//NoLogo //E:jscript "` + scriptFile() + `"` }
 
 // utf16File is s as a UTF-16 file with its byte order mark: what schtasks
 // reads a task from.
