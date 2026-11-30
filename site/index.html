@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>A Better Antivirus: a free tripwire for infostealers</title>
+<title>A Better Antivirus: catch infostealers the moment they open a fake password</title>
 <meta name="description" content="ABA hides fake passwords, wallets and app logins on your PC and freezes any program that opens one, usually within a tenth of a second. Free and open source. Keep Windows Defender on.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0b0c0b">
@@ -16,8 +16,8 @@
 <link rel="stylesheet" href="css/site.css">
 <link rel="canonical" href="https://abetterantivirus.com/">
 <meta property="og:type" content="website">
-<meta property="og:title" content="A Better Antivirus: a free tripwire for infostealers">
-<meta property="og:description" content="Fake passwords, wallets and app logins that nothing you use ever opens. A program that does gets frozen. Free and open source. Keep your antivirus on.">
+<meta property="og:title" content="A Better Antivirus: catch infostealers the moment they open a fake password">
+<meta property="og:description" content="ABA plants fake passwords, wallets and app logins that your own apps never open, and freezes any program that reads one. Free and open source. Keep your antivirus on.">
 <meta property="og:url" content="https://abetterantivirus.com/">
 <meta property="og:image" content="https://abetterantivirus.com/og.jpg">
 <meta property="og:image:width" content="1280">
@@ -52,17 +52,17 @@
 <section class="hero" id="top" aria-labelledby="hero-title">
   <div class="wrap hero-grid">
     <div class="hero-copy">
-      <h1 id="hero-title">A tripwire for <span class="ice-text">infostealers.</span></h1>
-      <p class="lede">Infostealers are malware that empty your saved passwords, crypto wallets and app logins in seconds. ABA hides fake ones where they look. Nothing you use ever opens them, so when a program does, ABA freezes it.</p>
+      <h1 id="hero-title">Catch <span class="ice-text">infostealers</span> the moment they open a fake password.</h1>
+      <p class="lede">Infostealers are malware that copy your saved passwords, crypto wallets and app logins, usually in seconds. ABA plants fake ones in the places they search. Your own apps have no reason to open them, so when a program does, ABA freezes it, usually within 0.1&nbsp;s.</p>
       <div class="cta">
         <a class="btn btn-lg" href="https://github.com/vulnix0x4/a-better-antivirus/releases/latest/download/ABA-Setup.exe">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
           Download for Windows
         </a>
-        <a class="btn btn-lg btn-ghost" href="#demo">See it catch one</a>
+        <a class="btn btn-lg btn-ghost" href="#demo">See the demo</a>
       </div>
       <p class="cta-note">Free and open source. Windows 10 and 11, with early versions for <a href="#download">macOS and Linux</a>.</p>
-      <p class="defender"><strong>Keep Windows Defender on.</strong> ABA doesn't replace it. It's the tripwire for whatever gets past.</p>
+      <p class="defender"><strong>Keep Windows Defender on.</strong> ABA doesn't replace it. Defender tries to stop malware before it runs; ABA catches the stealers that get past it.</p>
     </div>
     <figure class="hero-shot">
       <div class="window">
@@ -83,20 +83,24 @@
     <ol class="steps">
       <li class="step">
         <span class="node node-green" aria-hidden="true"></span>
-        <h3><span class="step-n">1</span>It sets out bait</h3>
-        <p>Fake passwords, wallets and app logins, in the places infostealers search. Your own apps have no reason to open them.</p>
+        <h3><span class="step-n">1</span>Fake data in the right places</h3>
+        <p>ABA plants fake passwords, wallets and app logins where stealers look. Your own apps have no reason to open them.</p>
       </li>
       <li class="step">
         <span class="node node-red" aria-hidden="true"></span>
-        <h3><span class="step-n">2</span>Something bites</h3>
-        <p>An infostealer grabs everything it can find, as fast as it can. Sooner or later it opens a bait.</p>
+        <h3><span class="step-n">2</span>A stealer reads one</h3>
+        <p>For example, your fake crypto wallet file. Windows tells ABA which program opened it.</p>
       </li>
       <li class="step">
         <span class="node node-ice" aria-hidden="true"></span>
         <h3><span class="step-n">3</span>ABA freezes it</h3>
-        <p>Usually about a tenth of a second later. Most stealers collect first and upload last, so it's stopped in between. Then you decide what happens to it.</p>
+        <p>Within about 0.1&nbsp;s. It cuts the program's internet and shows you what it touched. Most stealers collect first and upload last, so they're usually stopped before they send anything.</p>
       </li>
     </ol>
+    <div class="also">
+      <span class="also-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 2.9 8.1 7 9.5 4.1-1.4 7-5.2 7-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg></span>
+      <p><strong>Also included: NetShield</strong> (Windows and Linux). It blocks malware, phishing and scam sites, and ads and trackers if you want, for every program on the PC, not only the browser. Setup asks which lists to use.</p>
+    </div>
   </div>
 </section>
 
@@ -113,8 +117,8 @@
 <section class="demo" id="demo" aria-labelledby="demo-title">
   <div class="wrap">
     <div class="demo-head">
-      <h2 id="demo-title" class="sec-title">Watch it catch one</h2>
-      <p>A fake “free Nitro” program from Downloads goes looking for logins. This is the real ABA app, on made-up data.</p>
+      <h2 id="demo-title" class="sec-title">See it catch a stealer</h2>
+      <p>A made-up “free Nitro” program, downloaded from a Discord chat, goes after your saved logins. This is the real ABA app, running on made-up data.</p>
     </div>
 
     <div class="demo-desk" data-demo>
@@ -200,7 +204,7 @@
         </video>
       </div>
       <div class="proof-copy">
-        <h3>That was a simulation. This one is real.</h3>
+        <h3>A real stealer, recorded</h3>
         <p id="proof-text">A real Discord token stealer, disguised as a game, on a Windows 11 test machine with Defender switched off. It went for a fake Discord token. ABA froze it 158&nbsp;ms later. 47 seconds, music only.</p>
         <details class="transcript">
           <summary>Read what happens in the video</summary>
@@ -221,7 +225,7 @@
 <!-- ═══════════ DOWNLOAD ═══════════ -->
 <section class="get" id="download" aria-labelledby="get-title">
   <div class="wrap">
-    <h2 id="get-title" class="sec-title">Set the trap</h2>
+    <h2 id="get-title" class="sec-title">Install</h2>
     <p class="sec-sub">Free. No account, no telemetry. Setup takes about a minute.</p>
 
     <div class="get-grid">
@@ -276,14 +280,14 @@
         </div>
       </div>
     </div>
-    <p class="rule"><strong>One rule afterwards:</strong> don't open your bait files. To ABA, that looks like a stealer. The app shows what's inside one safely.</p>
+    <p class="rule"><strong>After installing:</strong> don't open the bait files yourself. ABA treats that like a stealer. The app shows what's inside one safely.</p>
   </div>
 </section>
 
 <!-- ═══════════ FAQ ═══════════ -->
 <section class="faq" id="faq" aria-labelledby="faq-title">
   <div class="wrap faq-grid">
-    <h2 id="faq-title" class="sec-title">Questions</h2>
+    <h2 id="faq-title" class="sec-title">FAQ</h2>
     <div class="qa">
       <details>
         <summary>Is it an antivirus? Do I still need Defender?</summary>
@@ -295,7 +299,7 @@
       </details>
       <details>
         <summary>Will it slow my PC down?</summary>
-        <p>It shouldn't. ABA doesn't scan your files or check every program you run. It waits for a bait to be opened.</p>
+        <p>No. It uses about 0.4% of one CPU core while idle (measured). There's no kernel driver and no file scanning: Windows tells ABA when a bait is opened.</p>
       </details>
       <details>
         <summary>What if it freezes one of my own apps?</summary>
@@ -303,7 +307,15 @@
       </details>
       <details>
         <summary>Does it send my data anywhere?</summary>
-        <p>No telemetry. It only goes online for phone alerts if you set them up, canary tokens if you opt in, and a daily update check with GitHub if automatic updates are on. This site loads nothing from anywhere else either.</p>
+        <p>No telemetry. It only goes online for phone alerts if you set them up, canary tokens if you opt in, a daily update check with GitHub if automatic updates are on, and, with NetShield on, a daily download of its block lists. This site loads nothing from anywhere else either.</p>
+      </details>
+      <details>
+        <summary>What is NetShield?</summary>
+        <p>A site blocker built into ABA, on Windows and Linux. Name lookups go through ABA's service, which blocks the sites on the lists you pick and passes everything else to your usual DNS servers. Your internet keeps working if ABA stops. A browser set to its own encrypted DNS bypasses it. <a href="https://github.com/vulnix0x4/a-better-antivirus/blob/main/docs/netshield.md">How it works</a>.</p>
+      </details>
+      <details>
+        <summary>What is famsvc.exe?</summary>
+        <p>ABA's background service, “File Access Monitor”: a copy of <code>aba.exe</code> in <code>C:\Program Files\File Access Monitor</code>. It has a neutral name so stealers don't spot it. Its file properties name A Better Antivirus, and its SHA-256 matches the release's <code>SHA256SUMS.txt</code>.</p>
       </details>
       <details>
         <summary>Is it really free?</summary>
@@ -321,8 +333,8 @@
 <section class="support" id="support" aria-labelledby="support-title">
   <div class="wrap support-box">
     <div>
-      <h2 id="support-title">Keep it free</h2>
-      <p>ABA is built in spare time and costs nothing. If it's useful to you, you can chip in.</p>
+      <h2 id="support-title">Support ABA</h2>
+      <p>ABA is free and built in spare time. If it's useful to you, you can support it on Ko-fi or GitHub Sponsors.</p>
     </div>
     <div class="support-btns">
       <a class="btn btn-ghost" href="https://ko-fi.com/vulnix">Ko-fi <span class="btn-sub">card or PayPal</span></a>
@@ -337,7 +349,7 @@
   <div class="wrap foot-grid">
     <div class="foot-brand">
       <a class="brand" href="#top" aria-label="A Better Antivirus, back to top"><img src="logo.svg" alt="" width="24" height="24" loading="lazy"><span>A Better Antivirus</span></a>
-      <p>It's not an antivirus. It's a better one. (Still, keep Defender on.)</p>
+      <p>Free, open-source protection against infostealers. Use it alongside Windows Defender.</p>
     </div>
     <nav aria-label="Project links">
       <ul class="foot-links">

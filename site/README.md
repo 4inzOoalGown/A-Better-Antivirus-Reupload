@@ -18,15 +18,19 @@ itself; only `app/` is built (see below).
 
 ## What's on the page
 
-1. **Hero.** What ABA is in one line, the Windows download, and a picture of the app after a catch.
-   "Keep Windows Defender on" stays here. Don't remove it.
-2. **How it works.** Three steps on one tripwire: it sets out bait, something bites, ABA freezes it.
-3. **Watch it catch one.** A made-up stealer ("NitroGen-Free.exe", a fake free-Nitro program) opens the
+1. **Hero.** "Catch infostealers the moment they open a fake password.", the Windows download, and a picture
+   of the app after a catch. "Keep Windows Defender on" stays here. Don't remove it.
+2. **How it works.** Three plain steps (fake data where stealers look, a stealer reads one, ABA freezes it),
+   then one line on NetShield.
+3. **See it catch a stealer.** A made-up stealer ("NitroGen-Free.exe", a fake free-Nitro program) opens the
    Discord login bait and is frozen; visitors can kill it and read the report. Labelled "Simulation ·
    made-up data". Then the real video (a real stealer, frozen in 158 ms).
-4. **Set the trap.** Downloads: Windows first, macOS and Linux beside it.
-5. **Questions.** Short answers; the honest limits link to the README's full list.
-6. **Keep it free.** Ko-fi and GitHub Sponsors.
+4. **Install.** Windows first, macOS and Linux beside it.
+5. **FAQ.** Short answers; the honest limits link to the README's full list.
+6. **Support ABA.** Ko-fi and GitHub Sponsors.
+
+**Wording:** plain and a little technical. No metaphors or slogans ("set the trap", "something bites"),
+no stacked adjectives, no promise ABA can't keep (it catches stealers that open a bait, not "all" of them).
 
 Everything the page says follows the README. If ABA's behaviour changes, update `index.html` to match.
 
@@ -52,7 +56,8 @@ text hidden and a tall crop that follows the camera, plus the verdict written ou
 bundles and minifies the JavaScript (three.js included), so the demo needs no import map and no inline
 script. `js/site.js` loads it into a frame only when the demo comes near the screen (not at all with
 Save-Data until the button is pressed), draws it at the app's own size (1440 x 900) scaled to fit, and
-keeps its 3D scene moving only while it's on screen. Until it's ready, `media/app-home-*.webp` stands in.
+keeps its 3D scene moving only while it's on screen. The demo must never set `overscroll-behavior` on its page: that stops the
+wheel and swipes over the frame from scrolling the site. Until it's ready, `media/app-home-*.webp` stands in.
 
 ## Publishing
 
