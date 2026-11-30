@@ -212,6 +212,10 @@ type NetSend struct {
 	// doesn't know when that was, while it ran), roughly BytesAfter bytes.
 	After      bool  `json:"after"`
 	BytesAfter int64 `json:"bytesAfter,omitempty"`
+	// Since: it was already sending (from Since) when it opened your data,
+	// and went on; First is then when it opened your data. The record can't
+	// part the bytes of one burst, so Bytes covers the whole of it.
+	Since time.Time `json:"since,omitempty"`
 }
 
 // StoreWatch is how well one real store was watched while the program ran.
