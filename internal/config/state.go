@@ -63,6 +63,48 @@ type State struct {
 	// WhatsNewBase: a first install of this version couldn't write the
 	// "What's new" list (whatsnew.MarkFresh); the service tries again.
 	WhatsNewBase string `json:"whatsNewBase,omitempty"`
+	// Undo is ransomware undo's record (docs/ransomware-undo.md): the copies
+	// ABA made (only those are ever deleted), what it changed in Windows'
+	// shadow storage limits, and the copies held for a catch.
+	Undo *UndoState `json:"undo,omitempty"`
+}
+
+// UndoState is what ransomware undo keeps (see package undo).
+type UndoState struct {
+	Copies []UndoCopy `json:"copies,omitempty"`
+	// Storage: Windows' shadow storage limits ABA set, with what they were.
+	Storage []UndoStorage `json:"storage,omitempty"`
+	// LastTry, LastError: the last time a copy was due, and why it failed
+	// ("" if it worked or was skipped for a reason in LastSkip).
+	LastTry   time.Time `json:"lastTry,omitzero"`
+	LastError string    `json:"lastError,omitempty"`
+	LastSkip  string    `json:"lastSkip,omitempty"`
+	// LastCatchCopy: the last copy taken because of a catch (at most one an hour).
+	LastCatchCopy time.Time `json:"lastCatchCopy,omitzero"`
+	// Vanished: ABA's copies that disappeared without ABA (already told).
+	Vanished []UndoCopy `json:"vanished,omitempty"`
+}
+
+// UndoCopy is one copy ABA made.
+type UndoCopy struct {
+	ID      string    `json:"id"`               // Windows: the shadow copy's GUID; macOS: the snapshot's date
+	Volume  string    `json:"volume"`           // Windows: \\?\Volume{...}\; macOS: /
+	Device  string    `json:"device,omitempty"` // Windows: the shadow copy's device
+	Created time.Time `json:"created"`
+	// Held: kept beyond the keep setting until then, for a ransomware catch
+	// (HeldFor) whose files it can bring back.
+	Held    time.Time `json:"held,omitzero"`
+	HeldFor []string  `json:"heldFor,omitempty"`
+}
+
+// UndoStorage is a Windows shadow storage limit ABA changed.
+type UndoStorage struct {
+	Volume string `json:"volume"`
+	// Before: the maximum it had (-1 unlimited); Created: there was no shadow
+	// storage on that volume before ABA's first copy.
+	Before  int64 `json:"before"`
+	Created bool  `json:"created,omitempty"`
+	Set     int64 `json:"set"` // what ABA set it to
 }
 
 // State.AppNews.

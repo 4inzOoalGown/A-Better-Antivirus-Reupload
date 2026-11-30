@@ -240,6 +240,9 @@ type Config struct {
 	// NetShield is the DNS filter (package netshield): off unless switched on.
 	NetShield NetShield `json:"netShield,omitzero"`
 
+	// Undo is ransomware undo (package undo): off unless switched on.
+	Undo Undo `json:"undo,omitzero"`
+
 	// NoRecorder switches the flight recorder off (package recorder): ABA
 	// then doesn't note who opens your real passwords, cookies and keys, and
 	// after a catch can't say whether the program had been at them. On
@@ -276,6 +279,42 @@ type NetShield struct {
 	// PausedUntil: nothing is blocked until then ("pause for an hour").
 	PausedUntil time.Time `json:"pausedUntil,omitzero"`
 }
+
+// Undo is ransomware undo's settings (docs/ransomware-undo.md). Zero
+// values mean the defaults.
+type Undo struct {
+	On         bool `json:"on,omitempty"`
+	EveryHours int  `json:"everyHours,omitempty"` // a copy every (UndoEvery)
+	KeepDays   int  `json:"keepDays,omitempty"`   // copies kept for (UndoKeep)
+	CapPercent int  `json:"capPercent,omitempty"` // shadow storage at most this % of the disk (UndoCap)
+}
+
+// The choices for each undo setting; the first is the default.
+var (
+	UndoEvery = []int{4, 2, 8, 24}
+	UndoKeep  = []int{3, 1, 7}
+	UndoCap   = []int{10, 5, 15, 20}
+)
+
+func pick(v int, choices []int) int {
+	for _, c := range choices {
+		if v == c {
+			return v
+		}
+	}
+	return choices[0]
+}
+
+// Every is how often a copy is taken.
+func (u Undo) Every() time.Duration { return time.Duration(pick(u.EveryHours, UndoEvery)) * time.Hour }
+
+// Keep is how long copies are kept.
+func (u Undo) Keep() time.Duration {
+	return time.Duration(pick(u.KeepDays, UndoKeep)) * 24 * time.Hour
+}
+
+// Cap is the most of a disk the copies may take, in percent.
+func (u Undo) Cap() int { return pick(u.CapPercent, UndoCap) }
 
 // MaxAllow is the most sites NetShield's allowlist holds.
 const MaxAllow = 500

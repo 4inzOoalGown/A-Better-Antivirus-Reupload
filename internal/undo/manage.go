@@ -1,0 +1,551 @@
+package undo
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
+	"github.com/vulnix0x4/a-better-antivirus/internal/config"
+	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
+)
+
+// Volumes are the disks the person's folders are on (what copies are made of).
+func Volumes(sys System, u config.UserInfo) ([]string, error) {
+	roots, _ := Scope(u)
+	if len(roots) == 0 {
+		return nil, errors.New("ABA doesn't know whose files to protect")
+	}
+	var out []string
+	var firstErr error
+	for _, r := range roots {
+		v, err := sys.VolumeOf(r)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if !contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	if len(out) == 0 {
+		return nil, firstErr
+	}
+	return out, nil
+}
+
+func contains(l []string, s string) bool {
+	for _, x := range l {
+		if strings.EqualFold(x, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// state reads the undo part of ABA's state.
+func ownCopies() []config.UndoCopy {
+	st, err := config.LoadState()
+	if err != nil || st.Undo == nil {
+		return nil
+	}
+	return st.Undo.Copies
+}
+
+func update(fn func(u *config.UndoState)) error {
+	return config.UpdateState(func(st *config.State) error {
+		if st.Undo == nil {
+			st.Undo = &config.UndoState{}
+		}
+		fn(st.Undo)
+		return nil
+	})
+}
+
+// Take makes a copy of each of the person's disks that has room for one,
+// and records it as ABA's. why is for the log ("scheduled", "after a catch").
+func Take(sys System, cfg *config.Config, now time.Time) (made []Copy, skipped []string, err error) {
+	if err := sys.Supported(); err != nil {
+		return nil, nil, err
+	}
+	vols, err := Volumes(sys, cfg.User)
+	if err != nil {
+		return nil, nil, err
+	}
+	p := PolicyOf(cfg.Undo)
+	var errs []string
+	for _, v := range vols {
+		sp, err := sys.Space(v)
+		if err != nil && sp.Total == 0 {
+			errs = append(errs, err.Error())
+			continue
+		}
+		if why := Room(p, sp); why != "" {
+			skipped = append(skipped, why)
+			continue
+		}
+		// The shadow storage limit first (Windows): at least the cap.
+		if want := sp.Total / 100 * int64(p.CapPercent); want > 0 {
+			ch, err := sys.Limit(v, want)
+			if err != nil {
+				errs = append(errs, "setting the space limit: "+err.Error())
+				continue
+			}
+			if ch != nil {
+				update(func(u *config.UndoState) {
+					for _, s := range u.Storage {
+						if strings.EqualFold(s.Volume, ch.Volume) {
+							return // the first one is what it was before ABA
+						}
+					}
+					u.Storage = append(u.Storage, *ch)
+				})
+			}
+		}
+		c, err := sys.Create(v)
+		if err != nil {
+			errs = append(errs, err.Error())
+			continue
+		}
+		c.Ours, c.Kind = true, "ABA"
+		if err := update(func(u *config.UndoState) {
+			u.Copies = append(u.Copies, config.UndoCopy{ID: c.ID, Volume: c.Volume, Device: c.Device, Created: c.Created})
+		}); err != nil {
+			// Unrecorded, it would never be deleted: delete it now.
+			sys.Delete(c)
+			errs = append(errs, "recording it: "+err.Error())
+			continue
+		}
+		made = append(made, c)
+	}
+	update(func(u *config.UndoState) {
+		u.LastTry = now
+		u.LastError = strings.Join(errs, "; ")
+		u.LastSkip = strings.Join(skipped, "; ")
+	})
+	if len(errs) > 0 {
+		return made, skipped, errors.New(strings.Join(errs, "; "))
+	}
+	return made, skipped, nil
+}
+
+// Due reports whether a scheduled copy is due on any of the person's disks.
+func DueNow(sys System, cfg *config.Config, now time.Time) bool {
+	vols, err := Volumes(sys, cfg.User)
+	if err != nil {
+		return false
+	}
+	p := PolicyOf(cfg.Undo)
+	own := ownCopies()
+	for _, v := range vols {
+		if Due(p, own, v, now) {
+			return true
+		}
+	}
+	return false
+}
+
+// PruneNow deletes the copies Prune picks, and forgets copies that are gone.
+func PruneNow(sys System, cfg *config.Config, now time.Time) ([]Drop, error) {
+	p := PolicyOf(cfg.Undo)
+	own := ownCopies()
+	vols := map[string]bool{}
+	for _, c := range own {
+		vols[c.Volume] = true
+	}
+	var done []Drop
+	var errs []string
+	for v := range vols {
+		sp, _ := sys.Space(v)
+		for _, d := range Prune(p, own, v, sp, now) {
+			if err := sys.Delete(copyOf(d.Copy)); err != nil {
+				errs = append(errs, err.Error())
+				continue
+			}
+			done = append(done, d)
+			forget(d.Copy.ID)
+		}
+	}
+	if len(errs) > 0 {
+		return done, errors.New(strings.Join(errs, "; "))
+	}
+	return done, nil
+}
+
+func copyOf(c config.UndoCopy) Copy {
+	return Copy{ID: c.ID, Volume: c.Volume, Device: c.Device, Created: c.Created, Ours: true, Kind: "ABA"}
+}
+
+func forget(id string) {
+	update(func(u *config.UndoState) {
+		var keep []config.UndoCopy
+		for _, c := range u.Copies {
+			if c.ID != id {
+				keep = append(keep, c)
+			}
+		}
+		u.Copies = keep
+	})
+}
+
+// Vanished is ABA's copies that no longer exist (looked for cheaply), now
+// forgotten. evicted: Windows dropped them itself to make room (the oldest
+// went while the storage was full or the disk low), which is no alarm.
+func Vanished(sys System, cfg *config.Config) (gone []config.UndoCopy, evicted bool) {
+	own := ownCopies()
+	for _, c := range own {
+		if sys.Gone(copyOf(c)) {
+			gone = append(gone, c)
+		}
+	}
+	if len(gone) == 0 {
+		return nil, false
+	}
+	// The oldest ones only, while there was little room: Windows (or macOS)
+	// making room. Anything else (the newest, or all at once) is someone.
+	sort.Slice(own, func(i, j int) bool { return own[i].Created.Before(own[j].Created) })
+	oldest := true
+	for i, c := range own {
+		isGone := false
+		for _, g := range gone {
+			isGone = isGone || g.ID == c.ID
+		}
+		if isGone != (i < len(gone)) {
+			oldest = false
+		}
+	}
+	tight := false
+	if len(own) > len(gone) {
+		p := PolicyOf(cfg.Undo)
+		sp, err := sys.Space(gone[0].Volume)
+		if err == nil && sp.Total > 0 {
+			tight = sp.Free*100 < sp.Total*int64(p.FloorPercent+5) || sp.Known && sp.Max > 0 && sp.Used*100 > sp.Max*85
+		}
+	}
+	evicted = oldest && len(own) > len(gone) && (tight || MaxKeep > 0)
+	for _, g := range gone {
+		forget(g.ID)
+	}
+	update(func(u *config.UndoState) {
+		if !evicted {
+			u.Vanished = append(u.Vanished, gone...)
+			if len(u.Vanished) > 64 {
+				u.Vanished = u.Vanished[len(u.Vanished)-64:]
+			}
+		}
+	})
+	return gone, evicted
+}
+
+// HoldCopies keeps the copies a ransomware catch may need (see Hold).
+func HoldCopies(a *alerts.Alert, now time.Time) {
+	update(func(u *config.UndoState) { u.Copies = Hold(u.Copies, a.Time, a.ID, now.Add(HoldFor)) })
+}
+
+// ReleaseFor lets go of the copies held for alertID.
+func ReleaseFor(alertID string) {
+	update(func(u *config.UndoState) { u.Copies = Release(u.Copies, alertID) })
+}
+
+// TurnOff deletes all of ABA's copies and puts the shadow storage limits
+// back (where nobody else has come to rely on them since). It says what it
+// did, in lines.
+func TurnOff(sys System) ([]string, error) {
+	var lines, errs []string
+	st, err := config.LoadState()
+	if err != nil {
+		return nil, err
+	}
+	if st.Undo == nil {
+		return []string{"there were none"}, nil
+	}
+	n := 0
+	for _, c := range st.Undo.Copies {
+		if err := sys.Delete(copyOf(c)); err != nil {
+			errs = append(errs, err.Error())
+			continue
+		}
+		forget(c.ID)
+		n++
+	}
+	if n > 0 {
+		lines = append(lines, fmt.Sprintf("deleted ABA's %d cop%s", n, plural(n, "y", "ies")))
+	}
+	var keep []config.UndoStorage
+	for _, s := range st.Undo.Storage {
+		err := sys.Unlimit(s)
+		switch {
+		case errors.Is(err, ErrStorageGrew):
+			lines = append(lines, "Windows' shadow storage limit "+err.Error())
+		case err != nil:
+			errs = append(errs, err.Error())
+			keep = append(keep, s)
+		case !s.Created:
+			lines = append(lines, "put Windows' shadow storage limit back as it was")
+		}
+	}
+	update(func(u *config.UndoState) { u.Storage = keep })
+	if len(lines) == 0 {
+		lines = append(lines, "there were none")
+	}
+	if len(errs) > 0 {
+		return lines, errors.New(strings.Join(errs, "; "))
+	}
+	return lines, nil
+}
+
+func plural(n int, one, more string) string {
+	if n == 1 {
+		return one
+	}
+	return more
+}
+
+// All is every copy of the person's disks, ABA's marked as such, newest first.
+func All(sys System, u config.UserInfo) ([]Copy, error) {
+	vols, err := Volumes(sys, u)
+	if err != nil {
+		return nil, err
+	}
+	own := map[string]config.UndoCopy{}
+	for _, c := range ownCopies() {
+		own[strings.ToLower(c.ID)] = c
+	}
+	var out []Copy
+	for _, v := range vols {
+		cs, err := sys.List(v)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range cs {
+			if _, ok := own[strings.ToLower(c.ID)]; ok {
+				c.Ours, c.Kind = true, "ABA"
+			}
+			out = append(out, c)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Created.After(out[j].Created) })
+	return out, nil
+}
+
+// Window is when an alert's program ran: from its start to when it was
+// stopped. known: ABA knows when it started.
+func Window(a *alerts.Alert, now time.Time) (from, to time.Time, stopped, known bool) {
+	if a.Autopsy != nil && !a.Autopsy.ProcessStart.IsZero() {
+		from, known = a.Autopsy.ProcessStart, true
+	}
+	if a.Instant {
+		to, stopped = a.Time, true
+	}
+	for _, r := range a.Actions {
+		if r.OK && (r.Action == config.ActionFreeze || r.Action == config.ActionKill) && (to.IsZero() || r.Time.Before(to)) {
+			to, stopped = r.Time, true
+		}
+	}
+	if !stopped {
+		to = now
+	}
+	if !known {
+		from = a.Time
+		for _, b := range a.Baits {
+			if !b.Time.IsZero() && b.Time.Before(from) {
+				from = b.Time
+			}
+		}
+	}
+	return from, to, stopped, known
+}
+
+// Ransomware reports whether an alert is a ransomware or wiper catch.
+func Ransomware(a *alerts.Alert) bool {
+	return !a.Test && (a.Kind == alerts.KindWrite || a.Kind == alerts.KindDelete) && a.Tier == config.TierCritical
+}
+
+// Choose is the copy to restore volume from: the newest taken before
+// "before" (ABA's or the system's). ok false: none.
+func Choose(copies []Copy, volume string, before time.Time) (Copy, bool) {
+	var best Copy
+	ok := false
+	for _, c := range copies {
+		if strings.EqualFold(c.Volume, volume) && c.Created.Before(before) && (!ok || c.Created.After(best.Created)) {
+			best, ok = c, true
+		}
+	}
+	return best, ok
+}
+
+// Opened is a plan's copies, open; Close them when done.
+type Opened struct {
+	Readers map[string]Reader
+	Roots   []string
+}
+
+func (o *Opened) Close() {
+	for _, r := range o.Readers {
+		r.Close()
+	}
+}
+
+// Request is what a plan is asked for.
+type Request struct {
+	Alert *alerts.Alert // nil: no catch (From must then name a copy)
+	From  string        // a copy's ID ("" the automatic choice)
+	Only  []string
+	Now   time.Time
+}
+
+// PlanFor makes the plan for a request: which copy, which window, which
+// files. The copies it opened stay open in the returned Opened (for a
+// restore); close them.
+func PlanFor(sys System, cfg *config.Config, st *config.State, req Request) (*Plan, *Opened, error) {
+	if err := sys.Supported(); err != nil {
+		return nil, nil, err
+	}
+	roots, skip := Scope(cfg.User)
+	if len(roots) == 0 {
+		return nil, nil, errors.New("ABA doesn't know whose files to protect")
+	}
+	all, err := All(sys, cfg.User)
+	if err != nil {
+		return nil, nil, fmt.Errorf("listing the copies: %w", err)
+	}
+	p := &Plan{}
+	var pick func(vol string) (Copy, bool)
+	switch {
+	case req.From != "":
+		var chosen *Copy
+		for i := range all {
+			if strings.EqualFold(all[i].ID, req.From) || strings.EqualFold(strings.Trim(all[i].ID, "{}"), strings.Trim(req.From, "{}")) {
+				chosen = &all[i]
+			}
+		}
+		if chosen == nil {
+			return nil, nil, fmt.Errorf("there's no copy %q (see `aba undo list`)", req.From)
+		}
+		pick = func(vol string) (Copy, bool) { return *chosen, strings.EqualFold(vol, chosen.Volume) }
+		if req.Alert == nil {
+			p.Manual = true
+			p.From, p.To, p.Stopped = chosen.Created, req.Now, true
+		}
+	case req.Alert == nil:
+		return nil, nil, errors.New("say which copy to restore from (--from, see `aba undo list`)")
+	}
+	knownStart := true
+	if req.Alert != nil {
+		a := req.Alert
+		from, to, stopped, known := Window(a, req.Now)
+		knownStart = known
+		p.Alert, p.Program, p.From, p.To, p.Stopped = a.ID, a.ExeName(), from, to, stopped
+		if pick == nil {
+			pick = func(vol string) (Copy, bool) { return Choose(all, vol, from) }
+		}
+		if !known {
+			p.Notes = append(p.Notes, "ABA doesn't know when "+a.ExeName()+" started: everything that changed since the copy, up to when it was stopped, counts.")
+		}
+		if !stopped {
+			p.Notes = append(p.Notes, a.ExeName()+" wasn't stopped: end it first (Kill it), or it can damage the files again.")
+		}
+		if !Ransomware(a) {
+			p.Notes = append(p.Notes, "This catch isn't one of ransomware: only files that changed while it ran and look scrambled are restored.")
+		}
+	}
+	// Each root's copy, chosen up front.
+	chosen := map[string]Copy{}
+	var failed []string
+	for _, root := range roots {
+		v, err := sys.VolumeOf(root)
+		if err != nil {
+			continue
+		}
+		c, ok := pick(v)
+		if !ok {
+			failed = append(failed, root)
+			continue
+		}
+		chosen[root] = c
+		if !knownStart && c.Created.Before(p.From) {
+			p.From = c.Created // everything since that copy counts
+		}
+	}
+	op := &Opened{Readers: map[string]Reader{}, Roots: roots}
+	open := func(root string) (Copy, Reader) {
+		c, ok := chosen[root]
+		if !ok {
+			return Copy{}, nil
+		}
+		if rd := op.Readers[c.ID]; rd != nil {
+			return c, rd
+		}
+		rd, err := sys.Open(c)
+		if err != nil {
+			p.Notes = append(p.Notes, "Couldn't open the copy from "+c.Created.Local().Format("Jan 2 15:04")+": "+err.Error())
+			delete(chosen, root)
+			return Copy{}, nil
+		}
+		op.Readers[c.ID] = rd
+		return c, rd
+	}
+	bait := baitTest(st)
+	MakePlan(Input{Roots: roots, Skip: skip, Bait: bait, From: p.From, To: p.To, Manual: p.Manual, Only: req.Only, Open: open}, p)
+	if len(p.Copies) == 0 {
+		op.Close()
+		if len(failed) > 0 {
+			return p, nil, fmt.Errorf("there's no copy from before %s started (%s): ransomware undo can't bring these files back", p.Program, p.From.Local().Format("Jan 2 15:04"))
+		}
+		return p, nil, errors.New("no copy could be opened: " + strings.Join(p.Notes, " "))
+	}
+	if len(failed) > 0 {
+		p.Notes = append(p.Notes, "No copy from before it started for: "+strings.Join(failed, ", "))
+	}
+	return p, op, nil
+}
+
+// baitTest says whether a path is one of ABA's baits (or inside a folder
+// ABA made for one).
+func baitTest(st *config.State) func(string) bool {
+	files := map[string]bool{}
+	var dirs []string
+	if st != nil {
+		for _, bs := range st.Baits {
+			for _, f := range bs.Files {
+				files[paths.Key(f.Path)] = true
+			}
+			dirs = append(dirs, bs.CreatedDirs...)
+		}
+	}
+	return func(p string) bool {
+		if files[paths.Key(p)] {
+			return true
+		}
+		for _, d := range dirs {
+			if paths.Under(p, d) || paths.Same(p, d) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// Record writes what a restore did to ABA's data folder (undo/).
+func Record(o *Outcome) {
+	dir := filepath.Join(paths.DataDir(), "undo")
+	if os.MkdirAll(dir, 0o700) != nil {
+		return
+	}
+	name := "restore-" + o.At.Format("20060102-150405") + ".json"
+	if o.Alert != "" {
+		name = "restore-" + o.Alert + "-" + o.At.Format("20060102-150405") + ".json"
+	}
+	p := filepath.Join(dir, name)
+	b, err := json.MarshalIndent(o, "", "  ")
+	if err == nil && os.WriteFile(p, b, 0o600) == nil {
+		o.Record = p
+	}
+}
