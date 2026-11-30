@@ -357,9 +357,10 @@ func visibleText(s string) string {
 	return b.String()
 }
 
-// hiddenRune: a character that takes no room or looks like a plain space.
+// hiddenRune: a character that takes no room or looks like a plain space,
+// or that a terminal acts on (an escape sequence).
 func hiddenRune(r rune) bool {
-	return unicode.Is(unicode.Cf, r) || (unicode.IsSpace(r) && r != ' ') || r == 0x2800 || r == 0x3164 || r == 0x115F || r == 0x1160 || r == 0xFFA0
+	return unicode.Is(unicode.Cf, r) || unicode.IsControl(r) || (unicode.IsSpace(r) && r != ' ') || r == 0x2800 || r == 0x3164 || r == 0x115F || r == 0x1160 || r == 0xFFA0
 }
 
 // Section is one part of the report.
@@ -465,7 +466,7 @@ func programLines(a *alerts.Alert) []string {
 		out = append(out, "Other add-ons (DLLs) it had loaded, not Windows' own:")
 		for _, m := range p.Modules {
 			// (Two spaces between the parts: the report page shows them apart.)
-			l := "  " + visible(m.Path) + "  " + alerts.SignatureWord(&m.Signature)
+			l := "  " + visible(m.Path) + "  " + alerts.ModuleWord(m)
 			if !m.Signature.Valid && m.SHA256 != "" {
 				l += "  SHA-256 " + m.SHA256
 			}

@@ -117,21 +117,35 @@ type Hosted struct {
 	// didn't look at it. Missing: not where Windows would look.
 	Remote  bool `json:"remote,omitempty"`
 	Missing bool `json:"missing,omitempty"`
-	// Bait: it's one of ABA's baits (its ID): not hashed or checked.
-	Bait      string             `json:"bait,omitempty"`
+	// Bait: it's one of ABA's baits (its ID, matched by file, not by name):
+	// not read or checked.
+	Bait string `json:"bait,omitempty"`
+	// Skip says, in words, why ABA didn't look at the file though it's on
+	// this computer ("it's reached through a link", "another program is
+	// holding it"); "" when it did, or hasn't yet.
+	Skip string `json:"skip,omitempty"`
+	// Unchecked: worked out from the command line only (the alert went out
+	// before ABA looked for the file; it fills the rest in afterwards).
+	Unchecked bool               `json:"unchecked,omitempty"`
 	SHA256    string             `json:"sha256,omitempty"`
 	Signature *provenance.Result `json:"signature,omitempty"` // nil: not checked
 	Origin    *origin.Origin     `json:"origin,omitempty"`
+	// Cwd and UserSID are what the program ran in and as, for looking for
+	// the file once the alert is out (kept in memory only).
+	Cwd     string `json:"-"`
+	UserSID string `json:"-"`
 }
 
 // File reports whether h names a file on this computer that ABA looked at.
 func (h *Hosted) File() bool {
-	return h != nil && h.Path != "" && !h.Remote && !h.Missing && h.Bait == "" && h.Kind != "url" && h.Kind != "code"
+	return h != nil && h.Path != "" && !h.Remote && !h.Missing && !h.Unchecked && h.Skip == "" && h.Bait == "" && h.Kind != "url" && h.Kind != "code"
 }
 
-// Module is one add-on (DLL) loaded in a caught program.
+// Module is one add-on (DLL) loaded in a caught program, named by Windows
+// itself (the file mapped into its memory, not the program's own list).
 type Module struct {
 	Path      string            `json:"path"`
+	Skip      string            `json:"skip,omitempty"` // why ABA didn't look at it (see Hosted.Skip)
 	SHA256    string            `json:"sha256,omitempty"`
 	Signature provenance.Result `json:"signature"`
 }

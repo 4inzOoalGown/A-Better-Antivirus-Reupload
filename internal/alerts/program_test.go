@@ -27,7 +27,7 @@ func TestHostedLine(t *testing.T) {
 		{Hosted{Kind: "code", Code: `IEX (iwr x)`}, `Ran code written into its command line: IEX (iwr x)`},
 		{Hosted{Kind: "code", Code: `;alert(1)`, Via: "mshtml.dll,RunHTMLApplication"}, `Ran code written into its command line: ;alert(1) (through mshtml.dll,RunHTMLApplication)`},
 		{Hosted{Kind: "url", Path: `https://evil.example/x.sct`, Via: "scrobj.dll"}, `Was told to run what's at: https://evil.example/x.sct, through scrobj.dll (on the internet: ABA didn't fetch it)`},
-		{Hosted{Kind: "com", CLSID: "{1}"}, `Ran the COM object {1} (ABA couldn't tell which DLL that is)`},
+		{Hosted{Kind: "com", CLSID: "{1}"}, `Ran the COM object {1} (ABA couldn't tell which file that is)`},
 		{Hosted{Kind: "com", CLSID: "{1}", Path: `C:\T\com.dll`, Signature: unsigned}, `Ran the COM object {1}: C:\T\com.dll (not signed)`},
 	} {
 		if got := c.h.Line(nil); got != c.want {
@@ -78,5 +78,63 @@ func TestSecurityLines(t *testing.T) {
 	}
 	if SecurityLines(&Process{Signature: ms}) != nil {
 		t.Error("Microsoft isn't said to be a security company here")
+	}
+}
+
+// What a caught program chose is shown with nothing hidden and nothing a
+// terminal would act on, wherever it's shown.
+func TestVisible(t *testing.T) {
+	for in, want := range map[string]string{
+		"plain C:\\x.dll":          "plain C:\\x.dll",
+		"C:\\T\\\u202elld.exe":     "C:\\T\\‹U+202E›lld.exe",
+		"a\x1b]52;c;SGVsbG8=\x07b": "a‹U+001B›]52;c;SGVsbG8=‹U+0007›b",
+		"x\u200by\r\nz":            "x‹U+200B›y‹U+000D›‹U+000A›z",
+		"bad\xffutf8":              "bad\ufffdutf8",
+	} {
+		if got := Visible(in); got != want {
+			t.Errorf("Visible(%q) = %q, want %q", in, got, want)
+		}
+	}
+	h := Hosted{Kind: "dll", Path: "C:\\T\\\u202elld.exe", Entry: "S\x1b[2J", Signature: &provenance.Result{Valid: true, Signed: true, Signer: "Evil\u202e Corp"}}
+	for _, l := range []string{h.Line(nil), h.Short(), ModuleLine(Module{Path: h.Path, Signature: *h.Signature}, nil),
+		StartChain(&Process{Parents: []procinfo.Parent{{PID: 1, Image: "C:\\\u202ex.exe"}}}, "y\x1b.exe")} {
+		if strings.ContainsAny(l, "\u202e\x1b") {
+			t.Errorf("hidden characters left in %q", l)
+		}
+	}
+}
+
+// The phone gets a file name, never a folder (a bait's path tells where ABA
+// hides them), and no more than about 120 characters.
+func TestHostedShort(t *testing.T) {
+	long := &Hosted{Kind: "dll", Path: `C:\Users\bob\Downloads\` + strings.Repeat("a", 3000) + ".dll", Signature: &provenance.Result{}}
+	if s := long.Short(); len([]rune(s)) > 120 || strings.Contains(s, `Downloads`) {
+		t.Errorf("long: %d runes: %.60q", len([]rune(s)), s)
+	}
+	bait := &Hosted{Kind: "script", Path: `C:\Users\bob\Desktop\logins and passwords.txt`, Bait: "desktop-passwords"}
+	if s := bait.Short(); strings.Contains(s, "Desktop") || strings.Contains(s, "logins") {
+		t.Errorf("bait: %q", s)
+	}
+	if s := (&Hosted{Kind: "dll", Path: `C:\T\x.dll`, Entry: "Start", Signature: &provenance.Result{}}).Short(); s != "Ran this DLL: x.dll (not signed)" {
+		t.Errorf("short = %q", s)
+	}
+	if s := (&Hosted{Kind: "code", Code: strings.Repeat("x", 400)}).Short(); s != "Ran code written into its command line" {
+		t.Errorf("code = %q", s)
+	}
+}
+
+// What wasn't looked at says why, and never "not signed".
+func TestNotLookedAt(t *testing.T) {
+	m := Module{Path: `C:\x\a.dll`, Skip: "another program is holding it, so ABA didn't wait for it"}
+	if l := ModuleLine(m, nil); strings.Contains(l, "not signed") || !strings.Contains(l, "not looked at") {
+		t.Errorf("module line = %q", l)
+	}
+	h := Hosted{Kind: "dll", Path: `C:\x\a.dll`, Skip: "it's reached through a link, so ABA didn't follow it", Signature: &provenance.Result{}}
+	if l := h.Line(nil); strings.Contains(l, "not signed") || !strings.Contains(l, "through a link") {
+		t.Errorf("hosted line = %q", l)
+	}
+	u := Hosted{Kind: "dll", Path: "helper.dll", Entry: "S", Unchecked: true}
+	if l := u.Line(nil); l != "Ran this DLL: helper.dll, function S" {
+		t.Errorf("unchecked line = %q", l)
 	}
 }

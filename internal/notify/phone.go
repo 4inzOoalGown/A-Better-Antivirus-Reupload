@@ -106,12 +106,9 @@ func FromAlert(a *alerts.Alert) Message {
 			fmt.Fprintln(&b, o.Line(a.Process.Image))
 		}
 		if h := a.Process.Hosted; h != nil {
-			// (One line: code it was given is in the full report, not here.)
-			if h.Kind == "code" {
-				fmt.Fprintln(&b, h.Label())
-			} else {
-				fmt.Fprintln(&b, h.Line(nil))
-			}
+			// One short line: the file's name, never a folder (a bait's
+			// path says where ABA hides them), nothing it can hide in.
+			fmt.Fprintln(&b, h.Short())
 		}
 	}
 	for _, r := range a.Actions {

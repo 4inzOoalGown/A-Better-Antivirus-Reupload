@@ -38,7 +38,7 @@
     "payload": {
       "kind": "dll",
       "label": "Ran this DLL",
-      "line": "Ran this DLL: C:\\Users\\sam\\AppData\\Local\\Temp\\‮\u003csvg onload=alert(8)\u003e.dll, function \"\u003e\u003cimg src=x onerror=alert(9)\u003e (signed by Evil \u003cb\u003eCorp\u003c/b\u003e)",
+      "line": "Ran this DLL: C:\\Users\\sam\\AppData\\Local\\Temp\\‹U+202E›\u003csvg onload=alert(8)\u003e.dll, function \"\u003e\u003cimg src=x onerror=alert(9)\u003e (signed by Evil \u003cb\u003eCorp\u003c/b\u003e)",
       "path": "C:\\Users\\sam\\AppData\\Local\\Temp\\‮\u003csvg onload=alert(8)\u003e.dll",
       "entry": "\"\u003e\u003cimg src=x onerror=alert(9)\u003e",
       "signed": true,
@@ -52,9 +52,6 @@
         "signature": "not signed",
         "sha256": "\u003ci\u003ex\u003c/i\u003e"
       }
-    ],
-    "security": [
-      "Started by \u003cmarquee\u003e.exe, which is signed by \u003cs\u003eKaspersky\u003c/s\u003e Lab (Kaspersky, a security company). Security programs sometimes open files like this while they scan them. But a signed program can also be made to run someone else's code, so ABA didn't let it go for that: you decide."
     ]
   },
   "baits": [
@@ -93,12 +90,12 @@
   ],
   "trustForGood": true,
   "checklist": [
-    "Keep this PC offline. Don't log in to anything from it until it's cleaned.",
-    "From another device (your phone), change your passwords: email first (it resets everything else), then banking, then anything saved in this PC's browsers.",
+    "Keep this Mac offline. Don't log in to anything from it until it's cleaned.",
+    "From another device (your phone), change your passwords: email first (it resets everything else), then banking, then anything saved in this Mac's browsers.",
     "Log out everywhere: stolen browser cookies keep sessions alive after a password change. Use 'Sign out of all devices' for Google, Microsoft, Discord, Steam, Telegram (Settings \u003e Devices \u003e Terminate all), social media.",
-    "Crypto: move funds to a NEW wallet created on a clean device. Treat every seed phrase this PC has ever seen as burned.",
+    "Crypto: move funds to a NEW wallet created on a clean device. Treat every seed phrase this Mac has ever seen as burned.",
     "Turn on 2FA with an authenticator app (not SMS) for important accounts.",
-    "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.",
+    "Strongly consider erasing the Mac and reinstalling macOS (back up your documents, not your apps): stealers often drop more malware. At the least, remove anything you don't recognise from System Settings \u003e General \u003e Login Items.",
     "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/9f2c41d077ab03e5c1b6f28e4d9a0c73b5e18d2f6a4c90b7e3d1f5a8c2b6e41b"
   ],
   "todo": {
@@ -436,14 +433,13 @@
         "key": "program",
         "title": "The program",
         "lines": [
-          "Name: \u003cimg src=x onerror=alert(1)\u003e.exe (pid 9120)",
+          "Name: C:\\Users\\sam\\Downloads\\\u003cimg src=x onerror=alert(1)\u003e.exe (pid 9120)",
           "File: C:\\Users\\sam\\Downloads\\\u003cimg src=x onerror=alert(1)\u003e.exe",
           "Signature: unsigned",
           "Fingerprint (SHA-256): 9f2c41d077ab03e5c1b6f28e4d9a0c73b5e18d2f6a4c90b7e3d1f5a8c2b6e41b",
-          "Downloaded from: javascript:alert(3)//https://example.com/\"\u003e\u003cb\u003ebold\u003c/b\u003e (NitroGen-Free.exe)",
+          "Downloaded from: javascript:alert(3)//https://example.com/\"\u003e\u003cb\u003ebold\u003c/b\u003e (C:\\Users\\sam\\Downloads\\NitroGen-Free.exe)",
           "Ran this DLL: C:\\Users\\sam\\AppData\\Local\\Temp\\\"‹U+202E›\u003csvg onload=alert(8)\u003e.dll\", function \"\u003e\u003cimg src=x onerror=alert(9)\u003e (signed by Evil \u003cb\u003eCorp\u003c/b\u003e)",
-          "Started by: \u003cmarquee\u003e.exe → explorer.exe (pid 5124) → \u003cimg src=x onerror=alert(1)\u003e.exe",
-          "Started by \u003cmarquee\u003e.exe, which is signed by \u003cs\u003eKaspersky\u003c/s\u003e Lab (Kaspersky, a security company). Security programs sometimes open files like this while they scan them. But a signed program can also be made to run someone else's code, so ABA didn't let it go for that: you decide.",
+          "Started by: \u003cmarquee\u003e.exe → explorer.exe (pid 5124) → C:\\Users\\sam\\Downloads\\\u003cimg src=x onerror=alert(1)\u003e.exe",
           "Other add-ons (DLLs) it had loaded, not Windows' own:",
           "  C:\\Users\\sam\\AppData\\Local\\Temp\\\"‹U+200B›\u003cscript\u003ealert(10)\u003c\"/script\u003e.dll  not signed  SHA-256 \u003ci\u003ex\u003c/i\u003e",
           "Command line: \"\u003cscript\u003ealert('cmd')\u003c/script\u003e\" --x=\"\u003c/textarea\u003e\u003csvg onload=alert(2)\u003e\"",
@@ -457,7 +453,7 @@
           "Caught on Fri Nov 27 2026 at 14:02:07, the moment it opened the bait (stopped 120 ms after).",
           "Done: Froze it and 1 process(es) it started",
           "Done: Cut its internet",
-          "To answer it, type one of these in a command window opened as administrator (or answer ABA's first popup about it):",
+          "To answer it, type one of these in Terminal, with sudo in front (or answer ABA's first popup about it):",
           "aba kill dead  it's malware: end it (it stays cut off)",
           "aba trust dead  it's yours: undo everything and stop alerting about it",
           "aba resume dead  not sure: let it run again, without trusting it"

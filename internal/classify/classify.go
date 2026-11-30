@@ -176,38 +176,51 @@ func (c *Classifier) FileManager(image string) bool {
 // system's own maker (Microsoft on Windows, Apple on macOS).
 func OSVendorSigned(sig provenance.Result) bool { return sig.Valid && osVendor(sig.Signer) }
 
-// securityVendors are words in the signer names of security companies'
-// programs (antivirus, endpoint protection), with the name to show.
-var securityVendors = []struct{ word, name string }{
-	{"eset", "ESET"}, {"kaspersky", "Kaspersky"}, {"bitdefender", "Bitdefender"}, {"avast", "Avast"},
-	{"avg technologies", "AVG"}, {"gen digital", "Gen Digital (Norton, Avast, AVG)"}, {"nortonlifelock", "Norton"},
-	{"symantec", "Symantec"}, {"mcafee", "McAfee"}, {"sophos", "Sophos"}, {"trend micro", "Trend Micro"},
-	{"malwarebytes", "Malwarebytes"}, {"f-secure", "F-Secure"}, {"withsecure", "WithSecure"},
-	{"panda security", "Panda Security"}, {"g data", "G DATA"}, {"emsisoft", "Emsisoft"}, {"crowdstrike", "CrowdStrike"},
-	{"sentinelone", "SentinelOne"}, {"sentinel labs", "SentinelOne"}, {"webroot", "Webroot"}, {"avira", "Avira"},
-	{"check point software", "Check Point"}, {"palo alto networks", "Palo Alto Networks"}, {"fortinet", "Fortinet"},
-	{"comodo security", "Comodo"}, {"xcitium", "Xcitium"}, {"quick heal", "Quick Heal"}, {"k7 computing", "K7"},
-	{"bullguard", "BullGuard"}, {"vipre", "VIPRE"}, {"trellix", "Trellix"}, {"musarubra", "Trellix"},
-	{"cylance", "Cylance"}, {"carbon black", "Carbon Black"}, {"huorong", "Huorong"}, {"qihoo", "360"},
-	{"total defense", "Total Defense"}, {"zonealarm", "ZoneAlarm"}, {"heimdal", "Heimdal"}, {"acronis", "Acronis"},
+// securityVendors are the exact names security companies (antivirus and
+// endpoint protection makers) sign their programs with, as Windows shows a
+// signer, with the name to show. Exact, never a part of a name: "Preset
+// Software Ltd" has "eset" in it, "Big Data Inc." "g data". A name that
+// isn't listed just gets no sentence.
+var securityVendors = map[string]string{
+	"eset, spol. s r.o.": "ESET", "eset spol. s r.o.": "ESET",
+	"ao kaspersky lab": "Kaspersky", "kaspersky lab jsc": "Kaspersky", "kaspersky lab": "Kaspersky",
+	"bitdefender srl": "Bitdefender", "bitdefender s.r.l.": "Bitdefender",
+	"avast software s.r.o.": "Avast", "avg technologies usa, llc": "AVG", "avg technologies cz, s.r.o.": "AVG",
+	"gen digital inc.": "Gen Digital (Norton, Avast, AVG)", "nortonlifelock inc.": "Norton", "nortonlifelock inc": "Norton",
+	"symantec corporation": "Symantec",
+	"mcafee, llc":          "McAfee", "mcafee, inc.": "McAfee",
+	"sophos ltd": "Sophos", "sophos limited": "Sophos",
+	"trend micro, inc.": "Trend Micro", "trend micro inc.": "Trend Micro",
+	"malwarebytes inc": "Malwarebytes", "malwarebytes inc.": "Malwarebytes", "malwarebytes corporation": "Malwarebytes",
+	"f-secure corporation": "F-Secure", "withsecure oyj": "WithSecure",
+	"panda security s.l.": "Panda Security", "panda security s.l.u.": "Panda Security",
+	"g data cyberdefense ag": "G DATA", "g data software ag": "G DATA",
+	"emsisoft ltd": "Emsisoft", "emsisoft gmbh": "Emsisoft",
+	"crowdstrike, inc.": "CrowdStrike", "sentinelone inc.": "SentinelOne", "sentinel labs, inc.": "SentinelOne",
+	"webroot inc.": "Webroot", "webroot inc": "Webroot",
+	"avira operations gmbh & co. kg": "Avira", "avira operations gmbh": "Avira",
+	"check point software technologies ltd.": "Check Point", "palo alto networks": "Palo Alto Networks",
+	"palo alto networks, inc.": "Palo Alto Networks", "fortinet technologies (canada) ulc": "Fortinet", "fortinet inc": "Fortinet",
+	"comodo security solutions, inc.": "Comodo", "xcitium, inc.": "Xcitium",
+	"quick heal technologies limited": "Quick Heal", "k7 computing pvt ltd": "K7",
+	"bullguard ltd": "BullGuard", "vipre security group": "VIPRE",
+	"trellix, inc.": "Trellix", "musarubra us llc": "Trellix",
+	"cylance, inc.": "Cylance", "carbon black, inc.": "Carbon Black",
+	"beijing huorong network technology co., ltd.": "Huorong", "beijing qihu technology co., ltd.": "360",
+	"heimdal security a/s": "Heimdal", "acronis international gmbh": "Acronis",
 }
 
 // SecurityVendor is the security company (antivirus maker) that sig is a
-// valid signature of, by name ("" if none). It's for telling people, so
-// they can judge a catch: ABA never trusts anything for it (anyone can buy
-// a signature with a name of their choosing in it, but not one of these
-// names from the authorities that issue them).
+// valid signature of, by name ("" if none), going by the signer's exact
+// name (case and spacing aside). It's for telling people, so they can
+// judge a catch: ABA never trusts anything for it. (A certificate's name
+// is checked by whoever issued it, so an exact name is hard to get for
+// anyone but its company; a name that merely contains one isn't.)
 func SecurityVendor(sig provenance.Result) string {
 	if !sig.Valid || sig.Signer == "" {
 		return ""
 	}
-	s := strings.ToLower(sig.Signer)
-	for _, v := range securityVendors {
-		if strings.Contains(s, v.word) {
-			return v.name
-		}
-	}
-	return ""
+	return securityVendors[strings.Join(strings.Fields(strings.ToLower(sig.Signer)), " ")]
 }
 
 // Prelim is the instant verdict before the (slower) signature check, assuming

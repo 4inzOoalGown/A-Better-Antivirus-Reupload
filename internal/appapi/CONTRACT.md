@@ -141,12 +141,16 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
   PowerShell; `alert-host-program.json`) {kind (`dll|cpl|script|file|code|url|com`),
   label ("Ran this DLL"), line (all of it in words), path, entry (the
   function rundll32 called), code (kind `code`: code written into its command
-  line), note (why ABA didn't look at it, or that it's one of ABA's baits),
+  line), note (why ABA didn't look at it: on another computer, reached
+  through a link, held by another program, too big; or that it's one of
+  ABA's baits), unchecked (from the command line only so far: ABA looks for
+  the file a moment after the alert, then the alert changes),
   signed, signer, signature ("not signed", "signed by …"; "" not checked),
   sha256, origin {url, referrer, via, line}}, `modules[]` (the add-ons (DLLs)
   it had loaded that aren't Windows' own nor its own maker's, unsigned first,
-  at most 20; filled in a moment after the alert, while it's frozen) {path,
-  signed, signer, signature, sha256}, `modulesMore` (the ones left out),
+  at most 20; filled in a moment after the alert, while it's frozen; named
+  by Windows from what's mapped into it, not the program's own list) {path,
+  signed, signer, signature ("not looked at: …" when skip), sha256, skip}, `modulesMore` (the ones left out),
   `security[]` (sentences: a security company signed it, what it ran, or what
   started it; for the person to judge, nothing is trusted for it). Every
   string in `payload` and `modules` is the attacker's choice: text only.
