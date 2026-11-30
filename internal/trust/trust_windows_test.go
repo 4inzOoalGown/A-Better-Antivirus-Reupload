@@ -71,3 +71,16 @@ func TestSweeps(t *testing.T) {
 		t.Fatal("a Windows program that swept baits must never be trusted permanently")
 	}
 }
+
+// An unsigned program whose fingerprint the service hasn't read (held, too
+// big, not yet) isn't fingerprinted here (the popup and the app call this:
+// its file is the program's choice): it can't be trusted for good.
+func TestRuleNeverReadsTheFile(t *testing.T) {
+	a := &alerts.Alert{ID: "a2", Process: &alerts.Process{Image: `C:\Windows\System32\cmd.exe`}}
+	if r, why := Rule(a); why == "" || r.SHA256 != "" {
+		t.Fatalf("rule %+v, why %q: it read the file", r, why)
+	}
+	if OneClick(a) {
+		t.Fatal("one-click trust without a fingerprint")
+	}
+}
