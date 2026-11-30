@@ -8,15 +8,137 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  /* ---------- the page's language ----------
+     Each language has its own page (es/, pt-br/, fr/, de/: the same page, made by
+     scripts/sitei18n). The words this script writes are here, per language. */
+  const ROOT = document.documentElement.dataset.root || '';
+  const LANG = document.documentElement.lang || 'en';
+  const WORDS = {
+    en: {
+      copied: 'Copied', selectIt: 'Select it', copy: 'Copy',
+      frameTitle: 'ABA app demo (simulation, made-up data)',
+      noStart: "The live demo didn't start in this browser. The picture above is what it looks like.",
+      watching: 'Watching…', watch: 'Watch a stealer get caught', again: 'Watch it again',
+      sayCatching: 'A program called NitroGen-Free.exe is going through the files.',
+      sayCaught: 'Frozen. NitroGen-Free.exe opened the Discord login bait and ABA froze it 0.12 seconds later. Kill it is on the screen.',
+      sayKilled: 'Killed. The evidence is saved.',
+      saveData: 'Press the button to load the live demo (about 300 KB).',
+      calmAlt: "The ABA app's map of baits, all armed (green).",
+      frozenAt: 'Frozen 0.12 s after it opened the Discord login bait.',
+      kill: 'Kill it', killing: 'Killing…', frozen: 'Frozen.', killed: 'Killed.',
+      started: 'NitroGen-Free.exe just started. It’s going through your files…',
+      killedSay: 'Killed. Your baits are armed again.', mb: ' (1 MB)',
+    },
+    es: {
+      copied: 'Copiado', selectIt: 'Selecciónalo', copy: 'Copiar',
+      frameTitle: 'Demo de la app ABA (simulación, datos inventados)',
+      noStart: 'La demo en vivo no arrancó en este navegador. La imagen de arriba muestra cómo se ve.',
+      watching: 'Mirando…', watch: 'Ver cómo atrapa a un ladrón de datos', again: 'Verlo otra vez',
+      sayCatching: 'Un programa llamado NitroGen-Free.exe está revisando los archivos.',
+      sayCaught: 'Congelado. NitroGen-Free.exe abrió el cebo de inicio de sesión de Discord y ABA lo congeló 0,12 segundos después. En pantalla aparece Finalizarlo.',
+      sayKilled: 'Finalizado. Las pruebas quedan guardadas.',
+      saveData: 'Pulsa el botón para cargar la demo en vivo (unos 300 KB).',
+      calmAlt: 'El mapa de cebos de la app ABA, todos armados (en verde).',
+      frozenAt: 'Congelado 0,12 s después de abrir el cebo de inicio de sesión de Discord.',
+      kill: 'Finalizarlo', killing: 'Finalizando…', frozen: 'Congelado.', killed: 'Finalizado.',
+      started: 'NitroGen-Free.exe acaba de arrancar. Está revisando tus archivos…',
+      killedSay: 'Finalizado. Tus cebos vuelven a estar armados.', mb: ' (1 MB)',
+    },
+    'pt-BR': {
+      copied: 'Copiado', selectIt: 'Selecione', copy: 'Copiar',
+      frameTitle: 'Demonstração do app ABA (simulação, dados inventados)',
+      noStart: 'A demonstração ao vivo não abriu neste navegador. A imagem acima mostra como ela é.',
+      watching: 'Assistindo…', watch: 'Ver um ladrão de dados ser pego', again: 'Ver de novo',
+      sayCatching: 'Um programa chamado NitroGen-Free.exe está vasculhando os arquivos.',
+      sayCaught: 'Congelado. O NitroGen-Free.exe abriu a isca de login do Discord e o ABA o congelou 0,12 segundo depois. Encerrar está na tela.',
+      sayKilled: 'Encerrado. As evidências estão salvas.',
+      saveData: 'Toque no botão para carregar a demonstração ao vivo (cerca de 300 KB).',
+      calmAlt: 'O mapa de iscas do app ABA, todas armadas (em verde).',
+      frozenAt: 'Congelado 0,12 s depois de abrir a isca de login do Discord.',
+      kill: 'Encerrar', killing: 'Encerrando…', frozen: 'Congelado.', killed: 'Encerrado.',
+      started: 'O NitroGen-Free.exe acabou de começar. Ele está vasculhando seus arquivos…',
+      killedSay: 'Encerrado. Suas iscas estão armadas de novo.', mb: ' (1 MB)',
+    },
+    fr: {
+      copied: 'Copié', selectIt: 'Sélectionnez-le', copy: 'Copier',
+      frameTitle: 'Démo de l’app ABA (simulation, données inventées)',
+      noStart: 'La démo en direct n’a pas démarré dans ce navigateur. L’image ci-dessus montre à quoi elle ressemble.',
+      watching: 'En cours…', watch: 'Voir un voleur de données se faire prendre', again: 'Revoir',
+      sayCatching: 'Un programme nommé NitroGen-Free.exe fouille les fichiers.',
+      sayCaught: 'Gelé. NitroGen-Free.exe a ouvert l’appât de connexion Discord et ABA l’a gelé 0,12\u00a0seconde plus tard. Le bouton L’arrêter est à l’écran.',
+      sayKilled: 'Arrêté. Les preuves sont enregistrées.',
+      saveData: 'Appuyez sur le bouton pour charger la démo en direct (environ 300\u00a0Ko).',
+      calmAlt: 'La carte des appâts de l’app ABA, tous armés (en vert).',
+      frozenAt: 'Gelé 0,12\u00a0s après avoir ouvert l’appât de connexion Discord.',
+      kill: 'L’arrêter', killing: 'Arrêt…', frozen: 'Gelé.', killed: 'Arrêté.',
+      started: 'NitroGen-Free.exe vient de démarrer. Il fouille vos fichiers…',
+      killedSay: 'Arrêté. Vos appâts sont de nouveau armés.', mb: ' (1\u00a0Mo)',
+    },
+    de: {
+      copied: 'Kopiert', selectIt: 'Markieren', copy: 'Kopieren',
+      frameTitle: 'Demo der ABA-App (Simulation, erfundene Daten)',
+      noStart: 'Die Live-Demo ist in diesem Browser nicht gestartet. Das Bild oben zeigt, wie sie aussieht.',
+      watching: 'Läuft …', watch: 'Zusehen, wie ein Datendieb erwischt wird', again: 'Noch einmal ansehen',
+      sayCatching: 'Ein Programm namens NitroGen-Free.exe durchsucht die Dateien.',
+      sayCaught: 'Eingefroren. NitroGen-Free.exe hat den Discord-Login-Köder geöffnet, und ABA hat es 0,12 Sekunden später eingefroren. Beenden steht auf dem Bildschirm.',
+      sayKilled: 'Beendet. Die Beweise sind gespeichert.',
+      saveData: 'Drücken Sie den Knopf, um die Live-Demo zu laden (etwa 300 KB).',
+      calmAlt: 'Die Köderkarte der ABA-App, alle scharf (grün).',
+      frozenAt: '0,12 s nach dem Öffnen des Discord-Login-Köders eingefroren.',
+      kill: 'Beenden', killing: 'Wird beendet …', frozen: 'Eingefroren.', killed: 'Beendet.',
+      started: 'NitroGen-Free.exe ist gerade gestartet. Es durchsucht Ihre Dateien …',
+      killedSay: 'Beendet. Ihre Köder sind wieder scharf.', mb: ' (1 MB)',
+    },
+  };
+  const W = WORDS[LANG] || WORDS.en;
+
+  /* ---------- the language menu: Escape or a click elsewhere closes it ---------- */
+  const menu = $('[data-lang-menu]');
+  if (menu) {
+    document.addEventListener('click', e => { if (menu.open && !menu.contains(e.target)) menu.open = false; });
+    menu.addEventListener('keydown', e => { if (e.key === 'Escape' && menu.open) { menu.open = false; $('summary', menu).focus(); } });
+  }
+
+  /* ---------- "This page is also in …" ----------
+     On the English page only, for a browser that prefers a language the site
+     has (before English). Closed once, it stays closed. */
+  const HINT = {
+    es: ['Esta página también está en español.', 'Leer en español', 'es/', 'Cerrar'],
+    'pt-BR': ['Esta página também está em português.', 'Ler em português', 'pt-br/', 'Fechar'],
+    fr: ['Cette page existe aussi en français.', 'Lire en français', 'fr/', 'Fermer'],
+    de: ['Diese Seite gibt es auch auf Deutsch.', 'Auf Deutsch lesen', 'de/', 'Schließen'],
+  };
+  if (LANG === 'en') {
+    let want = null;
+    for (const l of navigator.languages || [navigator.language || '']) {
+      const x = String(l).toLowerCase();
+      if (x.startsWith('en')) break;
+      want = x.startsWith('pt') ? 'pt-BR' : HINT[x.slice(0, 2)] ? x.slice(0, 2) : null;
+      if (want) break;
+    }
+    let closed = false; try { closed = localStorage.getItem('aba.langHint') === 'closed'; } catch {}
+    if (want && !closed) {
+      const [text, go, href, close] = HINT[want];
+      const bar = document.createElement('div'); bar.className = 'lang-hint'; bar.lang = want;
+      const wrap = document.createElement('div'); wrap.className = 'wrap';
+      const p = document.createElement('p'); p.textContent = text + ' ';
+      const a = document.createElement('a'); a.href = href; a.hreflang = want; a.textContent = go; p.append(a);
+      const x = document.createElement('button'); x.type = 'button'; x.setAttribute('aria-label', close); x.textContent = '×';
+      x.addEventListener('click', () => { bar.remove(); try { localStorage.setItem('aba.langHint', 'closed'); } catch {} });
+      wrap.append(p, x); bar.append(wrap);
+      const top = $('header.top'); if (top) top.after(bar);
+    }
+  }
+
   /* ---------- copy buttons ---------- */
   for (const b of $$('[data-copy]')) {
     const code = document.getElementById(b.dataset.copy);
     if (!code || !navigator.clipboard) continue;
     b.hidden = false;
     b.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(code.textContent); b.textContent = 'Copied'; }
-      catch { b.textContent = 'Select it'; }
-      setTimeout(() => { b.textContent = 'Copy'; }, 1800);
+      try { await navigator.clipboard.writeText(code.textContent); b.textContent = W.copied; }
+      catch { b.textContent = W.selectIt; }
+      setTimeout(() => { b.textContent = W.copy; }, 1800);
     });
   }
 
@@ -69,8 +191,9 @@
       // Draw only as many pixels as are really on the screen.
       const pr = Math.max(.5, Math.min(2, Math.round(scale() * (devicePixelRatio || 1) * 100) / 100));
       frame = document.createElement('iframe');
-      frame.title = 'ABA app demo (simulation, made-up data)';
-      frame.src = 'app/?home=protected&pr=' + pr;
+      frame.title = W.frameTitle;
+      // (the site's language, and dark like the site)
+      frame.src = ROOT + 'app/?home=protected&theme=dark&lang=' + encodeURIComponent(LANG) + '&pr=' + pr;
       fit(); holder.append(frame);
       ready = new Promise(resolve => {
         const t0 = Date.now();
@@ -81,7 +204,7 @@
         };
         frame.addEventListener('load', check, { once: true });
       }).then(ok => {
-        if (!ok) { note.textContent = "The live demo didn't start in this browser. The picture above is what it looks like."; frame.remove(); frame = null; return false; }
+        if (!ok) { note.textContent = W.noStart; frame.remove(); frame = null; return false; }
         stage.classList.add('live'); awake(); watch();
         return true;
       });
@@ -102,8 +225,8 @@
         else if ((screen === 'caught' || screen === 'report') && al) now = 'caught';
         if (now === state) return; state = now;
         run.disabled = now === 'catching';
-        label.textContent = now === 'catching' ? 'Watching…' : now === 'idle' ? 'Watch a stealer get caught' : 'Watch it again';
-        say.textContent = { catching: 'A program called NitroGen-Free.exe is going through the files.', caught: 'Frozen. NitroGen-Free.exe opened the Discord login bait and ABA froze it 0.12 seconds later. Kill it is on the screen.', killed: 'Killed. The evidence is saved.' }[now] || '';
+        label.textContent = now === 'catching' ? W.watching : now === 'idle' ? W.watch : W.again;
+        say.textContent = { catching: W.sayCatching, caught: W.sayCaught, killed: W.sayKilled }[now] || '';
       }, 200);
     }
     function play() { const a = aba(), w = win(); if (a && w.__demoCatch) a.present(w.__demoCatch()); }
@@ -128,7 +251,7 @@
         for (const e of es) { visible = e.isIntersecting; if (visible && !save) load(); awake(); }
       }, { rootMargin: '300px 0px' }).observe(stage);
     }
-    if (save) note.textContent = 'Press the button to load the live demo (about 300 KB).';
+    if (save) note.textContent = W.saveData;
   }
 
   function phone(dp) {
@@ -140,33 +263,33 @@
     let state = 'idle', raf = 0;
 
     still.src = still.dataset.srcJs; // before it plays: the calm web
-    still.alt = "The ABA app's map of baits, all armed (green).";
+    still.alt = W.calmAlt;
     card.classList.add('wait'); run.hidden = false;
 
     const say = (text, tone = '') => { status.textContent = text; status.className = 'dp-status' + (tone ? ' ' + tone : ''); };
     function frozen() {
       state = 'caught';
-      say('Frozen 0.12 s after it opened the Discord login bait.', 'ice');
+      say(W.frozenAt, 'ice');
     }
     function reveal() {
-      card.classList.remove('wait'); kill.hidden = false; kill.disabled = false; killLabel.textContent = 'Kill it';
-      run.disabled = false; label.textContent = 'Watch it again';
+      card.classList.remove('wait'); kill.hidden = false; kill.disabled = false; killLabel.textContent = W.kill;
+      run.disabled = false; label.textContent = W.again;
     }
     function reset() {
       cancelAnimationFrame(raf); video.pause(); video.classList.remove('on');
-      still.src = still.dataset.srcJs; card.classList.add('wait'); head.textContent = 'Frozen.'; head.classList.remove('killed');
+      still.src = still.dataset.srcJs; card.classList.add('wait'); head.textContent = W.frozen; head.classList.remove('killed');
       result.hidden = true; kill.hidden = true; report.open = false; say('');
     }
     async function play() {
-      reset(); state = 'catching'; run.disabled = true; label.textContent = 'Watching…';
-      if (reduced) { still.src = 'media/catch-frozen.webp'; frozen(); reveal(); return; }
-      video.src = 'media/catch.mp4';
-      try { await video.play(); } catch { still.src = 'media/catch-frozen.webp'; frozen(); reveal(); return; }
+      reset(); state = 'catching'; run.disabled = true; label.textContent = W.watching;
+      if (reduced) { still.src = ROOT + 'media/catch-frozen.webp'; frozen(); reveal(); return; }
+      video.src = ROOT + 'media/catch.mp4';
+      try { await video.play(); } catch { still.src = ROOT + 'media/catch-frozen.webp'; frozen(); reveal(); return; }
       video.classList.add('on');
       let saidStart = false, saidFrozen = false;
       const tick = () => {
         const t = video.currentTime;
-        if (!saidStart && t > .8) { saidStart = true; say('NitroGen-Free.exe just started. It’s going through your files…', 'bad'); }
+        if (!saidStart && t > .8) { saidStart = true; say(W.started, 'bad'); }
         if (!saidFrozen && t > FREEZE) { saidFrozen = true; frozen(); }
         if (t > REVEAL || video.ended) { reveal(); return; }
         raf = requestAnimationFrame(tick);
@@ -176,16 +299,16 @@
     run.addEventListener('click', play);
     kill.addEventListener('click', async () => {
       if (state !== 'caught') return;
-      state = 'killing'; kill.disabled = true; killLabel.textContent = 'Killing…';
+      state = 'killing'; kill.disabled = true; killLabel.textContent = W.killing;
       await new Promise(r => setTimeout(r, 1100));
-      head.textContent = 'Killed.'; head.classList.add('killed');
+      head.textContent = W.killed; head.classList.add('killed');
       kill.hidden = true; result.hidden = false; state = 'killed';
-      say('Killed. Your baits are armed again.');
-      if (reduced) { still.src = 'media/catch-killed.webp'; video.classList.remove('on'); return; }
-      still.src = 'media/catch-frozen.webp'; // (under the video while the next clip loads)
-      video.src = 'media/kill.mp4';
-      try { await video.play(); video.classList.add('on'); } catch { still.src = 'media/catch-killed.webp'; video.classList.remove('on'); }
+      say(W.killedSay);
+      if (reduced) { still.src = ROOT + 'media/catch-killed.webp'; video.classList.remove('on'); return; }
+      still.src = ROOT + 'media/catch-frozen.webp'; // (under the video while the next clip loads)
+      video.src = ROOT + 'media/kill.mp4';
+      try { await video.play(); video.classList.add('on'); } catch { still.src = ROOT + 'media/catch-killed.webp'; video.classList.remove('on'); }
     });
-    if (save) label.textContent += ' (1 MB)';
+    if (save) label.textContent += W.mb;
   }
 })();

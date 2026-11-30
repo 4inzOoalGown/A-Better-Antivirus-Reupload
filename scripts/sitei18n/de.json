@@ -1,0 +1,472 @@
+{
+ "pairs": [
+  [
+   "<title>A Better Antivirus: detect and freeze all infostealers</title>",
+   "<title>A Better Antivirus: alle Infostealer erkennen und einfrieren</title>"
+  ],
+  [
+   "content=\"ABA plants fake passwords, wallets and app logins on your computer and freezes any program that opens one, usually within a tenth of a second. Free and open source for Windows, macOS and Linux. Keep Windows Defender on.\"",
+   "content=\"ABA legt gefälschte Passwörter, Wallets und App-Logins auf Ihrem Computer aus und friert jedes Programm ein, das eines davon öffnet, meist innerhalb einer Zehntelsekunde. Kostenlos und Open Source für Windows, macOS und Linux. Lassen Sie Windows Defender eingeschaltet.\""
+  ],
+  [
+   "<meta property=\"og:title\" content=\"A Better Antivirus: detect and freeze all infostealers\">",
+   "<meta property=\"og:title\" content=\"A Better Antivirus: alle Infostealer erkennen und einfrieren\">"
+  ],
+  [
+   "content=\"ABA plants fake passwords, wallets and app logins that your own apps never open, and freezes any program that reads one. Free and open source. Keep your antivirus on.\"",
+   "content=\"ABA legt gefälschte Passwörter, Wallets und App-Logins aus, die Ihre eigenen Apps nie öffnen, und friert jedes Programm ein, das eines davon liest. Kostenlos und Open Source. Lassen Sie Ihr Antivirenprogramm eingeschaltet.\""
+  ],
+  [
+   "content=\"The ABA app: a program frozen in a block of ice after it opened a fake Discord login.\"",
+   "content=\"Die ABA-App: ein Programm, eingefroren in einem Eisblock, nachdem es einen gefälschten Discord-Login geöffnet hat.\""
+  ],
+  [
+   ">Skip to content</a>",
+   ">Zum Inhalt springen</a>"
+  ],
+  [
+   "aria-label=\"A Better Antivirus, back to top\"",
+   "aria-label=\"A Better Antivirus, nach oben\""
+  ],
+  [
+   "<nav class=\"top-nav\" aria-label=\"Sections\">",
+   "<nav class=\"top-nav\" aria-label=\"Abschnitte\">"
+  ],
+  [
+   ">How it works</a>",
+   ">So funktioniert es</a>"
+  ],
+  [
+   "aria-label=\"Language: English\"",
+   "aria-label=\"Sprache: Deutsch\""
+  ],
+  [
+   "<a class=\"btn btn-sm\" href=\"#download\">Download</a>",
+   "<a class=\"btn btn-sm\" href=\"#download\">Herunterladen</a>"
+  ],
+  [
+   "Detect and freeze all <span class=\"ice-text\">infostealers</span>.",
+   "Alle <span class=\"ice-text\">Infostealer</span> erkennen und einfrieren."
+  ],
+  [
+   "<p class=\"lede\">Infostealers are malware that copy your saved passwords, crypto wallets and app logins, usually in seconds. ABA plants fake ones in the places they search. Your own apps have no reason to open them, so when a program does, ABA freezes it, usually within 0.1&nbsp;s.</p>",
+   "<p class=\"lede\">Infostealer sind Schadprogramme, die Ihre gespeicherten Passwörter, Krypto-Wallets und App-Logins kopieren, meist in Sekunden. ABA legt gefälschte davon dort aus, wo sie suchen. Ihre eigenen Apps haben keinen Grund, sie zu öffnen. Tut es ein Programm doch, friert ABA es ein, meist innerhalb von 0,1&nbsp;s.</p>"
+  ],
+  [
+   "</svg>\n          Download for Windows",
+   "</svg>\n          Für Windows herunterladen"
+  ],
+  [
+   ">See the demo</a>",
+   ">Demo ansehen</a>"
+  ],
+  [
+   "<p class=\"cta-note\">Free and open source. Windows 10 and 11. Early versions for <a href=\"#download\">macOS and Linux</a>.</p>",
+   "<p class=\"cta-note\">Kostenlos und Open Source. Windows 10 und 11. Frühe Versionen für <a href=\"#download\">macOS und Linux</a>.</p>"
+  ],
+  [
+   "<p class=\"defender\"><strong>Keep Windows Defender on.</strong> ABA doesn't replace it. Defender tries to stop malware before it runs; ABA catches the stealers that get past it.</p>",
+   "<p class=\"defender\"><strong>Lassen Sie Windows Defender eingeschaltet.</strong> ABA ersetzt ihn nicht. Defender versucht, Schadsoftware vor dem Start zu stoppen; ABA erwischt die Infostealer, die trotzdem durchkommen.</p>"
+  ],
+  [
+   "alt=\"The ABA app after a catch. A big “Frozen.” headline, and a program called NitroGen-Free.exe shown as a red virus inside a block of ice. ABA froze it 0.12 seconds after it opened a fake Discord login, and offers Kill it, Unfreeze once or It's mine.\"",
+   "alt=\"Die ABA-App nach einem Fang, auf Englisch. Eine große Überschrift „Frozen.“ und ein Programm namens NitroGen-Free.exe, dargestellt als rotes Virus in einem Eisblock. ABA hat es 0,12 Sekunden nach dem Öffnen eines gefälschten Discord-Logins eingefroren und bietet Beenden, Einmal auftauen oder Gehört mir an.\""
+  ],
+  [
+   "<figcaption>The ABA app, a moment after a catch.</figcaption>",
+   "<figcaption>Die ABA-App, kurz nach einem Fang.</figcaption>"
+  ],
+  [
+   "<h2 id=\"how-title\" class=\"sec-title\">How it works</h2>",
+   "<h2 id=\"how-title\" class=\"sec-title\">So funktioniert es</h2>"
+  ],
+  [
+   "<span class=\"step-n\">1</span>Fake data in the right places</h3>",
+   "<span class=\"step-n\">1</span>Falsche Daten an den richtigen Stellen</h3>"
+  ],
+  [
+   "<p>ABA plants fake passwords, wallets and app logins where stealers look. Your own apps have no reason to open them.</p>",
+   "<p>ABA legt gefälschte Passwörter, Wallets und App-Logins dort aus, wo Infostealer suchen. Ihre eigenen Apps haben keinen Grund, sie zu öffnen.</p>"
+  ],
+  [
+   "<span class=\"step-n\">2</span>A stealer reads one</h3>",
+   "<span class=\"step-n\">2</span>Ein Infostealer liest eines</h3>"
+  ],
+  [
+   "<p>For example, your fake crypto wallet file. The operating system tells ABA which program opened it.</p>",
+   "<p>Zum Beispiel Ihre gefälschte Krypto-Wallet-Datei. Das Betriebssystem teilt ABA mit, welches Programm sie geöffnet hat.</p>"
+  ],
+  [
+   "<span class=\"step-n\">3</span>ABA freezes it</h3>",
+   "<span class=\"step-n\">3</span>ABA friert es ein</h3>"
+  ],
+  [
+   "<p>Within about 0.1&nbsp;s. It cuts the program's internet and shows you what it touched. Most stealers collect first and upload last, so they're usually stopped before they send anything.</p>",
+   "<p>Innerhalb von etwa 0,1&nbsp;s. Es sperrt dem Programm das Internet und zeigt Ihnen, was es angefasst hat. Die meisten Infostealer sammeln zuerst und senden zuletzt, deshalb werden sie meist gestoppt, bevor sie etwas senden.</p>"
+  ],
+  [
+   "<p><strong>Also included: NetShield</strong> (Windows, macOS and Linux). It blocks malware, phishing and scam sites, and ads and trackers if you want, for every program on the computer, not only the browser. It stays off until you turn it on; ABA asks when you first set it up.</p>",
+   "<p><strong>Ebenfalls dabei: NetShield</strong> (Windows, macOS und Linux). Es sperrt Seiten mit Schadsoftware, Phishing und Betrug und auf Wunsch auch Werbung und Tracker, für jedes Programm auf dem Computer, nicht nur den Browser. Es bleibt aus, bis Sie es einschalten; ABA fragt bei der ersten Einrichtung danach.</p>"
+  ],
+  [
+   "<h2 id=\"demo-title\" class=\"sec-title\">See it catch a stealer</h2>",
+   "<h2 id=\"demo-title\" class=\"sec-title\">Sehen Sie, wie es einen Infostealer erwischt</h2>"
+  ],
+  [
+   "<p>A made-up “free Nitro” program, downloaded from a Discord chat, goes after your saved logins. This is the real ABA app, running on made-up data.</p>",
+   "<p>Ein erfundenes „Gratis-Nitro“-Programm aus einem Discord-Chat geht auf Ihre gespeicherten Logins los. Das ist die echte ABA-App, mit erfundenen Daten.</p>"
+  ],
+  [
+   "alt=\"The ABA app's home screen: “Protected”, 14 baits armed, shown as glowing gems on a green web, with labels such as Password list, MetaMask wallet and Discord login.\"",
+   "alt=\"Der Startbildschirm der ABA-App: „Geschützt“, 14 Köder scharf, dargestellt als leuchtende Edelsteine auf einem grünen Netz, beschriftet zum Beispiel mit Passwortliste, MetaMask-Wallet und Discord-Login.\""
+  ],
+  [
+   "<span class=\"sim-chip\">Simulation · made-up data</span>",
+   "<span class=\"sim-chip\">Simulation · erfundene Daten</span>"
+  ],
+  [
+   "<span data-demo-label>Watch a stealer get caught</span>",
+   "<span data-demo-label>Zusehen, wie ein Datendieb erwischt wird</span>"
+  ],
+  [
+   "<p class=\"demo-note\" data-demo-note>Then press Kill it, or open the full report. It's the whole app: click around. Nothing here touches your computer.</p>",
+   "<p class=\"demo-note\" data-demo-note>Drücken Sie dann Beenden oder öffnen Sie den vollständigen Bericht. Es ist die ganze App: Klicken Sie sich durch. Nichts hiervon berührt Ihren Computer.</p>"
+  ],
+  [
+   "alt=\"The ABA app's web of baits. A red virus, the program NitroGen-Free.exe, sits frozen inside a block of ice under the Discord login bait.\"",
+   "alt=\"Das Ködernetz der ABA-App. Ein rotes Virus, das Programm NitroGen-Free.exe, steckt eingefroren in einem Eisblock unter dem Discord-Login-Köder.\""
+  ],
+  [
+   "<span data-dp-label>Watch a stealer get caught</span>",
+   "<span data-dp-label>Zusehen, wie ein Datendieb erwischt wird</span>"
+  ],
+  [
+   "<h3 class=\"dp-h\" data-dp-h>Frozen.</h3>",
+   "<h3 class=\"dp-h\" data-dp-h>Eingefroren.</h3>"
+  ],
+  [
+   "<p class=\"dp-lede\"><b>NitroGen-Free.exe</b> opened your Discord login bait. ABA froze it <b class=\"icet\">0.12&nbsp;s</b> later and cut its internet.</p>",
+   "<p class=\"dp-lede\"><b>NitroGen-Free.exe</b> hat Ihren Discord-Login-Köder geöffnet. ABA hat es <b class=\"icet\">0,12&nbsp;s</b> später eingefroren und ihm das Internet gesperrt.</p>"
+  ],
+  [
+   "<span>Unsigned. Downloaded from a Discord chat, ran from your Downloads folder.</span>",
+   "<span>Nicht signiert. Aus einem Discord-Chat heruntergeladen, aus Ihrem Download-Ordner gestartet.</span>"
+  ],
+  [
+   "<p><b>It opened your real Chrome cookies, but nothing left this PC.</b> It packed them into a zip with the Discord bait, and was frozen before it sent anything.</p>",
+   "<p><b>Es hat Ihre echten Chrome-Cookies geöffnet, aber nichts hat diesen PC verlassen.</b> Es hat sie mit dem Discord-Köder in ein Zip gepackt und wurde eingefroren, bevor es etwas gesendet hat.</p>"
+  ],
+  [
+   "aria-label=\"The two seconds that mattered\"",
+   "aria-label=\"Die zwei Sekunden, auf die es ankam\""
+  ],
+  [
+   "<span class=\"tl-t\">−1.8&nbsp;s</span><span>Read your real Chrome cookies</span>",
+   "<span class=\"tl-t\">−1,8&nbsp;s</span><span>Hat Ihre echten Chrome-Cookies gelesen</span>"
+  ],
+  [
+   "<span class=\"tl-t\">−1.6&nbsp;s</span><span>Looked up where you are (ip-api.com)</span>",
+   "<span class=\"tl-t\">−1,6&nbsp;s</span><span>Hat nachgesehen, wo Sie sind (ip-api.com)</span>"
+  ],
+  [
+   "<span>Opened the Discord login bait</span>",
+   "<span>Hat den Discord-Login-Köder geöffnet</span>"
+  ],
+  [
+   "<span class=\"tl-t\">+0.12&nbsp;s</span><span>Frozen. Internet cut.</span>",
+   "<span class=\"tl-t\">+0,12&nbsp;s</span><span>Eingefroren. Internet gesperrt.</span>"
+  ],
+  [
+   "<span data-dp-kill-label>Kill it</span>",
+   "<span data-dp-kill-label>Beenden</span>"
+  ],
+  [
+   "hidden>Killed NitroGen-Free.exe. The evidence is saved.</p>",
+   "hidden>NitroGen-Free.exe beendet. Die Beweise sind gespeichert.</p>"
+  ],
+  [
+   "<summary>See the full report</summary>",
+   "<summary>Vollständigen Bericht ansehen</summary>"
+  ],
+  [
+   "<h4>Do these now, from another device</h4>",
+   "<h4>Tun Sie das jetzt, von einem anderen Gerät aus</h4>"
+  ],
+  [
+   "<li>Kill NitroGen-Free.exe. Killing it ends it for good and keeps the evidence.</li>",
+   "<li>Beenden Sie NitroGen-Free.exe. Beenden stoppt es endgültig und bewahrt die Beweise.</li>"
+  ],
+  [
+   "<li>Sign out of every site in Chrome. Stolen cookies let someone be you without a password; signing out makes them useless.</li>",
+   "<li>Melden Sie sich in Chrome bei allen Websites ab. Mit gestohlenen Cookies kann sich jemand ohne Passwort als Sie ausgeben; das Abmelden macht sie nutzlos.</li>"
+  ],
+  [
+   "<li>Change your Discord password, then log out all other sessions.</li>",
+   "<li>Ändern Sie Ihr Discord-Passwort und melden Sie dann alle anderen Sitzungen ab.</li>"
+  ],
+  [
+   "<h4>Where it was sending</h4>",
+   "<h4>Wohin es senden wollte</h4>"
+  ],
+  [
+   "<p>A Discord webhook, found in its memory. The thief reads whatever is sent there.</p>",
+   "<p>Ein Discord-Webhook, gefunden in seinem Speicher. Der Dieb liest alles, was dorthin gesendet wird.</p>"
+  ],
+  [
+   "<h4>The zip it was packing</h4>",
+   "<h4>Das Zip, das es gepackt hat</h4>"
+  ],
+  [
+   ": a copy of your real file</li>",
+   ": eine Kopie Ihrer echten Datei</li>"
+  ],
+  [
+   ": the bait. Fake, nothing lost.</li>",
+   ": der Köder. Gefälscht, nichts verloren.</li>"
+  ],
+  [
+   "<h4>What ABA did</h4>",
+   "<h4>Was ABA getan hat</h4>"
+  ],
+  [
+   "<p>Froze it and the program it started, 0.12&nbsp;s after it opened the bait. Cut its internet. Saved its memory as evidence.</p>",
+   "<p>Hat es und das Programm, das es gestartet hat, 0,12&nbsp;s nach dem Öffnen des Köders eingefroren. Hat ihm das Internet gesperrt. Hat seinen Speicher als Beweis gesichert.</p>"
+  ],
+  [
+   ">Download the video (MP4, 11 MB)</a>",
+   ">Video herunterladen (MP4, 11 MB)</a>"
+  ],
+  [
+   "<h3>A real stealer, recorded</h3>",
+   "<h3>Ein echter Infostealer, aufgezeichnet</h3>"
+  ],
+  [
+   "<p id=\"proof-text\">A real Discord token stealer, disguised as a game, on a Windows 11 test machine with Defender switched off. It went for a fake Discord token. ABA froze it 158&nbsp;ms later. 47 seconds, music only.</p>",
+   "<p id=\"proof-text\">Ein echter Discord-Token-Dieb, als Spiel getarnt, auf einem Windows-11-Testrechner mit ausgeschaltetem Defender. Er wollte an ein gefälschtes Discord-Token. ABA hat ihn 158&nbsp;ms später eingefroren. 47 Sekunden, nur Musik.</p>"
+  ],
+  [
+   "<summary>Read what happens in the video</summary>",
+   "<summary>Lesen, was im Video passiert</summary>"
+  ],
+  [
+   "<li>Text on a black screen: “This is a real Discord token stealer. Windows Defender is off.”</li>",
+   "<li>Text auf schwarzem Bildschirm, auf Englisch: „This is a real Discord token stealer. Windows Defender is off.“ (Das ist ein echter Discord-Token-Dieb. Windows Defender ist aus.)</li>"
+  ],
+  [
+   "<li>ABA is installed on a Windows 11 test machine. Setup ends with 18 baits planted.</li>",
+   "<li>ABA wird auf einem Windows-11-Testrechner installiert. Die Installation endet mit 18 ausgelegten Ködern.</li>"
+  ],
+  [
+   "<li>A file that looks like a game, zombiesurvival.jar, is double-clicked.</li>",
+   "<li>Eine Datei, die wie ein Spiel aussieht, zombiesurvival.jar, wird doppelt angeklickt.</li>"
+  ],
+  [
+   "<li>About two seconds later a popup appears: the program opened the Discord token bait, and ABA froze it 158&nbsp;ms later.</li>",
+   "<li>Etwa zwei Sekunden später erscheint ein Hinweis: Das Programm hat den Discord-Token-Köder geöffnet, und ABA hat es 158&nbsp;ms später eingefroren.</li>"
+  ],
+  [
+   "<li>“Kill it” is clicked. ABA's report shows what the program read and what launched it, and ends with “frozen, then killed”.</li>",
+   "<li>„Kill it“ (Beenden) wird angeklickt. ABAs Bericht zeigt, was das Programm gelesen hat und was es gestartet hat, und endet mit „frozen, then killed“ (eingefroren, dann beendet).</li>"
+  ],
+  [
+   "<li>Closing text: “A Better Antivirus. Free and open source.”</li>",
+   "<li>Schlusstext: „A Better Antivirus. Free and open source.“ (Kostenlos und Open Source.)</li>"
+  ],
+  [
+   "<h2 id=\"get-title\" class=\"sec-title\">Install</h2>",
+   "<h2 id=\"get-title\" class=\"sec-title\">Installieren</h2>"
+  ],
+  [
+   "<p class=\"sec-sub\">Free. No account, no telemetry. Setup takes about a minute.</p>",
+   "<p class=\"sec-sub\">Kostenlos. Kein Konto, keine Telemetrie. Die Installation dauert etwa eine Minute.</p>"
+  ],
+  [
+   "<span class=\"tag\">10 and 11</span>",
+   "<span class=\"tag\">10 und 11</span>"
+  ],
+  [
+   "<span class=\"tag tag-you\" hidden>Your system</span>",
+   "<span class=\"tag tag-you\" hidden>Ihr System</span>"
+  ],
+  [
+   "</svg>\n          Download ABA-Setup.exe",
+   "</svg>\n          ABA-Setup.exe herunterladen"
+  ],
+  [
+   "<p class=\"fine\">One installer for x64 and Arm. It asks no questions: it plants the recommended baits and opens the app. The app's short tour offers phone alerts, NetShield and a safe test, so you can watch it work.</p>",
+   "<p class=\"fine\">Ein Installer für x64 und Arm. Er stellt keine Fragen: Er legt die empfohlenen Köder aus und öffnet die App. Die kurze Tour der App bietet Handy-Benachrichtigungen, NetShield und einen sicheren Test an, damit Sie es arbeiten sehen.</p>"
+  ],
+  [
+   "<p><strong>Windows will warn you first.</strong> The installer isn't code-signed yet, so SmartScreen says the publisher is unknown. Click <b>More info</b>, check the app is <code>ABA-Setup.exe</code>, then click <b>Run anyway</b>.</p>",
+   "<p><strong>Windows warnt Sie zuerst.</strong> Der Installer ist noch nicht codesigniert, deshalb meldet SmartScreen einen unbekannten Herausgeber. Klicken Sie auf <b>Weitere Informationen</b>, prüfen Sie, dass die App <code>ABA-Setup.exe</code> ist, und klicken Sie dann auf <b>Trotzdem ausführen</b>.</p>"
+  ],
+  [
+   "<summary>Check the file before you run it</summary>",
+   "<summary>Datei vor dem Start prüfen</summary>"
+  ],
+  [
+   "<p>Find the line for <code>ABA-Setup.exe</code> in <a href=\"https://github.com/vulnix0x4/a-better-antivirus/releases/latest/download/SHA256SUMS.txt\">SHA256SUMS.txt</a>, then run this in PowerShell. It only reads the file. The two must match.</p>",
+   "<p>Suchen Sie die Zeile für <code>ABA-Setup.exe</code> in <a href=\"https://github.com/vulnix0x4/a-better-antivirus/releases/latest/download/SHA256SUMS.txt\">SHA256SUMS.txt</a> und führen Sie dann dies in PowerShell aus. Es liest die Datei nur. Beide Werte müssen übereinstimmen.</p>"
+  ],
+  [
+   "aria-label=\"PowerShell command\"",
+   "aria-label=\"PowerShell-Befehl\""
+  ],
+  [
+   " hidden>Copy</button>",
+   " hidden>Kopieren</button>"
+  ],
+  [
+   "<p>On PCs with Smart App Control on, Windows may block the installer outright. Then ABA can't be installed there for now; don't turn Smart App Control off for it.</p>",
+   "<p>Auf PCs mit eingeschalteter intelligenter App-Steuerung kann Windows den Installer ganz blockieren. Dann lässt sich ABA dort vorerst nicht installieren; schalten Sie die intelligente App-Steuerung dafür nicht aus.</p>"
+  ],
+  [
+   "<span class=\"tag\">14 or newer</span>",
+   "<span class=\"tag\">14 oder neuer</span>"
+  ],
+  [
+   "<span class=\"tag tag-early\">Early</span>",
+   "<span class=\"tag tag-early\">Früh</span>"
+  ],
+  [
+   ">Download ABA-macOS.pkg</a>",
+   ">ABA-macOS.pkg herunterladen</a>"
+  ],
+  [
+   "<p class=\"fine\">Apple silicon and Intel. Not code-signed: the first time, open it from System Settings → Privacy &amp; Security → Open Anyway. Then give “File Access Monitor” Full Disk Access there. The desktop app, ABA, goes in Applications.</p>",
+   "<p class=\"fine\">Apple Silicon und Intel. Nicht codesigniert: Öffnen Sie es beim ersten Mal über Systemeinstellungen → Datenschutz &amp; Sicherheit → Dennoch öffnen. Geben Sie „File Access Monitor“ dort danach Festplattenvollzugriff. Die Desktop-App, ABA, kommt in den Ordner Programme.</p>"
+  ],
+  [
+   "aria-label=\"Terminal command\"",
+   "aria-label=\"Terminal-Befehl\""
+  ],
+  [
+   "<p class=\"fine\">Checks the release signature before it runs anything (<a href=\"https://github.com/vulnix0x4/a-better-antivirus/blob/main/install.sh\">read the script</a>). Also as .deb, .rpm and a tarball on <a href=\"https://github.com/vulnix0x4/a-better-antivirus/releases/latest\">GitHub</a>. All of them include the desktop app, which needs WebKitGTK 4.1 (Ubuntu 22.04+, Debian 12+, Fedora 39+).</p>",
+   "<p class=\"fine\">Prüft die Signatur der Version, bevor irgendetwas läuft (<a href=\"https://github.com/vulnix0x4/a-better-antivirus/blob/main/install.sh\">Skript lesen</a>). Auch als .deb, .rpm und Tarball auf <a href=\"https://github.com/vulnix0x4/a-better-antivirus/releases/latest\">GitHub</a>. Alle enthalten die Desktop-App, die WebKitGTK 4.1 braucht (Ubuntu 22.04+, Debian 12+, Fedora 39+).</p>"
+  ],
+  [
+   "<p class=\"rule\"><strong>After installing:</strong> don't open the bait files yourself. ABA treats that like a stealer. The app shows what's inside one safely.</p>",
+   "<p class=\"rule\"><strong>Nach der Installation:</strong> Öffnen Sie die Köderdateien nicht selbst. ABA behandelt das wie einen Infostealer. Die App zeigt Ihnen gefahrlos, was in einer steckt.</p>"
+  ],
+  [
+   "<h2 id=\"faq-title\" class=\"sec-title\">FAQ</h2>",
+   "<h2 id=\"faq-title\" class=\"sec-title\">Häufige Fragen</h2>"
+  ],
+  [
+   "<summary>Is it an antivirus? Do I still need Defender?</summary>",
+   "<summary>Ist es ein Antivirenprogramm? Brauche ich Defender noch?</summary>"
+  ],
+  [
+   "<p>Keep Defender on. The name is a joke. An antivirus tries to stop malware before it runs; ABA is for the moment something got past it and starts going through your files. They do different jobs.</p>",
+   "<p>Lassen Sie Defender eingeschaltet. Der Name ist ein Scherz. Ein Antivirenprogramm versucht, Schadsoftware vor dem Start zu stoppen; ABA ist für den Moment, in dem doch etwas durchgekommen ist und Ihre Dateien durchsucht. Sie erledigen verschiedene Aufgaben.</p>"
+  ],
+  [
+   "<summary>What can't it catch?</summary>",
+   "<summary>Was kann es nicht erwischen?</summary>"
+  ],
+  [
+   "<p>A stealer that never touches a bait. One that takes only your real browser data and nothing else can slip past. A very fast one may send something before it's frozen, and malware already running as administrator can switch ABA off. <a href=\"https://github.com/vulnix0x4/a-better-antivirus#honest-limitations\">All the limits, in plain words.</a></p>",
+   "<p>Einen Infostealer, der nie einen Köder anfasst. Einer, der nur Ihre echten Browserdaten nimmt und sonst nichts, kann durchrutschen. Ein sehr schneller kann etwas senden, bevor er eingefroren ist, und Schadsoftware, die schon mit Administratorrechten läuft, kann ABA ausschalten. <a href=\"https://github.com/vulnix0x4/a-better-antivirus#honest-limitations\">Alle Grenzen, in einfachen Worten (auf Englisch).</a></p>"
+  ],
+  [
+   "<summary>Will it slow my PC down?</summary>",
+   "<summary>Macht es meinen PC langsamer?</summary>"
+  ],
+  [
+   "<p>No. On Windows it uses about 0.4% of one CPU core while idle (measured). There's no kernel driver and no file scanning: the operating system tells ABA when a bait is opened.</p>",
+   "<p>Nein. Unter Windows braucht es im Leerlauf etwa 0,4 % eines CPU-Kerns (gemessen). Es gibt keinen Kerneltreiber und keinen Dateiscan: Das Betriebssystem meldet ABA, wenn ein Köder geöffnet wird.</p>"
+  ],
+  [
+   "<summary>What if it freezes one of my own apps?</summary>",
+   "<summary>Was, wenn es eine meiner eigenen Apps einfriert?</summary>"
+  ],
+  [
+   "<p>Backup and search tools sometimes open a bait. Click <b>It's mine</b> and ABA leaves that program alone from then on. Signed, installed software is usually just noted quietly, without a freeze.</p>",
+   "<p>Sicherungs- und Suchprogramme öffnen manchmal einen Köder. Klicken Sie auf <b>Gehört mir</b>, und ABA lässt dieses Programm ab dann in Ruhe. Signierte, installierte Software wird meist nur still notiert, ohne Einfrieren.</p>"
+  ],
+  [
+   "<summary>Does it send my data anywhere?</summary>",
+   "<summary>Sendet es meine Daten irgendwohin?</summary>"
+  ],
+  [
+   "<p>No telemetry. It only goes online for phone alerts if you set them up, canary tokens if you opt in, a daily update check with GitHub if automatic updates are on, and, with NetShield on, a daily download of its block lists. This site loads nothing from anywhere else either.</p>",
+   "<p>Keine Telemetrie. Es geht nur online für Handy-Benachrichtigungen, wenn Sie sie einrichten, für Canary Tokens, wenn Sie sie aktivieren, für eine tägliche Update-Prüfung bei GitHub, wenn automatische Updates an sind, und mit eingeschaltetem NetShield für einen täglichen Download seiner Sperrlisten. Auch diese Website lädt nichts von anderswo.</p>"
+  ],
+  [
+   "<summary>What is NetShield?</summary>",
+   "<summary>Was ist NetShield?</summary>"
+  ],
+  [
+   "<p>A site blocker built into ABA, on Windows, macOS and Linux. Name lookups go through ABA's service, which blocks the sites on the lists you pick and passes everything else to your usual DNS servers. Your internet keeps working if ABA stops. A browser set to its own encrypted DNS bypasses it. <a href=\"https://github.com/vulnix0x4/a-better-antivirus/blob/main/docs/netshield.md\">How it works</a>.</p>",
+   "<p>Ein in ABA eingebauter Website-Blocker, unter Windows, macOS und Linux. Namensabfragen laufen über ABAs Dienst, der die Seiten auf den von Ihnen gewählten Listen sperrt und alles andere an Ihre üblichen DNS-Server weitergibt. Ihr Internet funktioniert weiter, wenn ABA stoppt. Ein Browser mit eigenem verschlüsseltem DNS umgeht es. <a href=\"https://github.com/vulnix0x4/a-better-antivirus/blob/main/docs/netshield.md\">So funktioniert es (auf Englisch)</a>.</p>"
+  ],
+  [
+   "<summary>What is famsvc.exe?</summary>",
+   "<summary>Was ist famsvc.exe?</summary>"
+  ],
+  [
+   "<p>ABA's background service, “File Access Monitor”: a copy of <code>aba.exe</code> in <code>C:\\Program Files\\File Access Monitor</code>. It has a neutral name so stealers don't spot it. Its file properties name A Better Antivirus, and its SHA-256 matches the release's <code>SHA256SUMS.txt</code>.</p>",
+   "<p>ABAs Hintergrunddienst, „File Access Monitor“: eine Kopie von <code>aba.exe</code> in <code>C:\\Program Files\\File Access Monitor</code>. Er hat einen neutralen Namen, damit Infostealer ihn nicht erkennen. Seine Dateieigenschaften nennen A Better Antivirus, und sein SHA-256 stimmt mit der <code>SHA256SUMS.txt</code> der Version überein.</p>"
+  ],
+  [
+   "<summary>Is it really free?</summary>",
+   "<summary>Ist es wirklich kostenlos?</summary>"
+  ],
+  [
+   "<p>Yes. It's open source under the MIT license, with no paid version. <a href=\"https://github.com/vulnix0x4/a-better-antivirus\">Read every line on GitHub.</a></p>",
+   "<p>Ja. Es ist Open Source unter der MIT-Lizenz, ohne Bezahlversion. <a href=\"https://github.com/vulnix0x4/a-better-antivirus\">Jede Zeile auf GitHub lesen.</a></p>"
+  ],
+  [
+   "<summary>How do I remove it?</summary>",
+   "<summary>Wie entferne ich es?</summary>"
+  ],
+  [
+   "<p>On Windows, like any other app, from Installed apps. On macOS and Linux, with <code>sudo aba uninstall</code>. It removes its baits and everything else it added. Your alert history is kept unless you ask for it to go too.</p>",
+   "<p>Unter Windows wie jede andere App, über Installierte Apps. Unter macOS und Linux mit <code>sudo aba uninstall</code>. Es entfernt seine Köder und alles andere, was es hinzugefügt hat. Ihr Benachrichtigungsverlauf bleibt, außer Sie möchten, dass er auch gelöscht wird.</p>"
+  ],
+  [
+   "<h2 id=\"support-title\">Support ABA</h2>",
+   "<h2 id=\"support-title\">ABA unterstützen</h2>"
+  ],
+  [
+   "<p>ABA is free and built in spare time. If it's useful to you, you can support it on Ko-fi or GitHub Sponsors.</p>",
+   "<p>ABA ist kostenlos und entsteht in der Freizeit. Wenn es Ihnen nützt, können Sie es über Ko-fi oder GitHub Sponsors unterstützen.</p>"
+  ],
+  [
+   "<span class=\"btn-sub\">card or PayPal</span>",
+   "<span class=\"btn-sub\">Karte oder PayPal</span>"
+  ],
+  [
+   "<p>Free, open-source protection against infostealers. Use it alongside Windows Defender.</p>",
+   "<p>Kostenloser Open-Source-Schutz vor Infostealern. Zusammen mit Windows Defender verwenden.</p>"
+  ],
+  [
+   "<nav aria-label=\"Project links\">",
+   "<nav aria-label=\"Projekt-Links\">"
+  ],
+  [
+   ">Releases</a>",
+   ">Versionen</a>"
+  ],
+  [
+   ">Changelog</a>",
+   ">Änderungsprotokoll</a>"
+  ],
+  [
+   ">Security policy</a>",
+   ">Sicherheitsrichtlinie</a>"
+  ],
+  [
+   ">License (MIT)</a>",
+   ">Lizenz (MIT)</a>"
+  ],
+  [
+   ">Report a bug</a>",
+   ">Fehler melden</a>"
+  ],
+  [
+   "<p class=\"foot-fine\">Windows and Microsoft Defender are trademarks of Microsoft. ABA is an independent project, not affiliated with Microsoft. Fonts: Bricolage Grotesque and Geist (<a href=\"fonts/LICENSE-geist.txt\">SIL Open Font License</a>).</p>",
+   "<p class=\"foot-fine\">Windows und Microsoft Defender sind Marken von Microsoft. ABA ist ein unabhängiges Projekt ohne Verbindung zu Microsoft. Schriften: Bricolage Grotesque und Geist (<a href=\"fonts/LICENSE-geist.txt\">SIL Open Font License</a>). Die verlinkten GitHub-Seiten sind auf Englisch.</p>"
+  ]
+ ]
+}

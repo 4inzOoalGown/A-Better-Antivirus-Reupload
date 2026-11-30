@@ -15,7 +15,18 @@
 <link rel="preload" href="media/app-frozen-crop.webp" as="image" type="image/webp" media="(max-width: 699px)" fetchpriority="high">
 <link rel="stylesheet" href="css/site.css">
 <link rel="canonical" href="https://abetterantivirus.com/">
+<link rel="alternate" hreflang="en" href="https://abetterantivirus.com/">
+<link rel="alternate" hreflang="es" href="https://abetterantivirus.com/es/">
+<link rel="alternate" hreflang="pt-BR" href="https://abetterantivirus.com/pt-br/">
+<link rel="alternate" hreflang="fr" href="https://abetterantivirus.com/fr/">
+<link rel="alternate" hreflang="de" href="https://abetterantivirus.com/de/">
+<link rel="alternate" hreflang="x-default" href="https://abetterantivirus.com/">
 <meta property="og:type" content="website">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="es_ES">
+<meta property="og:locale:alternate" content="pt_BR">
+<meta property="og:locale:alternate" content="fr_FR">
+<meta property="og:locale:alternate" content="de_DE">
 <meta property="og:title" content="A Better Antivirus: detect and freeze all infostealers">
 <meta property="og:description" content="ABA plants fake passwords, wallets and app logins that your own apps never open, and freezes any program that reads one. Free and open source. Keep your antivirus on.">
 <meta property="og:url" content="https://abetterantivirus.com/">
@@ -42,6 +53,16 @@
       <a href="#faq">FAQ</a>
       <a href="https://github.com/vulnix0x4/a-better-antivirus">GitHub</a>
     </nav>
+    <details class="lang" data-lang-menu>
+      <summary aria-label="Language: English"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.3 3.6 5.2 3.6 8.5s-1.2 6.2-3.6 8.5M12 3.5C9.6 5.8 8.4 8.7 8.4 12s1.2 6.2 3.6 8.5"/></svg><span>EN</span></summary>
+      <ul>
+        <li><a href="./" hreflang="en" lang="en" aria-current="page">English</a></li>
+        <li><a href="es/" hreflang="es" lang="es">Español</a></li>
+        <li><a href="pt-br/" hreflang="pt-BR" lang="pt-BR">Português (Brasil)</a></li>
+        <li><a href="fr/" hreflang="fr" lang="fr">Français</a></li>
+        <li><a href="de/" hreflang="de" lang="de">Deutsch</a></li>
+      </ul>
+    </details>
     <a class="btn btn-sm" href="#download">Download</a>
   </div>
 </header>
@@ -182,7 +203,7 @@
             </ol>
             <h4>Where it was sending</h4>
             <p>A Discord webhook, found in its memory. The thief reads whatever is sent there.</p>
-            <p class="dp-code"><code>https://discord.com/api/webhooks/1180000000000000000/EXAMPLE-not-real</code></p>
+            <p class="dp-code"><code>https://discord.com<wbr>/api/<wbr>webhooks/<wbr>1180000000000000000/<wbr>EXAMPLE-not-real</code></p>
             <h4>The zip it was packing</h4>
             <ul>
               <li><code>Chrome/Cookies</code>: a copy of your real file</li>
