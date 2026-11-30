@@ -106,7 +106,8 @@ build), `lastCheck`, `lastResult` (words), `updatedAt`.
 (`info|warn|critical`), `outcome` (below), `program` (file name, "" for an
 alert about ABA itself), `title` (ABA's full title), `line` (one short
 sentence: "Stealer. Opened the Discord login bait."), `bait` (first bait's
-label), `icon` (`stealer|miner|clipper|trusted|quiet|test|system`), `test`.
+label), `access` (what was done to it: `read|delete|write|swap|mine`; the
+page writes `line` in the app's language from it), `icon` (`stealer|miner|clipper|trusted|quiet|test|system`), `test`.
 
 `outcome`: `frozen` (frozen now, waiting), `cut-off` (internet cut, not
 frozen, waiting), `killed`, `trusted` ("It's mine"), `resumed` (let run once,
@@ -136,12 +137,14 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
   (where the browser said it was downloaded from: a lead, not proof),
   `startChain` (what started it, oldest first, ending with it:
   "explorer.exe → ecmds.exe (pid 4410) → rundll32.exe"; only when more than
-  one program led to it, else `startedBy` says the one), `payload` (a
+  one program led to it, else `startedBy` says the one), `startSteps[]`
+  (the same step by step, for the page's language: {name, pid (when it's
+  said), ended (then it's "a program that has ended (pid …)")}), `payload` (a
   Windows host program's: rundll32, regsvr32, mshta, wscript/cscript,
   PowerShell; `alert-host-program.json`) {kind (`dll|cpl|script|file|code|url|com`),
   label ("Ran this DLL"), line (all of it in words), path, entry (the
   function rundll32 called), code (kind `code`: code written into its command
-  line), note (why ABA didn't look at it: on another computer, reached
+  line), clsid (kind `com`: the COM object), note (why ABA didn't look at it: on another computer, reached
   through a link, held by another program, too big; or that it's one of
   ABA's baits), unchecked (from the command line only so far: ABA looks for
   the file a moment after the alert, then the alert changes),
@@ -153,7 +156,11 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
   signed, signer, signature ("not looked at: …" when skip), sha256, skip}, `modulesMore` (the ones left out), `modulesIncomplete` (a sentence
   when ABA couldn't finish the list: show it with the list),
   `security[]` (sentences: a security company signed it, what it ran, or what
-  started it; for the person to judge, nothing is trusted for it). Every
+  started it; for the person to judge, nothing is trusted for it),
+  `securityNotes[]` (the same as facts, for the page's language: {of
+  (`program|payload|parent`), noun (`dll|script|file`, of a payload), name (a
+  parent's), signer, vendor ("ESET")}; the app says `alerts.SecurityJudge`
+  once after them). Every
   string in `payload` and `modules` is the attacker's choice: text only
   (hidden characters already shown as ‹U+…› by Go, and again by the bridge).
 - `baits[]`: {id, label, icon, name, path, access (`read|delete|write|swap|mine`), time}.

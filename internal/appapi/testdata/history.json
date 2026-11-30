@@ -21,6 +21,7 @@
       "title": "Likely infostealer: NitroGen-Free.exe opened your bait",
       "line": "Stealer. Opened the Discord login bait.",
       "bait": "Discord login",
+      "access": "read",
       "icon": "stealer",
       "test": false
     },
@@ -35,6 +36,7 @@
       "title": "SearchProtocolHost.exe read a bait (looks legitimate)",
       "line": "Looked legitimate. Noted quietly.",
       "bait": "Password list",
+      "access": "read",
       "icon": "quiet",
       "test": false
     },
@@ -49,6 +51,7 @@
       "title": "MsMpEng.exe read a bait (looks legitimate)",
       "line": "Looked legitimate. Noted quietly.",
       "bait": "Recovery phrase",
+      "access": "read",
       "icon": "quiet",
       "test": false
     },
@@ -63,6 +66,7 @@
       "title": "Test detection: aba-test-8812.exe read a bait",
       "line": "The safe test. Everything worked.",
       "bait": "Password list",
+      "access": "read",
       "icon": "test",
       "test": true
     },
@@ -77,6 +81,7 @@
       "title": "Hidden miner: svc-update.exe tried to mine on this PC",
       "line": "Hidden miner. Walked into the fake pool.",
       "bait": "The miner trap",
+      "access": "mine",
       "icon": "miner",
       "test": false
     },
@@ -91,6 +96,7 @@
       "title": "Clipper: clipfix.exe swapped a wallet address on your clipboard",
       "line": "Clipper. Swapped an address you copied.",
       "bait": "The clipboard bait",
+      "access": "swap",
       "icon": "clipper",
       "test": false
     },
@@ -105,6 +111,7 @@
       "title": "Reflect.exe read a bait",
       "line": "Yours. It read the Recovery phrase bait.",
       "bait": "Recovery phrase",
+      "access": "read",
       "icon": "trusted",
       "test": false
     },
@@ -119,6 +126,7 @@
       "title": "Likely infostealer: setup_crack.exe opened your bait",
       "line": "Stealer. Opened the MetaMask wallet bait.",
       "bait": "MetaMask wallet",
+      "access": "read",
       "icon": "stealer",
       "test": false
     }

@@ -12,6 +12,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { buildVirus } from './icons3d.js';
 import { tile, baitColor, tickIcons } from './icons.js';
 import { h, clamp, lerp } from './dom.js';
+import { t, goT } from './i18n.js';
 
 const ease = k => { k = clamp(k); return k * k * k * (k * (k * 6 - 15) + 10); };
 const easeOut = k => 1 - Math.pow(1 - clamp(k), 3);
@@ -45,12 +46,20 @@ export function createScene({ canvas, els, tier, reduced, manual, onTag }) {
   }
 
   const glowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.25, 'rgba(255,255,255,.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
-  const GREEN = col(0x6ee7a0), ICE = col(0xa6dbff), RED = col(0xff5545), AMBER = col(0xffcf66), WHITE = col(0xffffff);
+  const GREEN = col(0x6ee7a0), ICE = col(0xa6dbff), RED = col(0xff5545), AMBER = col(0xffcf66), WHITE = col(0xffffff), PULSE = col(0xcffff0);
+  // The light theme (setTheme): the same scene on paper. Glow can't add light to white, so what glows
+  // in the dark is drawn over the background instead, in deeper colours, and bloom keeps to real highlights.
+  const PAL = {
+    dark: { bg: 0x090b0a, green: 0x6ee7a0, ice: 0xa6dbff, red: 0xff5545, amber: 0xffcf66, white: 0xffffff, pulse: 0xcffff0, frost: 0xeaf6ff, motes: 0xe8f6ff, shell: 0x9fd6ff },
+    light: { bg: light ? 0xeef2ee : 0xe4e9e4, green: 0x1f9a5b, ice: 0x2f80c8, red: 0xe0402c, amber: 0xd08a10, white: 0x0d4f8a, pulse: 0x16804a, frost: 0x8fbfe6, motes: 0x5a9bd2, shell: 0x4e9bdc },
+  };
+  let LT = false; const additive = []; const BG_BOOST = 1.24; // (the bloom pass tone-maps the background: lifted to meet the page's --bg) // (what blends by adding light in the dark theme)
+  const blend = () => LT ? THREE.NormalBlending : THREE.AdditiveBlending;
 
   /* ---- the web ---- */
   const dispY = (x, z, t) => { const r = Math.hypot(x, z); return .13 * Math.sin(r * 1.15 - t * 1.1) * clamp(r / 2.5) + .07 * Math.sin(x * .55 + t * .6) * Math.cos(z * .45 - t * .5); };
-  const webU = { uT: { value: 0 }, uWaveT: { value: 0 }, uReveal: { value: 30 }, uFreezeR: { value: 0 }, uIce: { value: 1 }, uDim: { value: 1 }, uPx: { value: 2.2 }, uFC: { value: new THREE.Vector3() } };
-  const webVS = `uniform float uT,uWaveT,uReveal,uFreezeR,uIce,uDim,uPx;uniform vec3 uFC;attribute float aB;varying float vA;varying vec3 vC;
+  const webU = { uT: { value: 0 }, uWaveT: { value: 0 }, uReveal: { value: 30 }, uFreezeR: { value: 0 }, uIce: { value: 1 }, uDim: { value: 1 }, uPx: { value: 2.2 }, uFC: { value: new THREE.Vector3() }, uLt: { value: 0 } };
+  const webVS = `uniform float uT,uWaveT,uReveal,uFreezeR,uIce,uDim,uPx,uLt;uniform vec3 uFC;attribute float aB;varying float vA,vK;varying vec3 vC;
 float dy(vec2 p,float t){float r=length(p);return .13*sin(r*1.15-t*1.1)*clamp(r/2.5,0.,1.)+.07*sin(p.x*.55+t*.6)*cos(p.y*.45-t*.5);}
 void main(){vec3 p=position;float r=length(p.xz);p.y+=dy(p.xz,uWaveT);
 float d=distance(p.xz,uFC.xz);float ice=uFreezeR>0.01?smoothstep(uFreezeR,uFreezeR-1.4,d)*uIce:0.;
@@ -58,10 +67,12 @@ float front=uFreezeR>0.01?exp(-pow(d-uFreezeR,2.)*1.2)*smoothstep(24.,10.,uFreez
 float sonar=exp(-pow(r-mod(uT*1.35,15.),2.)*1.6)*(1.-ice);
 vec3 g=vec3(.05,.30,.16),gi=vec3(.30,.80,.50),ic=vec3(.20,.38,.60),w=vec3(.9,.97,1.);
 vC=mix(g*(.45+aB*1.5)+gi*sonar*.8,ic*(.4+aB*1.2),ice)+w*front*1.6;
+if(uLt>.5){vec3 lg=mix(vec3(.42,.66,.52),vec3(.06,.46,.25),aB);lg=mix(lg,vec3(.02,.42,.2),sonar*.7);vec3 li=mix(vec3(.5,.68,.86),vec3(.1,.42,.74),aB);
+vC=mix(mix(lg,li,ice),vec3(.12,.46,.86),clamp(front,0.,1.));vK=clamp(.3+aB*.7+sonar*.5+front*.8,0.,1.);}else vK=1.;
 float fade=1.-smoothstep(3.,11.,r);
 vA=(.12+.88*fade)*(1.-smoothstep(uReveal-3.,uReveal,r))*uDim;
 vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=uPx*(1.+aB*1.5+sonar*2.+front*3.)*(14./-mv.z);}`;
-  const webFS = pts => `varying float vA;varying vec3 vC;void main(){${pts ? 'float d=length(gl_PointCoord-.5);if(d>.5)discard;float m=smoothstep(.5,.1,d);' : 'float m=1.;'}gl_FragColor=vec4(vC*vA*m,1.);}`;
+  const webFS = pts => `uniform float uLt;varying float vA,vK;varying vec3 vC;void main(){${pts ? 'float d=length(gl_PointCoord-.5);if(d>.5)discard;float m=smoothstep(.5,.1,d);' : 'float m=1.;'}gl_FragColor=uLt>.5?vec4(vC,vA*m*vK):vec4(vC*vA*m,1.);}`;
   {
     const SP = 30, RINGS = 13, r0 = 1.2, dr = .8; const pos = [], br = [], ppos = [], pbr = [];
     const P = (k, s) => { const r = r0 + k * dr, a = s / SP * Math.PI * 2; return [Math.cos(a) * r, 0, Math.sin(a) * r]; };
@@ -71,19 +82,20 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
     }
     const mk = (p, b) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('aB', new THREE.Float32BufferAttribute(b, 1)); return g; };
     const base = { uniforms: webU, vertexShader: webVS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
-    scene.add(new THREE.LineSegments(mk(pos, br), new THREE.ShaderMaterial({ ...base, fragmentShader: webFS(0) })));
-    scene.add(new THREE.Points(mk(ppos, pbr), new THREE.ShaderMaterial({ ...base, fragmentShader: webFS(1) })));
+    const lm = new THREE.ShaderMaterial({ ...base, fragmentShader: webFS(0) }), ptm = new THREE.ShaderMaterial({ ...base, fragmentShader: webFS(1) }); additive.push(lm, ptm);
+    scene.add(new THREE.LineSegments(mk(pos, br), lm));
+    scene.add(new THREE.Points(mk(ppos, pbr), ptm));
   }
 
   /* ---- the core ---- */
   const core = new THREE.Group(); core.position.set(0, 1.15, 0); scene.add(core);
   const fresVS = `varying vec3 vN,vV;void main(){vN=normalize(normalMatrix*normal);vec4 mv=modelViewMatrix*vec4(position,1.);vV=normalize(-mv.xyz);gl_Position=projectionMatrix*mv;}`;
-  const fresFS = `uniform vec3 uC;uniform float uI,uP,uB;varying vec3 vN,vV;void main(){float f=pow(1.-abs(dot(normalize(vN),normalize(vV))),uP);gl_FragColor=vec4(uC*(uB+f*uI),1.);}`;
-  const coreMat = new THREE.ShaderMaterial({ uniforms: { uC: { value: GREEN.clone() }, uI: { value: light ? 2.4 : 1.5 }, uP: { value: light ? 1.9 : 2.4 }, uB: { value: light ? .1 : .04 } }, vertexShader: fresVS, fragmentShader: fresFS }); // (without bloom the orb carries its own glow)
+  const fresFS = `uniform vec3 uC;uniform float uI,uP,uB,uA;varying vec3 vN,vV;void main(){float f=pow(1.-abs(dot(normalize(vN),normalize(vV))),uP);gl_FragColor=vec4(uC*(uB+f*uI),uA>.5?clamp(f*uI,0.,1.):1.);}`;
+  const coreMat = new THREE.ShaderMaterial({ uniforms: { uC: { value: GREEN.clone() }, uI: { value: light ? 2.4 : 1.5 }, uP: { value: light ? 1.9 : 2.4 }, uB: { value: light ? .1 : .04 }, uA: { value: 0 } }, vertexShader: fresVS, fragmentShader: fresFS }); // (without bloom the orb carries its own glow)
   core.add(new THREE.Mesh(new THREE.IcosahedronGeometry(.62, light ? 3 : 5), coreMat));
-  const ringMat = new THREE.MeshBasicMaterial({ color: GREEN.clone(), transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false });
+  const ringMat = new THREE.MeshBasicMaterial({ color: GREEN.clone(), transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false }); additive.push(ringMat);
   const rings = [1.0, 1.28, 1.5].map((r, i) => { const m = new THREE.Mesh(new THREE.TorusGeometry(r, i === 2 ? .006 : .012, 8, light ? 72 : 120, i === 2 ? Math.PI * 1.4 : Math.PI * 2), ringMat); core.add(m); return m; });
-  const coreGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: GREEN, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: .3 })); coreGlow.scale.setScalar(4); core.add(coreGlow);
+  const coreGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: GREEN, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: .3 })); coreGlow.scale.setScalar(4); core.add(coreGlow); additive.push(coreGlow.material);
   const coreStem = new THREE.Mesh(new THREE.CylinderGeometry(.008, .008, 1.15, 6), ringMat); coreStem.position.y = -.58; core.add(coreStem);
 
   /* ---- bait gems and the tripwires between them (rebuilt when the baits change) ---- */
@@ -95,6 +107,7 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
   const stemGeo = new THREE.CylinderGeometry(.006, .006, NODE_Y, 5);
   const wireMat = new THREE.MeshBasicMaterial({ color: GREEN.clone().multiplyScalar(.4), transparent: true, opacity: .9, blending: THREE.AdditiveBlending, depthWrite: false });
   const pulseMat = new THREE.PointsMaterial({ map: glowTex, size: .26, color: col(0xcffff0), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  additive.push(wireMat, pulseMat);
   let BAITS = [], wires = [], pulses = null, baitKey = null, selected = null;
   const slot = i => { const [a, r] = SLOTS[i]; const ang = a * Math.PI / 180; return { a, r, x: Math.cos(ang) * r, z: Math.sin(ang) * r }; };
 
@@ -111,13 +124,13 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
       const g = new THREE.Group(); g.position.set(b.x, 0, b.z);
       const mat = new THREE.MeshStandardMaterial({ color: 0x0c1a12, emissive: GREEN.clone(), emissiveIntensity: .9, flatShading: true, roughness: .25, metalness: .3 });
       const gem = new THREE.Mesh(gemGeo, mat); gem.position.y = NODE_Y; g.add(gem);
-      const hm = new THREE.MeshBasicMaterial({ color: GREEN.clone(), transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const hm = new THREE.MeshBasicMaterial({ color: GREEN.clone(), transparent: true, opacity: .55, blending: blend(), depthWrite: false, side: THREE.DoubleSide });
       const halo = new THREE.Mesh(ringGeo, hm); g.add(halo); const halo2 = new THREE.Mesh(ring2Geo, hm); g.add(halo2);
       const stem = new THREE.Mesh(stemGeo, hm); stem.position.y = NODE_Y / 2; g.add(stem);
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: GREEN.clone(), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: .3 })); sp.scale.setScalar(1.3); sp.position.y = NODE_Y; g.add(sp);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: GREEN.clone(), blending: blend(), depthWrite: false, transparent: true, opacity: .3 })); sp.scale.setScalar(1.3); sp.position.y = NODE_Y; g.add(sp);
       nodes.add(g);
       // The label: a button (text only), projected onto its gem every frame.
-      const el = h('button.btag', { type: 'button', tabindex: '-1', data: { bait: t.id, health: t.health || 'ok' }, on: { click: () => onTag && onTag(t.id) } }, tile(t.icon, baitColor(t.icon)), h('span.bt-l', t.label), h('u'));
+      const el = h('button.btag', { type: 'button', tabindex: '-1', data: { bait: t.id, health: t.health || 'ok' }, on: { click: () => onTag && onTag(t.id) } }, tile(t.icon, baitColor(t.icon)), h('span.bt-l', goT(t.label)), h('u'));
       els.tags.append(el);
       return Object.assign(b, { g, gem, mat, hm, halo, halo2, sp, stem, el, shown: false });
     });
@@ -140,9 +153,9 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
   /* ---- the caught program, and the ice cube that shuts around it ---- */
   const vir = buildVirus(1.12, 2.3, light ? 2 : 3); vir.visible = false; scene.add(vir);
   const virL = new THREE.PointLight(0xff3a22, 0, 3.2); vir.add(virL);
-  const virGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: RED, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: .5 })); virGlow.scale.setScalar(1.7); vir.add(virGlow);
+  const virGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: RED, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: .5 })); virGlow.scale.setScalar(1.7); vir.add(virGlow); additive.push(virGlow.material);
   const TR = 22; const trailGeo = new THREE.BufferGeometry(); trailGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(TR * 3), 3));
-  const trail = new THREE.Points(trailGeo, new THREE.PointsMaterial({ map: glowTex, size: .22, color: RED, transparent: true, opacity: .6, blending: THREE.AdditiveBlending, depthWrite: false })); trail.frustumCulled = false; trail.visible = false; scene.add(trail);
+  const trail = new THREE.Points(trailGeo, new THREE.PointsMaterial({ map: glowTex, size: .22, color: RED, transparent: true, opacity: .6, blending: THREE.AdditiveBlending, depthWrite: false })); trail.frustumCulled = false; trail.visible = false; scene.add(trail); additive.push(trail.material);
 
   const cube = new THREE.Group(); cube.visible = false; scene.add(cube);
   const CS = 1.36; const cubeGeo = new RoundedBoxGeometry(CS, CS, CS, light ? 4 : 8, .13);
@@ -150,10 +163,11 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
     ? new THREE.MeshStandardMaterial({ color: 0xd6ecff, transparent: true, opacity: .26, roughness: .05, metalness: .1, emissive: 0x16344a, depthWrite: false })
     : new THREE.MeshPhysicalMaterial({ color: 0xe6f4ff, transmission: 1, thickness: .28, roughness: .02, ior: 1.31, metalness: 0, attenuationColor: col(0x9fd4ff), attenuationDistance: 3.5, envMapIntensity: 2.4, emissive: 0x0c2233, clearcoat: 1, clearcoatRoughness: .03, specularIntensity: 1 });
   cube.add(new THREE.Mesh(cubeGeo, iceMat));
-  const shellMat = new THREE.ShaderMaterial({ uniforms: { uC: { value: col(0x9fd6ff) }, uI: { value: light ? 1.1 : .8 }, uP: { value: 3.0 }, uB: { value: .0 } }, vertexShader: fresVS, fragmentShader: fresFS, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  const shellMat = new THREE.ShaderMaterial({ uniforms: { uC: { value: col(0x9fd6ff) }, uI: { value: light ? 1.1 : .8 }, uP: { value: 3.0 }, uB: { value: .0 }, uA: { value: 0 } }, vertexShader: fresVS, fragmentShader: fresFS, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }); additive.push(shellMat);
   cube.add(new THREE.Mesh(cubeGeo, shellMat));
+  const frostMat = new THREE.MeshBasicMaterial({ color: col(0xeaf6ff).multiplyScalar(1.25) });
   { // frost only inside the ice: tiny white flecks gathered toward the faces and corners
-    const N = light ? 36 : 70, im = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ color: col(0xeaf6ff).multiplyScalar(1.25) }), N), d = new THREE.Object3D();
+    const N = light ? 36 : 70, im = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), frostMat, N), d = new THREE.Object3D();
     for (let i = 0; i < N; i++) {
       const q = [0, 1, 2].map(k => (hash(i, k, 5) - .5) * 2); const ax = Math.floor(hash(i, 9) * 3); q[ax] = Math.sign(q[ax] || 1) * (.8 + hash(i, 4) * .14); { const b = (ax + 1) % 3; q[b] = Math.sign(q[b] || 1) * (.72 + hash(i, 7) * .22); }
       d.position.set(q[0] * CS * .46, q[1] * CS * .46, q[2] * CS * .46); d.scale.setScalar(.006 + hash(i, 8) * hash(i, 3) * .022); d.rotation.set(i, i * 2, i * 3); d.updateMatrix(); im.setMatrixAt(i, d.matrix);
@@ -166,7 +180,7 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
   // the burst of frost when the cube snaps shut
   const moteG = new THREE.Group(); scene.add(moteG); moteG.visible = false;
   const MN = light ? 40 : 90; const moteGeo = new THREE.BufferGeometry(); moteGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(MN * 3), 3));
-  const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({ map: glowTex, size: .06, color: col(0xe8f6ff), transparent: true, opacity: .7, blending: THREE.AdditiveBlending, depthWrite: false })); motes.frustumCulled = false; moteG.add(motes);
+  const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({ map: glowTex, size: .06, color: col(0xe8f6ff), transparent: true, opacity: .7, blending: THREE.AdditiveBlending, depthWrite: false })); motes.frustumCulled = false; moteG.add(motes); additive.push(motes.material);
   const moteSeed = [...Array(MN)].map((_, i) => { const y = 1 - (i + .5) / MN * 2, r = Math.sqrt(1 - y * y), a = i * 2.39996; return [Math.cos(a) * r, y * .6 + .2, Math.sin(a) * r, .5 + hash(i, 2) * 1.6, hash(i, 5) * 6.283]; });
 
   /* ---- state ---- */
@@ -194,7 +208,7 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
     C.a = at0.a; C.r = at0.r; CP.set(at0.x, CUBE_Y, at0.z);
     C.crawl = crawlTo({ a: at0.a, r: at0.r, x: at0.x, z: at0.z });
     cube.position.copy(CP); moteG.position.copy(CP); iceL.position.set(CP.x + 1.4, 2.2, CP.z + 2);
-    els.intruder.querySelector('.in-l').textContent = C.program || 'A program';
+    els.intruder.querySelector('.in-l').textContent = C.program || t('scene.aProgram');
     if (POSE_NOW) setPoseTargets();
   }
   function newCatch(info) {
@@ -293,10 +307,10 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
     // core
     const coreIn = backOut((open - .3) / 1.1);
     core.scale.setScalar(Math.max(.001, coreIn) * clamp((dim - .32) / .2) * (1 + Math.sin(t * 1.6) * .03) * lerp(1, .8, iceG));
-    tmpC.copy(GREEN).lerp(ICE, iceG); coreMat.uniforms.uC.value.copy(tmpC); ringMat.color.copy(tmpC).multiplyScalar(.9 * dim); coreGlow.material.color.copy(tmpC); coreGlow.material.opacity = (light ? .5 : .28) * dim;
+    tmpC.copy(GREEN).lerp(ICE, iceG); coreMat.uniforms.uC.value.copy(tmpC); ringMat.color.copy(tmpC).multiplyScalar(LT ? 1 : .9 * dim); if (LT) ringMat.opacity = .85 * dim; coreGlow.material.color.copy(tmpC); coreGlow.material.opacity = (LT ? .14 : light ? .5 : .28) * dim;
     const rt_ = waveT;
     rings[0].rotation.set(1.2 + rt_ * .5, rt_ * .35, 0); rings[1].rotation.set(rt_ * .3, 1 + rt_ * .42, .4); rings[2].rotation.set(1.57, 0, rt_ * .7);
-    wireMat.color.copy(tmpC).multiplyScalar(.38 * dim);
+    wireMat.color.copy(tmpC).multiplyScalar(LT ? 1 : .38 * dim); if (LT) wireMat.opacity = .25 + .5 * dim;
 
     // gems
     const touchT = C && C.fz !== null ? C.fz - .12 : Infinity;
@@ -315,12 +329,12 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
       const fresh = b.born !== null ? Math.max(0, 1 - (t - b.born - .3) / 2.4) : 0; // a new bait glows bright, then settles
       b.mat.emissive.copy(tmpC); b.mat.emissiveIntensity = .95 * (.25 + .75 * dim) * (hot ? 3 : 1) * (b.health === 'missing' ? .45 : 1) * (1 + fresh * 3);
       if (fresh > 0) b.halo2.scale.setScalar(1 + (1 - fresh) * 4);
-      b.hm.color.copy(tmpC).multiplyScalar(dim); b.sp.material.color.copy(tmpC); b.sp.material.opacity = (light ? .5 : .28) * dim;
+      b.hm.color.copy(tmpC).multiplyScalar(LT ? 1 : dim); if (LT) b.hm.opacity = .55 * dim; b.sp.material.color.copy(tmpC); b.sp.material.opacity = (LT ? .12 : light ? .5 : .28) * dim;
     }
     // pulses along the wires
     if (pulses && wires.length) {
       const pa = pulses.geometry.attributes.position; wires.forEach((c, i) => { for (let j = 0; j < 2; j++) { const k = (waveT * (.16 + (i % 4) * .03) + i * .37 + j * .5) % 1; c.getPoint(k, v3); pa.setXYZ(i * 2 + j, v3.x, v3.y, v3.z); } }); pa.needsUpdate = true;
-      pulseMat.opacity = clamp((open - 2) / 1) * dim; pulseMat.color.set(0xcffff0).lerp(ICE, iceG);
+      pulseMat.opacity = clamp((open - 2) / 1) * dim; pulseMat.color.copy(PULSE).lerp(ICE, iceG);
     }
 
     // the virus: crawls the web, touches the bait, gets shut in ice
@@ -335,7 +349,7 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
       const lv = fr ? Math.exp(-fk * 18) : 1; const pt = fr ? C.fz : t;
       vir.rotation.set(kk * 9 + (fr ? .3 : 0), kk * 14 + .4, Math.sin(pt * 31) * .08 * lv);
       const sp = vir.userData.spikes; for (let i = 0; i < sp.length; i++) sp[i].scale.y = 1 + (fr ? .12 * Math.sin(i * 2.1) : Math.sin(pt * 5 + i * 1.7) * .3);
-      virL.intensity = (fr ? 1.3 + Math.sin(t * 1.6) * .3 : 3) * (1 - mk); virGlow.material.opacity = fr ? 0 : .5;
+      virL.intensity = (fr ? 1.3 + Math.sin(t * 1.6) * .3 : 3) * (1 - mk); virGlow.material.opacity = fr ? 0 : LT ? .22 : .5;
       const ta = trailGeo.attributes.position; for (let j = 0; j < TR; j++) { C.crawl.getPoint(clamp(kk - j * .006), v3); v3.y = dispY(v3.x, v3.z, waveT) + .2; ta.setXYZ(j, v3.x, v3.y, v3.z); } ta.needsUpdate = true;
       const io = fr ? 0 : clamp(tc * 3) * (1 - clamp((t - touchT - .12) * 8));
       if (io > .01) { project(vir.position, pp); ie.style.transform = `translate(${(pp.x + 22).toFixed(1)}px,${(pp.y - 52).toFixed(1)}px)`; }
@@ -349,7 +363,7 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
       const ma = moteGeo.attributes.position; const bk = easeOut(fk / .9); for (let i = 0; i < MN; i++) { const m = moteSeed[i], rr = .9 + bk * m[3] + Math.sin(t * .3 + m[4]) * .05; ma.setXYZ(i, m[0] * rr, m[1] * rr + Math.sin(t * .4 + m[4]) * .06, m[2] * rr); } ma.needsUpdate = true;
       motes.material.opacity = (.25 + .65 * Math.exp(-fk * 1.2)) * (1 - mk);
     } else iceL.intensity = 0;
-    if (bloom) bloom.strength = .42 + (fr ? Math.exp(-fk * 5) * .7 : 0);
+    if (bloom) bloom.strength = (LT ? .16 : .42) + (fr ? Math.exp(-fk * 5) * (LT ? .3 : .7) : 0);
     // (scrolled far down the report, the scene is off the screen: nothing to draw)
     const away = S.screen === 'report' && scrollY_ * .55 > GH;
     if (!away) { if (composer) composer.render(); else renderer.render(scene, camera); }
@@ -372,7 +386,7 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
     // a caught "bait" that isn't a gem (the miner trap, the clipboard): its own label
     const lone = els.lone; const loneOn = !!C && !C.bait && fr && mk === 0 && !!C.label && (scr === 'caught' ? fk > 1.6 : scr === 'home');
     lone.classList.toggle('show', loneOn);
-    if (loneOn) { v3.set(CP.x, CUBE_Y + 1.0, CP.z); project(v3, pp); lone.style.transform = `translate(${pp.x.toFixed(1)}px,${pp.y.toFixed(1)}px) translate(-50%,-100%)`; if (lone.dataset.l !== C.label) { lone.dataset.l = C.label; lone.querySelector('.bt-l').textContent = C.label; } }
+    if (loneOn) { v3.set(CP.x, CUBE_Y + 1.0, CP.z); project(v3, pp); lone.style.transform = `translate(${pp.x.toFixed(1)}px,${pp.y.toFixed(1)}px) translate(-50%,-100%)`; if (lone.dataset.l !== C.label) { lone.dataset.l = C.label; lone.querySelector('.bt-l').textContent = goT(C.label); } }
     // "Held in ice for 0:50", under the cube
     const heldOn = scr === 'caught' && cube.visible && fk > 1.6 && mk === 0 && els.held.dataset.on === '1';
     els.held.classList.toggle('show', heldOn);
@@ -429,7 +443,24 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
   function resize(w, hgt, k) { GW = Math.max(200, Math.round(w)); GH = Math.max(200, Math.round(hgt)); uiK = k; applySize(); invalidate(); }
   applySize();
 
+  // The light theme, or back to the dark one: colours, blending, the orb, bloom (see PAL).
+  function setTheme(l) {
+    LT = !!l; const P = LT ? PAL.light : PAL.dark;
+    scene.background = col(P.bg); if (LT && !light) scene.background.multiplyScalar(BG_BOOST); renderer.toneMappingExposure = LT ? 1 : 1.1;
+    GREEN.set(P.green); ICE.set(P.ice); RED.set(P.red); AMBER.set(P.amber); WHITE.set(P.white); PULSE.set(P.pulse);
+    webU.uLt.value = LT ? 1 : 0;
+    for (const m of [...additive, ...BAITS.flatMap(b => [b.hm, b.sp.material])]) { m.blending = blend(); m.needsUpdate = true; }
+    const cu = coreMat.uniforms; cu.uB.value = LT ? .62 : light ? .1 : .04; cu.uI.value = LT ? .7 : light ? 2.4 : 1.5; cu.uP.value = LT ? 1.6 : light ? 1.9 : 2.4;
+    shellMat.uniforms.uA.value = LT ? 1 : 0; shellMat.uniforms.uC.value.set(P.shell); shellMat.uniforms.uI.value = LT ? .9 : light ? 1.1 : .8;
+    frostMat.color.set(P.frost); if (!LT) frostMat.color.multiplyScalar(1.25);
+    motes.material.color.set(P.motes); virGlow.material.color.copy(RED); trail.material.color.copy(RED); trail.material.opacity = LT ? .45 : .6;
+    pulseMat.size = LT ? .2 : .26;
+    if (bloom) { bloom.threshold = LT ? .96 : .32; bloom.radius = LT ? .4 : .55; }
+    busy(.5); invalidate();
+  }
+
   return {
+    setTheme,
     setBaits, go, showFrozen, playCatch, approach, strike, melt, clearCatch, whenFrozen, resize, invalidate, busy, frame,
     select(id) { selected = id; invalidate(); },
     // Point the Caught and Report cameras at a bait when nothing is in ice (an old alert).

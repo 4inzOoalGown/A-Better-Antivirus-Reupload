@@ -22,7 +22,22 @@
 - The checklist's VirusTotal step and `aba export-ioc` (new `payload`) use the fingerprint of the DLL or script it
   ran, not Windows' own rundll32.exe.
 - `aba alerts show <id> --json` now gives the whole alert. The app's read model has `program.payload`,
-  `program.modules`, `program.startChain` and `program.security` (CONTRACT.md).
+  `program.modules`, `program.startChain` and `program.security` (CONTRACT.md), and `program.startSteps` and
+  `program.securityNotes` so the app says them in each of its five languages.
+
+**The app in five languages, a light theme, and accessibility**
+
+- **Español, Português (Brasil), Français, Deutsch** besides English: the app (every screen, the welcome tour,
+  What's new, NetShield, ransomware undo, the webhook takedown), Windows Setup and the website. The app follows the
+  system's language unless Settings › Display says otherwise; numbers, dates and plurals are written the language's
+  way. ABA's reports, the terminal, phone alerts and the CLI's reasons stay English (marked as English for screen
+  readers); docs/translations.md says why, and holds the rules and the glossary.
+- **A light theme**, as finished as the dark one (the 3D scene, icons, charts, ice), following the system unless
+  Settings › Display picks Dark or Light. **Text size** 100–200 % (Ctrl/Cmd + and −): the screens stack and scroll
+  instead of overlapping.
+- **Accessibility:** everything works from the keyboard with a visible focus ring; a catch announces itself to screen
+  readers and moves the focus to it; the 3D scene is described in words; reduced motion, Windows High Contrast and
+  WCAG AA contrast in both themes. Checked with axe-core on every screen in both themes.
 
 **Ransomware undo (Windows, macOS)**
 
@@ -65,6 +80,16 @@
 
 - New issue forms (bug, false positive, idea), a pull request template, an [FAQ](docs/FAQ.md) and
   [How ABA compares](docs/comparison.md) (ABA next to Defender, other security tools and canary tokens).
+
+**Antivirus false alarms**
+
+- **Kaspersky no longer calls ABA for macOS a password stealer** (`HEUR:Trojan-PSW.OSX.Agent.b`, on every macOS
+  `aba` and the `.pkg` since at least v0.10.2). The flight recorder's list of your real stores (browser password and
+  cookie files, the login keychain, Safari's cookies, SSH and cloud keys) sat in the program as plain text, the same
+  list a stealer carries. macOS builds now carry that list scrambled (`internal/baits/storelist.txt` is the readable
+  copy), so none of it is readable in the program. Windows and Linux keep it as it was (scrambled, it made Elastic's
+  machine learning flag `aba.exe`). What ABA watches is exactly the same on every system. Should a Mac's copy ever be
+  unreadable, ABA keeps watching the real files its baits stand in for, logs it, and `aba doctor` says so.
 
 **Fixes from testing against real malware**
 

@@ -348,9 +348,33 @@ func TestBusy(t *testing.T) {
 	if err := <-errc; err != nil {
 		t.Error(err)
 	}
-	time.Sleep(50 * time.Millisecond)
+	// Straight after, with no pause: the slot comes free within the grace.
 	if err := c.Act(context.Background(), "test", "", "", func(string) {}); err != nil {
 		t.Errorf("after: %v", err)
+	}
+}
+
+func TestBackToBackActions(t *testing.T) {
+	// The app asks for the next action the moment the last one's output
+	// ends, before the service has seen the CLI exit.
+	r := newRig(t)
+	tk := r.mint(501)
+	r.as(app)
+	r.s.Start = func(kind string, inv appapi.Invocation, done func()) (*os.File, error) {
+		pr, pw, _ := os.Pipe()
+		go func() {
+			pw.WriteString(`{"ok":true,"message":"done"}` + "\n")
+			pw.Close()
+			time.Sleep(100 * time.Millisecond) // the CLI's exit, seen late
+			done()
+		}()
+		return pr, nil
+	}
+	c := r.client(tk)
+	for i := 0; i < 5; i++ {
+		if err := c.Act(context.Background(), "test", "", "", func(string) {}); err != nil {
+			t.Fatalf("action %d: %v", i, err)
+		}
 	}
 }
 
