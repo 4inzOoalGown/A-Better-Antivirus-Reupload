@@ -49,9 +49,11 @@ async function open(query, { width = 1440, height = 900 } = {}) {
   return { page, settle, done, calls, card, shown, step, click };
 }
 
-test('whats-new: the fixture is the owner’s card (app, NetShield with malware and ads ticked, ransomware undo)', () => {
+test('whats-new: the fixture is the owner’s card (app, NetShield with malware and ads ticked, ransomware undo told about)', () => {
   assert.deepEqual(items.map(i => i.id), ['app', 'netshield', 'undo']);
-  assert.equal(items[2].action.kind, 'undo'); assert.equal(items[2].action.arg, 'on');
+  // Ransomware undo: never turned on from the card; its button opens Settings › Undo.
+  assert.equal(items[2].action, undefined);
+  assert.deepEqual(items[2].open, { screen: 'settings', tab: 'undo', label: 'Open Settings › Undo' });
   const ns = items[1].action;
   assert.equal(ns.kind, 'netshield-list'); assert.equal(ns.arg, 'on');
   assert.deepEqual(ns.choices.map(c => [c.id, c.on]), [['malware', true], ['ads', true]]);
@@ -75,12 +77,14 @@ test('whats-new: after an update, the card walks through the app and NetShield; 
   await o.click('Turn on');
   assert.deepEqual(await o.calls(['Act']), ['Act netshield-list malware on', 'Act netshield-list ads on']);
   assert.equal(await o.step(), 'undo');
-  assert.match(await o.card().innerText(), /3 of 4[\s\S]*ransomware undo[\s\S]*Get your files back after ransomware[\s\S]*stays off unless you turn it on/i);
-  await o.click('Turn on');
-  assert.deepEqual((await o.calls(['Act'])).slice(-1), ['Act undo on']);
+  assert.match(await o.card().innerText(), /3 of 4[\s\S]*ransomware undo[\s\S]*Get your files back after ransomware[\s\S]*turn it on in Settings › Undo if you want it[\s\S]*at most 3% of the disk/i);
+  assert.equal(await o.card().getByRole('button', { name: 'Turn on', exact: true }).count(), 0, 'no Turn on for undo');
+  await o.click('Not now');
   assert.equal(await o.step(), 'done');
   assert.match(await o.card().innerText(), /4 of 4[\s\S]*up to date[\s\S]*NetShield is on: malware and ads\./i);
-  assert.equal((await o.page.evaluate(() => window.__abaDev.state().settings.undo)).on, true);
+  assert.ok(!/ransomware undo is on/i.test(await o.card().innerText()));
+  assert.equal((await o.page.evaluate(() => window.__abaDev.state().settings.undo)).on, false);
+  assert.deepEqual((await o.calls(['Act'])).filter(c => /undo/.test(c)), [], 'undo never turned on from the card');
   const ns = await o.page.evaluate(() => window.__abaDev.state().settings.netshield);
   assert.ok(ns.on && ns.lists.find(l => l.id === 'malware').on && ns.lists.find(l => l.id === 'ads').on && !ns.lists.find(l => l.id === 'adult').on);
   await o.click('Done');
@@ -89,6 +93,22 @@ test('whats-new: after an update, the card walks through the app and NetShield; 
   assert.deepEqual(await o.page.evaluate(() => window.__abaDev.state().newsSeen), ['app', 'netshield', 'undo']);
   // Opened again: nothing.
   assert.deepEqual((await o.page.evaluate(() => window.go.main.API.Info())).whatsNew, []);
+  await o.done();
+});
+
+test('whats-new: ransomware undo is only told about; its one button opens Settings › Undo, and nothing turns on', async () => {
+  const o = await open('whatsnew=undo');
+  await o.shown();
+  assert.equal(await o.step(), 'undo');
+  assert.match(await o.card().innerText(), /1 of 2[\s\S]*It’s off: it uses disk space/);
+  await o.click('Open Settings › Undo');
+  await o.page.waitForSelector('#whatsnew[hidden]', { state: 'attached' });
+  await o.settle(3);
+  assert.equal(await o.page.evaluate(() => document.body.dataset.screen), 'settings');
+  assert.equal(await o.page.evaluate(() => document.querySelector('#settings [data-tab=undo][aria-selected=true]') !== null), true, 'on the Undo tab');
+  assert.deepEqual(await o.calls(['Act']), [], 'nothing turned on');
+  assert.equal((await o.page.evaluate(() => window.__abaDev.state().settings.undo)).on, false);
+  assert.deepEqual(await o.page.evaluate(() => window.__abaDev.state().newsSeen), ['undo']);
   await o.done();
 });
 

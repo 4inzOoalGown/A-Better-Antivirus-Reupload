@@ -237,14 +237,19 @@ export function createSettings(app) {
   const pct = n => t('ud.pct', { n });
   const EVERY = [2, 4, 8, 24].map(n => ({ id: String(n), label: n === 24 ? t('ud.daily') : t('ud.hours', { n }) }));
   const KEEP = [1, 3, 7].map(n => ({ id: String(n), label: t('ud.days', { n }) }));
-  const CAP = [5, 10, 15, 20].map(n => ({ id: String(n), label: pct(n) }));
+  // (Windows only: a Mac has no cap of ABA's. A cap chosen before 2026-12-01, 10% or more, is kept but no longer
+  // offered: it shows as one more choice, ticked, "10% (your earlier choice)", until another is picked.)
+  const CAPS = [2, 3, 5];
   const undoSet = (kind, key) => async v => {
     const r = await app.bridge.act(kind, '', v);
     if (!said(r, t(key), t('ns.cantChangeIt'))) drawUndo(); else app.reload('settings', true);
   };
   const uEvery = segmented(t('ud.every'), EVERY, '4', undoSet('undo-every', 'ud.chEvery'), { cls: 'sm' });
   const uKeep = segmented(t('ud.keep'), KEEP, '3', undoSet('undo-keep', 'ud.chKeep'), { cls: 'sm' });
-  const uCap = segmented(t('ud.cap'), CAP, '10', undoSet('undo-cap', 'ud.chCap'), { cls: 'sm' });
+  const capSeg = earlier => segmented(t('ud.cap'),
+    [...CAPS, ...(earlier ? [earlier] : [])].map(n => ({ id: String(n), label: n === earlier ? t('ud.pctEarlier', { n }) : pct(n) })), '3',
+    v => { if (v !== String(S.undo.capPercent)) undoSet('undo-cap', 'ud.chCap')(v); }, { cls: 'sm' });
+  let capEarlier = 0, uCap = capSeg(0);
   let undoBusy = false;
   // (one decimal for GB, as `aba undo status` writes it)
   const size = n => n >= 1 << 30 ? t('size.GB', { v: num(n / (1 << 30), 1, 1) }) : n >= 1 << 20 ? t('size.MB', { v: num(Math.round(n / (1 << 20))) }) : t('size.KB', { v: num(Math.max(0, Math.round(n / 1024))) });
@@ -276,7 +281,10 @@ export function createSettings(app) {
     let line2 = '';
     if (disk && disk.total) line2 = disk.known ? (disk.max > 0 ? t('ud.diskAll', { used: size(disk.used), max: size(disk.max), free: size(disk.free), total: size(disk.total) })
       : t('ud.diskAllNoMax', { used: size(disk.used), free: size(disk.free), total: size(disk.total) })) : t('ud.diskFree', { free: size(disk.free), total: size(disk.total) });
-    uEvery.set(String(u.everyHours)); uKeep.set(String(u.keepDays)); uCap.set(String(u.capPercent));
+    uEvery.set(String(u.everyHours)); uKeep.set(String(u.keepDays));
+    const earlier = CAPS.includes(u.capPercent) ? 0 : u.capPercent;
+    if (earlier !== capEarlier) { capEarlier = earlier; uCap = capSeg(earlier); }
+    uCap.set(String(u.capPercent));
     fill(undoHero,
       h('div.ud-top2', tile('history', u.on ? COLORS.ice : COLORS.dim, 't-xl', { live: true }), h('div', h('h3', t('ud.title')),
         h('b.ud-big', u.on ? String(n) : t('ud.off')), h('span.state', { data: { on: u.on && !u.problem ? '1' : '0' } }, !u.on ? t('ud.off') : u.problem ? t('ud.needsLook') : t('ud.copies', { n })))),

@@ -40,8 +40,6 @@ var TrapsAvailable = func() (clipboard, miners bool) {
 const (
 	clippersTitle = "Detect clippers?"
 	clippersWhy   = "Clippers swap a crypto wallet address you copy for the attacker's. When you're away from your PC, ABA puts a fake address on the clipboard and freezes any program that swaps it. Your clipboard is put back."
-	undoTitle     = "Keep copies of your files, to undo ransomware?"
-	undoWhy       = "Every few hours ABA has the system keep a point-in-time copy of your disk (the kind System Restore uses). If ABA stops ransomware, it shows which of your files it changed and puts them back. It uses disk space (Windows: at most 10% of the disk), and copies are kept a few days."
 	shieldTitle   = "Block harmful sites with NetShield?"
 	shieldWhy     = "For every app on this " + platform.PC + ", NetShield blocks the sites on the lists you tick (public lists, updated daily). Space ticks a list; none ticked keeps it off. If ABA ever stops, your internet works as before."
 	minersTitle   = "Detect hidden crypto miners?"
@@ -281,12 +279,11 @@ func newWizard(in WizardInput) *wizard {
 	}
 	shieldAsked := func() bool { return shieldOK && (mode != modeKeep || shieldUnasked) }
 	shieldField := huh.NewMultiSelect[string]().Title(shieldTitle).Description(shieldWhy).Options(shieldOpts...).Value(&shieldCats).Height(len(shieldOpts) + 4)
+	// Ransomware undo isn't asked: it uses disk space, so it's turned on
+	// with `aba undo on` (or the app's Settings › Undo), never offered here
+	// (owner decision 2026-12-01). The review only says how it is.
 	undoOK := UndoAvailable()
-	undoUnasked := ex != nil && ex.Version < config.UndoAskedSince
-	keepUndo := ex == nil || undoUnasked || ex.Undo.On
-	undoAsked := func() bool { return undoOK && (mode != modeKeep || undoUnasked) }
-	undoField := huh.NewConfirm().Title(undoTitle).Description(Good.Render("Recommended.") + " " + undoWhy).
-		Affirmative("Yes, keep copies").Negative("No").Value(&keepUndo)
+	undoNow := ex != nil && ex.Undo.On
 	trapGroup := trapFields
 	if len(trapGroup) == 0 {
 		trapGroup = []huh.Field{huh.NewNote()} // never shown: a group can't be empty
@@ -408,7 +405,6 @@ func newWizard(in WizardInput) *wizard {
 
 		huh.NewGroup(trapGroup...).WithHideFunc(func() bool { return !trapsAsked() }),
 		huh.NewGroup(shieldField).WithHideFunc(func() bool { return !shieldAsked() }),
-		huh.NewGroup(undoField).WithHideFunc(func() bool { return !undoAsked() }),
 
 		huh.NewGroup(
 			huh.NewConfirm().Title("Add canary tokens?").
@@ -434,10 +430,7 @@ func newWizard(in WizardInput) *wizard {
 		huh.NewGroup(
 			huh.NewNote().Title("Ready").DescriptionFunc(func() string {
 				tr := trapAnswers{asked: trapsAsked(), clipOK: clipOK, minerOK: minerOK, clippers: catchClippers, miners: catchMiners,
-					shieldAsked: shieldAsked(), shieldOK: shieldOK, shield: shieldCats, undoAsked: undoAsked(), undoOK: undoOK, undo: keepUndo}
-				if !tr.undoAsked && ex != nil {
-					tr.undo = ex.Undo.On
-				}
+					shieldAsked: shieldAsked(), shieldOK: shieldOK, shield: shieldCats, undoOK: undoOK, undo: undoNow}
 				if !tr.asked && ex != nil {
 					tr.clippers, tr.miners = ex.ClipboardBait, ex.MinerTrap
 				}
@@ -447,7 +440,7 @@ func newWizard(in WizardInput) *wizard {
 					tr.shield = nil
 				}
 				return noteText(reviewSummary(mode, len(o.Baits)+len(o.CustomBaits), o.Preset, phoneKind, ntfyTopic, canaryOn && custom() || (mode == modeKeep && canaryEmail != ""), autoUpdate, learning, warnResponds(o.Preset, warnActs), tr))
-			}, []any{&mode, &o.Baits, &o.Preset, &phoneKind, &ntfyTopic, &canaryOn, &autoUpdate, &learning, &warnActs, &catchClippers, &catchMiners, &shieldCats, &keepUndo}),
+			}, []any{&mode, &o.Baits, &o.Preset, &phoneKind, &ntfyTopic, &canaryOn, &autoUpdate, &learning, &warnActs, &catchClippers, &catchMiners, &shieldCats}),
 			huh.NewConfirm().Title(map[bool]string{true: "Go ahead?", false: "Install A Better Antivirus?"}[ex != nil]).
 				Affirmative(map[bool]string{true: "Apply", false: "Install"}[ex != nil]).Negative("Cancel").Value(&confirm),
 		),
@@ -459,9 +452,6 @@ func newWizard(in WizardInput) *wizard {
 		}
 		// The traps: set as answered, and only when they were asked about.
 		o.ClipboardBait, o.MinerTrap, o.NetShield, o.Undo = nil, nil, nil, nil
-		if undoAsked() {
-			o.Undo = &keepUndo
-		}
 		if shieldAsked() {
 			cats := netshield.NormalizeCategories(shieldCats)
 			o.NetShield = &cats
@@ -558,8 +548,8 @@ type trapAnswers struct {
 	// NetShield: asked, offered here, the lists picked.
 	shieldAsked, shieldOK bool
 	shield                []string
-	// Ransomware undo: asked, offered here, chosen.
-	undoAsked, undoOK, undo bool
+	// Ransomware undo (never asked): available here, on now.
+	undoOK, undo bool
 }
 
 // rows are the review's lines about the traps.
@@ -583,7 +573,7 @@ func (t trapAnswers) rows() [][2]string {
 		if t.undo {
 			rows = append(rows, [2]string{"Ransomware undo", "on" + Fainter.Render("  ·  copies of your disk, to put files back after a catch")})
 		} else {
-			rows = append(rows, [2]string{"Ransomware undo", Fainter.Render("off  ·  turn on later with ") + Code.Render("aba undo on")})
+			rows = append(rows, [2]string{"Ransomware undo", Fainter.Render("off  ·  uses disk space; if you want it: ") + Code.Render("aba undo on")})
 		}
 	}
 	if t.shieldOK {
@@ -606,7 +596,7 @@ func reviewSummary(mode string, nBaits int, preset, phone, topic string, canary,
 	if mode == modeKeep {
 		s := "ABA will be reinstalled in place with your current settings:\n" +
 			Fainter.Render("program files, the background service, Windows auditing and your baits are checked and repaired.")
-		if traps.asked || traps.shieldAsked || traps.undoAsked {
+		if traps.asked || traps.shieldAsked {
 			s += "\n\nAnd from now on:\n" + KV(traps.rows())
 		}
 		return s

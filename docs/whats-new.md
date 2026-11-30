@@ -13,7 +13,11 @@ it is), and it never comes up together with the tour or over a catch.
   - `Action`: something to turn on, as one of the app's existing `Act` kinds with a fixed argument (for example
     `netshield-list` / `on`), run for each ticked choice when "Turn on" is clicked. It goes through the app's
     ordinary `Act`, which checks it like any other click. "Not now" turns nothing on;
-  - `When`: a condition (`WhenNetShieldOff`: NetShield works here and is off). An item whose condition doesn't hold
+  - `Open` (instead of an `Action`): a place in the app (`settings` / `undo`) its one button goes to, for something
+    each person should decide about themselves. Ransomware undo's item is one: it uses disk space, so the card only
+    says it exists and opens Settings › Undo; nothing turns on from the card;
+  - `When`: a condition (`WhenNetShieldOff`: NetShield works here and is off; `WhenUndoOff`: undo works here and is
+    off). An item whose condition doesn't hold
     counts as seen without being shown, so it doesn't pop up later.
 - **What a PC has seen** is `whats-new.json` in ABA's admin-only data folder (`paths.WhatsNewFile`): written
   0600 through a temp file and a rename, at most 16 KB, a link in its place is never read or written through, and

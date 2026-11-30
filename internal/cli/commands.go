@@ -81,6 +81,7 @@ func alertsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			setDetails(a) // (--json: the whole alert, as `aba alerts json` prints it)
 			fmt.Print(ui.AlertDetail(a))
 			return nil
 		},

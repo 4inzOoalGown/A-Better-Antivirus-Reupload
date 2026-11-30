@@ -130,12 +130,30 @@ func Verify(path string) Result {
 	return res
 }
 
-func verifyEmbedded(path string) Result {
+// VerifyHandle checks the file open as h (path is only its name, for
+// Windows' records): the embedded signature, then the system catalogs,
+// read through h alone, so what's checked is that very file whatever its
+// name leads to now. Not cached.
+func VerifyHandle(path string, h windows.Handle) Result {
+	res := verifyEmbeddedHandle(path, h)
+	if !res.Signed {
+		if _, err := windows.Seek(h, 0, 0); err == nil {
+			if cr, ok := verifyCatalogHandle(path, h); ok {
+				res = cr
+			}
+		}
+	}
+	return res
+}
+
+func verifyEmbedded(path string) Result { return verifyEmbeddedHandle(path, 0) }
+
+func verifyEmbeddedHandle(path string, h windows.Handle) Result {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return Result{Error: err.Error()}
 	}
-	fi := windows.WinTrustFileInfo{Size: uint32(unsafe.Sizeof(windows.WinTrustFileInfo{})), FilePath: p}
+	fi := windows.WinTrustFileInfo{Size: uint32(unsafe.Sizeof(windows.WinTrustFileInfo{})), FilePath: p, File: h}
 	return runWinTrust(windows.WTD_CHOICE_FILE, unsafe.Pointer(&fi), false)
 }
 
@@ -208,6 +226,10 @@ func verifyCatalog(path string) (Result, bool) {
 		return Result{}, false
 	}
 	defer windows.CloseHandle(f)
+	return verifyCatalogHandle(path, f)
+}
+
+func verifyCatalogHandle(path string, f windows.Handle) (Result, bool) {
 	p, _ := windows.UTF16PtrFromString(path)
 
 	for _, alg := range []string{"SHA256", "SHA1"} {

@@ -178,6 +178,8 @@ for (const home of ['protected', 'frozen']) {
 /* ---------------- hostile strings are text ---------------- */
 test('hostile strings render as plain text', async () => {
   const a = fixture('alert-hostile');
+  // Go makes the program's strings visible itself, not only the page.
+  assert.ok(a.program.payload.path.includes('‹U+202E›') && !/[\u202e\u200b]/.test(a.program.payload.path + a.program.modules[0].path), 'escaped in the model');
   for (const screen of ['caught', 'report']) {
     const { page, settle, done } = await open(`home=frozen&alert=hostile&screen=${screen}&tier=light`);
     if (screen === 'report') { await page.evaluate(() => window.__aba.revealAll()); await page.locator('.r-full button').click(); await settle(9, 12); }
@@ -187,6 +189,7 @@ test('hostile strings render as plain text', async () => {
     if (screen === 'report') {
       for (const s of [a.program.commandLine, a.program.origin.line, a.report.addresses[0].value, a.report.addresses[1].value, 'loot<b>.zip', '<iframe src=javascript:alert(6)>.txt']) assert.ok(t.includes(s), 'shown as text: ' + s);
       assert.ok(t.includes('‹U+202E›'), 'the right-to-left override is made visible');
+      for (const s of ['<svg onload=alert(8)>.dll', a.program.payload.entry, '<script>alert(10)</script>.dll', 'Started by <marquee>‹U+202E›.exe, which is signed by AO Kaspersky Lab (Kaspersky, a security company)', 'Evil <b>Corp</b>']) assert.ok(t.includes(s), 'shown as text: ' + s);
     }
     const dom = await page.evaluate(() => ({
       injected: document.querySelectorAll('img, iframe, textarea, object, embed, form, a[href], base, meta[http-equiv], link:not([href="style.css"]), style').length,
@@ -214,6 +217,27 @@ test('hostile strings render as plain text', async () => {
   assert.ok((await text(page, '.dlg')).includes('<img src=x onerror=alert(9)> <script>alert(10)</script>'));
   assert.equal(await page.locator('.dlg img, .dlg script').count(), 0);
   await page.keyboard.press('Escape'); assert.equal(await page.locator('.dlg').count(), 0, 'Escape closes it');
+  await done();
+});
+
+/* ---------------- a Windows host program: what it really ran ---------------- */
+test('a caught rundll32 names the DLL it ran, what it loaded and who started it', async () => {
+  const a = fixture('alert-host-program');
+  let { page, settle, done } = await open('home=protected&alert=host-program&screen=caught&tier=light');
+  assert.match(await text(page, '.screen.on'), /It ran helper\.dll \(not signed\)\./);
+  await done();
+  ({ page, settle, done } = await open('home=protected&alert=host-program&screen=report&tier=light'));
+  await page.evaluate(() => window.__aba.revealAll());
+  const t = await text(page, '.r-prog');
+  assert.ok(t.includes(a.program.payload.path), 'the DLL');
+  assert.match(t, /Ran this DLL/);
+  assert.match(t, /Function ScanFile\. Not signed\./);
+  assert.match(t, /4f1c 0e5b/, "the DLL's fingerprint");
+  assert.ok(t.includes('explorer.exe → ecmds.exe (pid 4410) → rundll32.exe'), 'the whole chain');
+  assert.match(t, /Started by ecmds\.exe, which is signed by ESET, spol\. s r\.o\. \(ESET, a security company\)\./);
+  assert.ok(t.includes(a.program.modules[0].path) && t.includes(a.program.modules[1].path), 'the add-ons');
+  assert.match(t, /…and 1 more not listed\./);
+  assert.match(t, /ABA couldn't finish listing what it had loaded/);
   await done();
 });
 

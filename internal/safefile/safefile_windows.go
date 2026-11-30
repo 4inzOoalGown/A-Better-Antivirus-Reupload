@@ -1,0 +1,354 @@
+package safefile
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"strings"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+
+	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
+)
+
+// split takes p apart into its drive's root ("C:\") and the rest
+// ("Users\bob\x.dll"), when p is a plain path on a drive with nothing to
+// fold away ("..", ".", "\\" twice). Anything else isn't looked at.
+func split(p string) (root, rest string, ok bool) {
+	if len(p) < 4 || p[1] != ':' || p[2] != '\\' || !(p[0] >= 'A' && p[0] <= 'Z' || p[0] >= 'a' && p[0] <= 'z') {
+		return "", "", false
+	}
+	rest = p[3:]
+	for _, part := range strings.Split(rest, `\`) {
+		if part == "" || part == "." || part == ".." || strings.ContainsAny(part, "/*?\"<>|") {
+			return "", "", false
+		}
+	}
+	return p[:3], rest, true
+}
+
+// rootOf opens a local drive's root folder (not a network drive's: the
+// service's drive letters are the machine's own, but an administrator can
+// map one).
+func rootOf(root string) (windows.Handle, error) {
+	r, err := windows.UTF16PtrFromString(root)
+	if err != nil {
+		return 0, err
+	}
+	switch windows.GetDriveType(r) {
+	case windows.DRIVE_FIXED, windows.DRIVE_REMOVABLE, windows.DRIVE_CDROM: // (a mounted ISO is a CD drive)
+	default:
+		return 0, errors.New("not a local drive")
+	}
+	return windows.CreateFile(r, windows.FILE_LIST_DIRECTORY|windows.FILE_TRAVERSE|windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+}
+
+// sqos: a pipe that got past everything else could only identify ABA, never
+// act as it.
+var sqos = windows.SECURITY_QUALITY_OF_SERVICE{
+	Length:             uint32(unsafe.Sizeof(windows.SECURITY_QUALITY_OF_SERVICE{})),
+	ImpersonationLevel: windows.SecurityIdentification,
+}
+
+// ntOpen opens name relative to dir (an empty name: dir itself again; a
+// name starting with ":" a stream of it), following no link on the way,
+// never waiting on an oplock.
+func ntOpen(dir windows.Handle, name string, access uint32) (windows.Handle, error) {
+	return ntOpenOpts(dir, name, access, windows.FILE_NON_DIRECTORY_FILE)
+}
+
+func ntOpenOpts(dir windows.Handle, name string, access, opts uint32) (windows.Handle, error) {
+	return ntCreate(dir, name, access, opts|windows.FILE_OPEN_REPARSE_POINT, windows.OBJ_CASE_INSENSITIVE|windows.OBJ_DONT_REPARSE)
+}
+
+// ntCreate is NtCreateFile relative to dir with these options and object
+// attributes (never waiting on an oplock, identification only for a pipe).
+func ntCreate(dir windows.Handle, name string, access, opts, attrs uint32) (windows.Handle, error) {
+	us, err := windows.NewNTUnicodeString(name)
+	if err != nil {
+		return 0, err
+	}
+	q := sqos
+	oa := windows.OBJECT_ATTRIBUTES{
+		Length:        uint32(unsafe.Sizeof(windows.OBJECT_ATTRIBUTES{})),
+		RootDirectory: dir,
+		ObjectName:    us,
+		Attributes:    attrs,
+		SecurityQoS:   &q,
+	}
+	var h windows.Handle
+	var iosb windows.IO_STATUS_BLOCK
+	err = windows.NtCreateFile(&h, access|windows.SYNCHRONIZE, &oa, &iosb, nil, 0,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, windows.FILE_OPEN,
+		opts|windows.FILE_SYNCHRONOUS_IO_NONALERT|windows.FILE_COMPLETE_IF_OPLOCKED,
+		0, 0)
+	if errors.Is(err, windows.STATUS_OPLOCK_BREAK_IN_PROGRESS) {
+		// Opened, but someone holds an oplock on it: reading would wait for
+		// them, maybe forever (a frozen program never lets go).
+		windows.CloseHandle(h)
+		return 0, errHeld
+	}
+	if err != nil {
+		return 0, err
+	}
+	return h, nil
+}
+
+var errHeld = errors.New("held under an oplock")
+
+// zoneOf reads the download mark (the Zone.Identifier stream) of the file
+// open as h, through h: never by name, never waiting on an oplock on the
+// stream, at most 8 KB.
+func zoneOf(h windows.Handle) []byte {
+	zh, err := ntOpen(h, ":Zone.Identifier", windows.FILE_READ_DATA)
+	if err != nil {
+		return nil
+	}
+	defer windows.CloseHandle(zh)
+	buf := make([]byte, 8<<10)
+	var n uint32
+	if windows.ReadFile(zh, buf, &n, nil) != nil && n == 0 {
+		return nil
+	}
+	return buf[:n]
+}
+
+// linkTag reports whether a reparse tag makes a link: its name-surrogate
+// bit (junctions, symbolic links, mount points). Others (a WOF-compressed
+// file, a deduplicated one) are a filter serving the file's contents.
+func linkTag(tag uint32) bool { return tag&0x20000000 != 0 }
+
+// open opens path for its attributes: the first step of a look. filtered:
+// the file is a reparse point that isn't a link (WOF, dedup): read it
+// through its filter (readHandle).
+func open(path string) (h windows.Handle, fi windows.ByHandleFileInformation, skip string, missing bool) {
+	h, fi, skip, missing, _ = openF(path)
+	return
+}
+
+func openF(path string) (h windows.Handle, fi windows.ByHandleFileInformation, skip string, missing, filtered bool) {
+	root, rest, ok := split(path)
+	if !ok {
+		return 0, fi, NotLocalWord(path), false, false
+	}
+	r, err := rootOf(root)
+	if err != nil {
+		return 0, fi, SkipNoDrive, false, false
+	}
+	defer windows.CloseHandle(r)
+	h, err = ntOpen(r, rest, windows.FILE_READ_ATTRIBUTES)
+	switch {
+	case errors.Is(err, windows.STATUS_REPARSE_POINT_ENCOUNTERED):
+		return 0, fi, linkWord(r, rest), false, false
+	case errors.Is(err, windows.STATUS_INVALID_PARAMETER):
+		// A Windows from before OBJ_DONT_REPARSE: no safe way to look.
+		return 0, fi, SkipOldWin, false, false
+	case errors.Is(err, errHeld):
+		return 0, fi, SkipHeld, false, false
+	case errors.Is(err, windows.STATUS_OBJECT_NAME_NOT_FOUND), errors.Is(err, windows.STATUS_OBJECT_PATH_NOT_FOUND):
+		return 0, fi, "", true, false
+	case errors.Is(err, windows.STATUS_FILE_IS_A_DIRECTORY):
+		return 0, fi, SkipNotFile, false, false
+	case err != nil:
+		return 0, fi, SkipFailed, false, false
+	}
+	t, _ := windows.GetFileType(h)
+	if t != windows.FILE_TYPE_DISK || windows.GetFileInformationByHandle(h, &fi) != nil {
+		windows.CloseHandle(h)
+		return 0, fi, SkipNotFile, false, false
+	}
+	tag := uint32(0)
+	if fi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		tag = tagOf(h)
+	}
+	switch {
+	case fi.FileAttributes&cloudAttrs != 0 || cloudTag(tag):
+		windows.CloseHandle(h)
+		return 0, fi, SkipCloud, false, false
+	case fi.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0:
+		windows.CloseHandle(h)
+		return 0, fi, SkipNotFile, false, false
+	case fi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 && (tag == 0 || linkTag(tag)):
+		windows.CloseHandle(h)
+		return 0, fi, SkipLink, false, false
+	}
+	return h, fi, "", false, tag != 0
+}
+
+// readHandle opens the file open as h again, for reading, through no name
+// (it can't have been swapped). A filtered file (WOF, dedup) is opened
+// without "open the reparse point itself", so its filter serves the real
+// contents; then the file opened must still be the same one (its ID).
+func readHandle(h windows.Handle, fi windows.ByHandleFileInformation, filtered bool) (windows.Handle, error) {
+	if !filtered {
+		return ntOpen(h, "", windows.FILE_READ_DATA|windows.FILE_READ_ATTRIBUTES)
+	}
+	rh, err := ntCreate(h, "", windows.FILE_READ_DATA|windows.FILE_READ_ATTRIBUTES, windows.FILE_NON_DIRECTORY_FILE, windows.OBJ_CASE_INSENSITIVE)
+	if errors.Is(err, windows.STATUS_OPLOCK_BREAK_IN_PROGRESS) {
+		windows.CloseHandle(rh)
+		return 0, errHeld
+	}
+	if err != nil {
+		return 0, err
+	}
+	var now windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(rh, &now) != nil || idOf(now) != idOf(fi) {
+		windows.CloseHandle(rh)
+		return 0, errNotSame
+	}
+	return rh, nil
+}
+
+var errNotSame = errors.New("not the same file")
+
+// linkWord says what stopped an open at a reparse point on the way to
+// rest: a cloud folder (OneDrive) or a link. Each part of the path is
+// opened in turn, itself not followed, until the one that's a reparse
+// point; its tag tells.
+func linkWord(root windows.Handle, rest string) string {
+	parts := strings.Split(rest, `\`)
+	for i := 1; i <= len(parts); i++ {
+		h, err := ntOpenOpts(root, strings.Join(parts[:i], `\`), windows.FILE_READ_ATTRIBUTES, 0)
+		if err != nil {
+			return SkipLink
+		}
+		tag := tagOf(h)
+		windows.CloseHandle(h)
+		switch {
+		case tag == 0:
+			continue
+		case cloudTag(tag):
+			return SkipCloud
+		case linkTag(tag):
+			return SkipLink
+		default:
+			return SkipFailed // a filtered folder: not a link, but nothing to open through
+		}
+	}
+	return SkipLink
+}
+
+// tagOf is the reparse tag of the file open as h (0: none).
+func tagOf(h windows.Handle) uint32 {
+	var info struct{ Attributes, Tag uint32 }
+	if windows.GetFileInformationByHandleEx(h, windows.FileAttributeTagInfo, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))) != nil {
+		return 0
+	}
+	if info.Attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+		return 0
+	}
+	return info.Tag
+}
+
+func idOf(fi windows.ByHandleFileInformation) string {
+	const hexd = "0123456789abcdef"
+	b := make([]byte, 0, 24)
+	for _, v := range []uint32{fi.VolumeSerialNumber, fi.FileIndexHigh, fi.FileIndexLow} {
+		for sh := 28; sh >= 0; sh -= 4 {
+			b = append(b, hexd[(v>>uint(sh))&0xf])
+		}
+	}
+	return string(b)
+}
+
+// Probe reports whether path is a plain file on a local drive (asking for
+// its attributes only). skip says why ABA couldn't tell (a link in the
+// way, a cloud file, another program holding it): a search for a file
+// should stop there rather than try the next folder.
+func Probe(path string) (found bool, skip string) {
+	h, _, skip, _ := open(path)
+	if h == 0 {
+		if skip == SkipRemote || skip == SkipNoDrive || skip == SkipNotFile {
+			skip = "" // simply not a file here
+		}
+		return false, skip
+	}
+	windows.CloseHandle(h)
+	return true, ""
+}
+
+// ID is the file ID (paths.FileID's form) of the plain file at path,
+// reached without following any link ("" with ok false otherwise).
+func ID(path string) (string, bool) {
+	h, fi, _, _ := open(path)
+	if h == 0 {
+		return "", false
+	}
+	windows.CloseHandle(h)
+	return idOf(fi), true
+}
+
+// Look fingerprints path and checks its signature, safely (see the package
+// comment).
+func Look(path string, o Options) Facts {
+	h, fi, skip, missing, filtered := openF(path)
+	if h == 0 {
+		return Facts{Skip: skip, Missing: missing}
+	}
+	defer windows.CloseHandle(h)
+	f := Facts{ID: idOf(fi), Size: int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow)}
+	if o.Bait != nil {
+		if b := o.Bait(f.ID); b != "" {
+			f.Bait = b // never read
+			return f
+		}
+	}
+	f.Zone = zoneOf(h)
+	if o.MaxHash > 0 && f.Size > o.MaxHash {
+		f.Skip = SkipBig
+		return f
+	}
+	// The same file again, for reading: no name involved, so it can't have
+	// been swapped meanwhile.
+	rh, err := readHandle(h, fi, filtered)
+	switch {
+	case errors.Is(err, errNotSame):
+		f.Skip = SkipLink
+		return f
+	case errors.Is(err, errHeld):
+		f.Skip = SkipHeld
+		return f
+	case err != nil:
+		f.Skip = SkipFailed
+		return f
+	}
+	defer windows.CloseHandle(rh)
+	sum := sha256.New()
+	buf := make([]byte, 1<<20)
+	var total int64
+	for {
+		if !o.Deadline.IsZero() && time.Now().After(o.Deadline) {
+			f.Skip = SkipSlow
+			return f
+		}
+		var n uint32
+		err := windows.ReadFile(rh, buf, &n, nil)
+		if n > 0 {
+			sum.Write(buf[:n])
+			total += int64(n)
+		}
+		if err != nil && err != windows.ERROR_HANDLE_EOF {
+			f.Skip = SkipFailed
+			return f
+		}
+		if n == 0 || err == windows.ERROR_HANDLE_EOF {
+			break
+		}
+		if o.MaxHash > 0 && total > o.MaxHash {
+			f.Skip = SkipBig // grew meanwhile
+			return f
+		}
+	}
+	f.SHA256 = hex.EncodeToString(sum.Sum(nil))
+	// (Windows' checkers read through the handle, scripts' too: see
+	// TestVerifyHandleByName.)
+	if _, err := windows.Seek(rh, 0, 0); err == nil {
+		sig := provenance.VerifyHandle(path, rh)
+		f.Signature = &sig
+	}
+	return f
+}

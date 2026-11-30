@@ -60,7 +60,7 @@ func undoCmd() *cobra.Command {
 	sets := func(c *cobra.Command) {
 		c.Flags().String("every", "", "how often to take a copy: 2h, 4h, 8h or 24h")
 		c.Flags().String("keep", "", "how long to keep copies: 1d, 3d or 7d")
-		c.Flags().Int("cap", 0, "the most of the disk the copies may take, in percent: 5, 10, 15 or 20 (Windows)")
+		c.Flags().Int("cap", 0, "the most of the disk ABA's copies may take, in percent: 2, 3 or 5 (Windows only; default 3)")
 	}
 	on := &cobra.Command{Use: "on", Short: "Turn it on (and take the first copy)", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error { return undoOn(cmd) }}
@@ -171,7 +171,7 @@ func undoSettings(cmd *cobra.Command, cfg *config.Config) error {
 	}
 	if n, _ := cmd.Flags().GetInt("cap"); n != 0 {
 		if !hasInt(config.UndoCap, n) {
-			return exitf("--cap takes 5, 10, 15 or 20")
+			return exitf("--cap takes 2, 3 or 5")
 		}
 		cfg.Undo.CapPercent = n
 	}
