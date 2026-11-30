@@ -151,14 +151,50 @@ func TestCloudFolders(t *testing.T) {
 		defer windows.CloseHandle(h)
 		return tagOf(h)
 	}()
+	// (A process sees placeholders as they are, reparse tag and all, or
+	// "disguised" as plain files, by its placeholder compatibility mode:
+	// the service and this test may be in either. Both are tried.)
 	t.Logf("in-sync placeholder: tag %#x, attributes %#x", tag, attrsOf(t, insync))
-	if !cloudTag(tag) {
-		t.Fatalf("the in-sync placeholder has no cloud tag (%#x)", tag)
-	}
 	sum = sha256.Sum256(body)
-	if f := Look(insync, Options{MaxHash: 1 << 20}); f.Skip != "" || f.SHA256 != hex.EncodeToString(sum[:]) {
-		t.Fatalf("an in-sync placeholder (all here) wasn't read: %+v", f)
+	check := func(mode string) {
+		if f := Look(insync, Options{MaxHash: 1 << 20}); f.Skip != "" || f.SHA256 != hex.EncodeToString(sum[:]) {
+			t.Fatalf("%s: an in-sync placeholder (all here) wasn't read: %+v", mode, f)
+		}
+		if f := Look(away, Options{MaxHash: 1 << 20}); f.Skip != SkipCloud || f.SHA256 != "" {
+			t.Fatalf("%s: an online-only placeholder: %+v", mode, f)
+		}
 	}
+	check("as this process sees them")
+	if prev, ok := exposePlaceholders(); ok {
+		defer setPlaceholderMode.Call(uintptr(prev))
+		t.Logf("exposed: in-sync tag %#x, attributes %#x; online-only attributes %#x", tagOfPath(insync), attrsOf(t, insync), attrsOf(t, away))
+		if !cloudTag(tagOfPath(insync)) {
+			t.Logf("(no cloud tag even exposed: this system's cloud filter keeps it to itself)")
+		}
+		check("exposed")
+	}
+}
+
+var setPlaceholderMode = windows.NewLazySystemDLL("ntdll.dll").NewProc("RtlSetProcessPlaceholderCompatibilityMode")
+
+// exposePlaceholders makes this process see placeholders as they are
+// (PHCM_EXPOSE_PLACEHOLDERS); prev is the mode before.
+func exposePlaceholders() (prev int8, ok bool) {
+	if setPlaceholderMode.Find() != nil {
+		return 0, false
+	}
+	r, _, _ := setPlaceholderMode.Call(2)
+	return int8(r), int8(r) >= 0
+}
+
+func tagOfPath(p string) uint32 {
+	h, err := windows.CreateFile(windows.StringToUTF16Ptr(p), windows.FILE_READ_ATTRIBUTES, 7, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return 0
+	}
+	defer windows.CloseHandle(h)
+	return tagOf(h)
 }
 
 func attrsOf(t *testing.T, p string) uint32 {
