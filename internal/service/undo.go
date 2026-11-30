@@ -110,28 +110,7 @@ func (s *server) undoTake(cfg *config.Config, why string) {
 }
 
 // undoDisks notes each disk's room for the app and `aba undo`.
-func (s *server) undoDisks(cfg *config.Config) {
-	sys := undo.Sys()
-	vols, err := undo.Volumes(sys, cfg.User)
-	if err != nil {
-		return
-	}
-	var disks []config.UndoDisk
-	for _, v := range vols {
-		sp, err := sys.Space(v)
-		if err != nil && sp.Total == 0 {
-			continue
-		}
-		disks = append(disks, config.UndoDisk{Volume: v, Total: sp.Total, Free: sp.Free, Known: sp.Known, Used: sp.Used, Max: sp.Max, At: time.Now()})
-	}
-	config.UpdateState(func(st *config.State) error {
-		if st.Undo == nil {
-			st.Undo = &config.UndoState{}
-		}
-		st.Undo.Disks = disks
-		return nil
-	})
-}
+func (s *server) undoDisks(cfg *config.Config) { undo.NoteDisks(undo.Sys(), cfg) }
 
 func (s *server) undoWatch() {
 	cfg := s.undoCfg()
