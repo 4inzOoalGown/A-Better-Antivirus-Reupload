@@ -11,6 +11,7 @@
 import { h, $, fill, ago, dayTime, plural, now } from '../dom.js';
 import { tile, line, COLORS } from '../icons.js';
 import { enter, knob, toggle, button, toast, spinner, confirmDialog, field, segmented, tick, said } from '../ui.js';
+import { createShield } from './netshield.js';
 
 const DOES = { alert: ['bell', COLORS.amber], freeze: ['snow', COLORS.ice], cut: ['netoff', COLORS.red], offline: ['pc', COLORS.red] };
 const VIA = { ntfy: 'ntfy', pushover: 'Pushover', discord: 'Discord', email: 'email' };
@@ -21,7 +22,7 @@ const ACT = {
 };
 const TIERS = [['warn', 'Suspicious', 'Odd, but maybe yours'], ['critical', 'Likely stealer', 'Nobody vouches for it, and it went for a bait']];
 const TIER_PICK = [
-  { id: 'info', label: 'Everything', icon: 'eye', color: COLORS.green, title: 'Even harmless touches' },
+  { id: 'info', label: 'Everything', icon: 'eye', color: COLORS.green, title: 'Everything this PC shows you. Quiet notes stay in History' },
   { id: 'warn', label: 'Suspicious and worse', icon: 'warn', color: COLORS.amber },
   { id: 'critical', label: 'Only likely stealers', icon: 'virus', color: COLORS.red },
 ];
@@ -31,7 +32,7 @@ const CHANNELS = [
   { id: 'pushover', label: 'Pushover', icon: 'phone', color: COLORS.amber, sub: 'The Pushover app' },
   { id: 'email', label: 'Email', icon: 'mail', color: COLORS.teal, sub: 'From your own mail account' },
 ];
-const TABS = [['protection', 'Protection', 'shield'], ['traps', 'Traps', 'hook'], ['phone', 'Phone alerts', 'phone'], ['updates', 'Updates', 'update'], ['upkeep', 'Upkeep', 'wrench']];
+const TABS = [['protection', 'Protection', 'shield'], ['traps', 'Traps', 'hook'], ['netshield', 'NetShield', 'netshield'], ['phone', 'Phone alerts', 'phone'], ['updates', 'Updates', 'update'], ['upkeep', 'Upkeep', 'wrench']];
 
 // The page's own checks, for a quick answer (ABA checks everything again).
 const isEmail = v => /^[^\s@<>()",;:]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(v);
@@ -39,7 +40,7 @@ export const checks = {
   email: v => !v ? 'Type an email address.' : isEmail(v) ? '' : 'That doesn’t look like an email address.',
   server: v => !v ? '' : /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?\/?$/.test(v) ? '' : 'A plain address, like https://ntfy.sh.',
   topic: v => !v ? 'Pick a topic: letters, digits, - and _.' : /^[A-Za-z0-9_-]{1,64}$/.test(v) ? (v.length < 12 ? 'Make it at least 12 characters: anyone who guesses it can read your alerts.' : '') : 'Only letters, digits, - and _ (up to 64).',
-  webhook: v => /^https:\/\/(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)\/api\/webhooks\/\d+\/[A-Za-z0-9_-]+$/.test(v) ? '' : 'Paste the whole webhook address: https://discord.com/api/webhooks/…',
+  webhook: v => /^https:\/\/(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)\/api\/webhooks\/\d+\/[A-Za-z0-9_-]+$/.test(v) ? '' : 'Paste the whole webhook address you copied from Discord.',
   pushKey: v => /^[A-Za-z0-9]{30}$/.test(v) ? '' : '30 letters and digits.',
   host: v => /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/.test(v) ? '' : 'A mail server’s name, like smtp.gmail.com.',
   port: v => /^\d{1,5}$/.test(v) && +v >= 1 && +v <= 65535 ? '' : 'A number from 1 to 65535.',
@@ -56,7 +57,7 @@ export function createSettings(app) {
   const tabs = h('div.s-tabs', { role: 'tablist', 'aria-label': 'Settings' }, tabBtns);
   tabBtns.forEach((b, i) => {
     b.addEventListener('click', () => show(b.dataset.tab, true));
-    b.addEventListener('keydown', e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d) return; e.preventDefault(); const n = tabBtns[(i + d + tabBtns.length) % tabBtns.length]; n.focus(); show(n.dataset.tab, true); });
+    b.addEventListener('keydown', e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d) return; e.preventDefault(); const vis = tabBtns.filter(x => !x.hidden); const k = vis.indexOf(b); const n = vis[(k + d + vis.length) % vis.length]; n.focus(); show(n.dataset.tab, true); });
   });
   const panes = {};
   for (const [id] of TABS) panes[id] = h('div.s-pane', { id: 'sp-' + id, role: 'tabpanel', 'aria-labelledby': 'st-' + id, data: { pane: id } });
@@ -202,13 +203,16 @@ export function createSettings(app) {
     h('p', 'The clipboard bait’s addresses are real, and ABA holds their keys. Should money ever be sent to one, get it back here.')),
   keyField.el, h('div.wk-btns', button('Show its key', { icon: 'lock', cls: 'sm', onClick: showKey })), h('p.fine', 'The key is shown in a window of ABA’s own, never in this page.'));
 
+  /* ================ NetShield (netshield.js) ================ */
+  const shield = createShield(app, panes.netshield);
+
   /* ================ Phone alerts ================ */
   let via = '';
   const f = {
     server: field('Server', { placeholder: 'https://ntfy.sh', value: 'https://ntfy.sh', max: 200, check: checks.server }),
     topic: field('Topic', { placeholder: 'aba-' + 'k3m9…', mono: true, max: 64, check: checks.topic, hint: 'Subscribe to it in the ntfy app. Long and hard to guess: it works like a password.' }),
     token: field('Access token (if your server needs one)', { secret: true, max: 200, placeholder: '' }),
-    webhook: field('Webhook address', { secret: true, max: 300, placeholder: 'https://discord.com/api/webhooks/…', hint: 'Discord: Server settings › Integrations › Webhooks › Copy URL.' }),
+    webhook: field('Webhook address', { secret: true, max: 300, placeholder: 'Paste the address you copied from Discord', hint: 'Discord: Server settings › Integrations › Webhooks › Copy URL.' }),
     appToken: field('Application token', { secret: true, max: 30 }),
     userKey: field('User key', { secret: true, max: 30 }),
     host: field('Mail server (SMTP)', { placeholder: 'smtp.gmail.com', max: 253, check: checks.host }),
@@ -241,7 +245,7 @@ export function createSettings(app) {
     const same = ph.on && ph.via === via;
     const keep = t => same ? `${t} (leave it empty to keep the one you have)` : t;
     f.token.input.placeholder = same && ph.ntfy && ph.ntfy.hasToken ? 'Leave empty to keep the one you have' : 'Leave empty if it has none';
-    f.webhook.input.placeholder = same ? 'Leave empty to keep the one you have' : 'https://discord.com/api/webhooks/…';
+    f.webhook.input.placeholder = same ? 'Leave empty to keep the one you have' : 'Paste the address you copied from Discord';
     f.appToken.input.placeholder = f.userKey.input.placeholder = same ? 'Leave empty to keep the one you have' : '30 letters and digits';
     f.pass.input.placeholder = same && ph.email && ph.email.hasPassword ? 'Leave empty to keep the one you have' : '';
     f.topic.input.placeholder = same ? 'Leave empty to keep your topic' : 'aba-…';
@@ -303,12 +307,13 @@ export function createSettings(app) {
   function preview() {
     const ph = S.phone; const on = ph.on; const v = via || ph.via || 'ntfy';
     const app_ = { ntfy: ['ntfy', 'bell'], discord: ['Discord', 'discord'], pushover: ['Pushover', 'phone'], email: ['Mail', 'mail'] }[v] || ['ntfy', 'bell'];
-    const tierWords = { info: 'Everything ABA notices', warn: 'Suspicious programs and likely stealers', critical: 'Only likely stealers' }[ph.minTier] || '';
+    const tierWords = { info: 'Everything ABA shows on this PC', warn: 'Suspicious programs and likely stealers', critical: 'Only likely stealers' }[ph.minTier] || '';
     fill(phonePanel,
       h('div.ph', h('h3', 'Phone alerts'), h('span.state', { data: { on: on ? '1' : '0' } }, on ? `On, by ${VIA[ph.via] || ph.via}` : 'Not set up')),
       h('div.phone', { class: on ? '' : 'off' }, h('div.ph-notch'), h('div.ph-time', '14:02'), h('div.ph-date', 'Friday, November 27'),
         h('div.push', { data: { via: v } }, tile(app_[1], v === 'discord' ? COLORS.ice : COLORS.green, 't-sm'), h('div', h('em', app_[0].toUpperCase() + ' · now'), h('b', 'ABA froze a program'), h('p', 'NitroGen-Free.exe opened your Discord login bait. Open ABA to decide.'))),
         on ? h('div.push.p2', { data: { via: v } }, tile(app_[1], v === 'discord' ? COLORS.ice : COLORS.green, 't-sm'), h('div', h('em', app_[0].toUpperCase() + ' · 2 min ago'), h('b', 'ABA test'), h('p', 'If you can read this, phone alerts work.'))) : null),
+      on && ph.problem ? h('p.sp-problem', { role: 'alert' }, 'Not sent: ' + ph.problem.replace(/^alerts aren.t sent: /, '').replace(/([^.])$/, '$1.') + ' Change it on the left and save.') : null,
       h('div.sp-foot', h('div', h('b', on ? (ph.describe || VIA[ph.via]) : 'Nothing is sent yet.'), on ? h('span', tierWords) : h('span', 'Pick a way on the left and save.')),
         on ? button('Send a test', { icon: 'bell', cls: 'sm', onClick: async () => { const r = await app.bridge.act('phone-test'); toast(r.message || (r.ok ? 'Sent. Check your phone.' : "Couldn't send it."), r.ok ? 'ok' : 'bad'); } }) : null));
   }
@@ -419,6 +424,11 @@ export function createSettings(app) {
     traps.dataset.n = cards.length; fill(traps, cards);
     wkey.hidden = !st.clipboard.supported;
     drawCanary(); drawRecent();
+    // NetShield (its tab only where it works)
+    const ns = st.netshield;
+    const nsTab = tabBtns.find(b => b.dataset.tab === 'netshield');
+    nsTab.hidden = !(ns && ns.supported);
+    if (ns && ns.supported) shield.update(ns); else if (tab === 'netshield') show('protection');
     // phone
     const ph = st.phone;
     if (!via || (ph.on && !document.activeElement.closest('.s-pform'))) { via = ph.on ? ph.via : via; chan.set(via); }

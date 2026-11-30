@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -32,6 +33,7 @@ type testReader struct {
 	Path string
 	PID  uint32
 	As   string // how it was started
+	exe  string // Path as it really is (no junction on the way): what's started
 	proc windows.Handle
 	lock windows.Handle // keeps the file from being touched while it runs
 }
@@ -55,25 +57,39 @@ func startTestCopy(self []byte, args ...string) (*testReader, error) {
 		return nil, err
 	}
 	// CREATE_NEW: fails if anything is already there.
-	h, err := windows.CreateFile(p, windows.GENERIC_WRITE, 0, nil, windows.CREATE_NEW, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	h, err := windows.CreateFile(p, windows.GENERIC_WRITE|windows.DELETE, 0, nil, windows.CREATE_NEW, windows.FILE_ATTRIBUTE_NORMAL, 0)
 	if err != nil {
 		return nil, fmt.Errorf("create %s: %w", path, err)
 	}
+	var made windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &made); err != nil {
+		deleteByHandle(h)
+		windows.CloseHandle(h)
+		return nil, err
+	}
 	f := os.NewFile(uintptr(h), path)
 	if _, err := f.Write(self); err != nil {
+		deleteByHandle(h)
 		f.Close()
-		os.Remove(path)
 		return nil, err
 	}
 	f.Close()
-
 	// Reopen for reading, sharing only reads: from here until this handle is
-	// closed the file can't be written, renamed or deleted. Then make sure it
-	// still is what was written (it was closed for a moment in between).
-	lock, err := windows.CreateFile(p, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	// closed the file can't be written, renamed or deleted (nor the folders
+	// it's in renamed). It must be the very file just made (it was closed
+	// for a moment in between: Temp could have been swapped for a junction
+	// meanwhile), with what was written in it. Nothing is ever done to it
+	// by its name again: it's started by its real path (no junction on the
+	// way) and deleted through this handle.
+	lock, err := windows.CreateFile(p, windows.GENERIC_READ|windows.DELETE, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if err != nil {
-		os.Remove(path)
 		return nil, fmt.Errorf("reopen %s: %w", path, err)
+	}
+	var again windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(lock, &again); err != nil || again.VolumeSerialNumber != made.VolumeSerialNumber ||
+		again.FileIndexHigh != made.FileIndexHigh || again.FileIndexLow != made.FileIndexLow || again.NumberOfLinks != 1 {
+		windows.CloseHandle(lock) // (not deleted: it isn't the file ABA made)
+		return nil, fmt.Errorf("%s was replaced by another program before it could be started: not running it", path)
 	}
 	r := &testReader{Path: path, lock: lock}
 	check := os.NewFile(uintptr(dupHandle(lock)), path)
@@ -83,7 +99,12 @@ func startTestCopy(self []byte, args ...string) (*testReader, error) {
 		r.Close()
 		return nil, fmt.Errorf("%s was changed by another program before it could be started: not running it", path)
 	}
-
+	real, err := finalPath(lock)
+	if err != nil {
+		r.Close()
+		return nil, err
+	}
+	r.exe = real
 	cmdline := syscall.EscapeArg(path)
 	for _, a := range args {
 		cmdline += " " + syscall.EscapeArg(a)
@@ -239,7 +260,7 @@ func (r *testReader) startAsDesktop(cmdline string) error {
 		return err
 	}
 	defer tok.Close()
-	app, _ := windows.UTF16PtrFromString(r.Path)
+	app, _ := windows.UTF16PtrFromString(r.exe)
 	cmd, _ := windows.UTF16PtrFromString(cmdline)
 	si := windows.StartupInfo{Cb: uint32(unsafe.Sizeof(windows.StartupInfo{}))}
 	var pi windows.ProcessInformation
@@ -256,7 +277,7 @@ func (r *testReader) startFiltered(cmdline string) error {
 		return err
 	}
 	defer tok.Close()
-	app, _ := windows.UTF16PtrFromString(r.Path)
+	app, _ := windows.UTF16PtrFromString(r.exe)
 	cmd, _ := windows.UTF16PtrFromString(cmdline)
 	si := windows.StartupInfo{Cb: uint32(unsafe.Sizeof(windows.StartupInfo{}))}
 	var pi windows.ProcessInformation
@@ -267,7 +288,7 @@ func (r *testReader) startFiltered(cmdline string) error {
 }
 
 func (r *testReader) startAsIs(cmdline string) error {
-	app, _ := windows.UTF16PtrFromString(r.Path)
+	app, _ := windows.UTF16PtrFromString(r.exe)
 	cmd, _ := windows.UTF16PtrFromString(cmdline)
 	si := windows.StartupInfo{Cb: uint32(unsafe.Sizeof(windows.StartupInfo{}))}
 	var pi windows.ProcessInformation
@@ -277,7 +298,9 @@ func (r *testReader) startAsIs(cmdline string) error {
 	return r.started(&pi, "as started")
 }
 
-// Close ends the fake stealer (if it's still there) and deletes its file.
+// Close ends the fake stealer (if it's still there) and deletes its file,
+// through the handle that held it: never by name (Temp is the person's: a
+// junction there could send a delete by name to any file at all).
 func (r *testReader) Close() {
 	if r.proc != 0 {
 		windows.TerminateProcess(r.proc, 0)
@@ -286,8 +309,46 @@ func (r *testReader) Close() {
 		r.proc = 0
 	}
 	if r.lock != 0 {
+		for i := 0; i < 20; i++ { // the file can stay in use a moment after the process ends
+			if deleteByHandle(r.lock) == nil {
+				break
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
 		windows.CloseHandle(r.lock)
 		r.lock = 0
 	}
-	os.Remove(r.Path)
+}
+
+// deleteByHandle deletes the file open as h (with DELETE access); its name
+// goes at once.
+func deleteByHandle(h windows.Handle) error {
+	ex := uint32(windows.FILE_DISPOSITION_DELETE | windows.FILE_DISPOSITION_POSIX_SEMANTICS | windows.FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE)
+	err := windows.SetFileInformationByHandle(h, windows.FileDispositionInfoEx, (*byte)(unsafe.Pointer(&ex)), 4)
+	if err == nil {
+		return nil
+	}
+	del := byte(1) // FILE_DISPOSITION_INFO (volumes without POSIX deletes)
+	return windows.SetFileInformationByHandle(h, windows.FileDispositionInfo, &del, 1)
+}
+
+// finalPath is where the file open as h really is (junctions resolved), as
+// a plain C:\… path.
+func finalPath(h windows.Handle) (string, error) {
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0) // FILE_NAME_NORMALIZED, VOLUME_NAME_DOS
+	if err != nil {
+		return "", err
+	}
+	if int(n) >= len(buf) {
+		return "", fmt.Errorf("path too long")
+	}
+	p := windows.UTF16ToString(buf[:n])
+	switch {
+	case strings.HasPrefix(p, `\\?\UNC\`):
+		return "", fmt.Errorf("%s is on a network share: not running it from there", p)
+	case strings.HasPrefix(p, `\\?\`):
+		p = p[4:]
+	}
+	return p, nil
 }

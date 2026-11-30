@@ -7,6 +7,8 @@
 // macOS.
 package svcctl
 
+import "strings"
+
 // State is a human-readable service state.
 type State string
 
@@ -31,3 +33,19 @@ const (
 	// through the CLI), so let go of the holds on them.
 	Released
 )
+
+// firstArg is the program a command line starts: its first word, or the
+// quoted part if it begins with a quote ("C:\Program Files\x.exe" service run).
+func firstArg(cmd string) string {
+	cmd = strings.TrimSpace(cmd)
+	if strings.HasPrefix(cmd, `"`) {
+		if i := strings.Index(cmd[1:], `"`); i >= 0 {
+			return cmd[1 : 1+i]
+		}
+		return strings.TrimPrefix(cmd, `"`)
+	}
+	if i := strings.IndexAny(cmd, " \t"); i >= 0 {
+		return cmd[:i]
+	}
+	return cmd
+}

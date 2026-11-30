@@ -48,6 +48,9 @@ func findStaged(dirs []Dir, since time.Time, skip map[string]bool, evidence stri
 		if paths.Same(dir, paths.DataDir()) || paths.Under(dir, paths.DataDir()) {
 			return
 		}
+		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+			return // (not a pipe made to look like a folder: opening one would wait forever)
+		}
 		f, err := os.Open(dir)
 		if err != nil {
 			return

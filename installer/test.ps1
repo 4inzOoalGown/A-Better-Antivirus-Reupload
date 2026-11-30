@@ -142,6 +142,13 @@ Check ($svc -and $svc.Status -eq 'Running') 'the service is running'
 Check ($svc.StartType -eq 'Automatic') 'and starts with Windows'
 $version = ((& $aba --version) -split ' ')[-1]
 Check ($version -match '^v\d') "aba --version says $version"
+# People find famsvc.exe in Task Manager and wonder what it is: its file
+# properties say, with this release's version.
+foreach ($exe in $aba, (Join-Path $installDir 'famsvc.exe')) {
+    $vi = (Get-Item $exe).VersionInfo
+    Check ($vi.ProductName -eq 'A Better Antivirus' -and $vi.CompanyName -eq 'A Better Antivirus contributors' -and $vi.OriginalFilename -eq 'aba.exe') "$(Split-Path $exe -Leaf)'s file properties say what it is: $($vi.FileDescription)"
+    Check ($vi.ProductVersion.StartsWith($version.TrimStart('v')) -and $vi.Comments.Contains('github.com/vulnix0x4/a-better-antivirus')) "and give version $($vi.ProductVersion) and where it comes from"
+}
 $doctor = (& $aba doctor 2>&1 | Out-String)
 Write-Host $doctor
 Check ($LASTEXITCODE -eq 0 -and $doctor -match 'Installed' -and -not $doctor.Contains([string][char]0x2717)) 'aba doctor finds no problem'
@@ -158,6 +165,10 @@ Check (WaitFor { PoolLeadsToTrap } 60) 'a mining pool''s name leads to the trap'
 $poolsFile = Join-Path $installDir 'miner-pools.txt'
 Check ((Test-Path $poolsFile) -and (Get-FileHash $poolsFile).Hash -eq (Get-FileHash (Join-Path $PSScriptRoot '..\internal\minertrap\miner-pools.txt')).Hash) 'the list of mining pools is installed next to aba.exe, as published'
 Check ((MachinePath) -contains $installDir) 'the program folder is on PATH'
+# What Setup ran, it ran from a folder of its own in Program Files (checked
+# against the hashes it was built with), and took that folder away after.
+Check ((SetupLog 'install') -match "Setup's own folder: .*\\ABA Setup \d+") 'Setup ran ABA from a folder of its own in Program Files'
+Check (@(Get-ChildItem $env:ProgramFiles -Directory -Filter 'ABA Setup *' -EA SilentlyContinue).Count -eq 0) 'and that folder is gone'
 
 Step 'Installed apps and the Start menu'
 Check (Test-Path $appKey) 'ABA has an entry in Installed apps'
@@ -175,6 +186,8 @@ Check (-not (Test-Path $reportsShortcut)) 'the Start menu has no ABA reports sho
 Step 'The ABA app'
 Check (Test-Path $appExe) "aba-app.exe is in $installDir"
 Check ((Sha $appExe) -eq $expectedApp) "it is the $Arch build, byte for byte the aba-app_<tag>_windows_$Arch.exe of this release"
+$vi = (Get-Item $appExe).VersionInfo
+Check ($vi.ProductName -eq 'A Better Antivirus' -and $vi.OriginalFilename -eq 'aba-app.exe' -and $vi.ProductVersion.StartsWith($version.TrimStart('v'))) "its file properties say what it is: $($vi.FileDescription) $($vi.ProductVersion)"
 Check (Test-Path $appShortcut) 'the Start menu has an ABA shortcut'
 $target = (New-Object -ComObject WScript.Shell).CreateShortcut($appShortcut).TargetPath
 Check ($target -eq $appExe) "it opens $target"

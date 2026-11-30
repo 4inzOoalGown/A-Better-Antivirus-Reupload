@@ -62,6 +62,13 @@ command line (where any program on the PC can read them).
 | `aba clipboard key <address>` | | `clipboard-key` (id: the address) | the key is shown in a window of the app's own (not the page); see "Secrets" |
 | `aba miners on/off`, setup's "Detect hidden crypto miners?" | `Settings().miners` | `miners` | |
 | `aba miners test` | | `miners-test` | |
+| `aba netshield`, `status` | `Settings().netshield`, `Snapshot().traps.netshield` | | Home's capsule, Settings › NetShield |
+| `aba netshield on/off`, setup's "Block harmful sites with NetShield?" | `Settings().netshield.on` | `netshield` (`on`/`off`) | |
+| `aba netshield lists`, `lists <list> on/off` | `Settings().netshield.lists` | `netshield-list` (id: the list, arg `on`/`off`) | |
+| `aba netshield allow/unallow <site>` | `Settings().netshield.allow`, `.recent` | `netshield-allow` / `netshield-unallow` (arg: the site) | checked in Go (`netshield.ParseSite`): a name, or an address with one |
+| `aba netshield pause [minutes/off]` | `Settings().netshield.pausedUntil` | `netshield-pause` (arg `1`–`1440` or `off`) | |
+| `aba netshield update` | `Settings().netshield.lists[].updated` | `netshield-update` | |
+| `aba netshield forget` | | `netshield-forget` | clears the recent blocks |
 | `aba update` | `Settings().update` | `update` | |
 | `aba update --check` | | `update-check` | |
 | `aba update auto on/off`, setup's "Keep it up to date" | `Settings().update.auto` | `auto-update` | |
@@ -77,7 +84,7 @@ command line (where any program on the PC can read them).
 | setup's "Keep baits out of your Recent files?" | `Settings().cleanRecent` | `recent` (`on`/`off`) | new: `aba recent on/off` |
 | setup's "Learning mode?" | see `learn-days` | | |
 | `aba configure` (the whole wizard) | all of the above | each step on its own | the app changes one thing at a time, as the CLI commands above do; nothing is reinstalled |
-| `aba uninstall` | | `uninstall` ("") | the app closes once it's done |
+| `aba uninstall` | | `uninstall` (""; runs `aba uninstall --from-app`) | the app closes once it's done (and has shown the canary links) |
 | `aba uninstall --purge` | | `uninstall` (`purge`) | |
 
 ## Not in the app

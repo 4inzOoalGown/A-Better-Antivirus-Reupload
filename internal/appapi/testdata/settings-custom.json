@@ -42,6 +42,132 @@
     "on": true,
     "supported": true
   },
+  "netshield": {
+    "supported": true,
+    "on": true,
+    "filtering": true,
+    "names": 1139755,
+    "lists": [
+      {
+        "id": "malware",
+        "label": "Malware, phishing \u0026 scams",
+        "says": "Sites that spread malware, steal logins, or run scams and fake shops. Adds to Defender's SmartScreen: it also covers programs that aren't browsers.",
+        "on": true,
+        "recommended": true,
+        "names": 887964,
+        "updated": "2026-11-27T06:12:00Z",
+        "blockedToday": 3
+      },
+      {
+        "id": "ads",
+        "label": "Ads \u0026 trackers",
+        "says": "Ad servers, pop-ups, trackers and analytics, in browsers and in apps.",
+        "caveat": "A site that won't work without its ads may break: unblock it with one click.",
+        "on": true,
+        "recommended": true,
+        "names": 251791,
+        "updated": "2026-11-27T06:12:00Z",
+        "blockedToday": 412
+      },
+      {
+        "id": "telemetry",
+        "label": "Device telemetry",
+        "says": "What Windows, Office, Apple and smart TVs report about you to their makers.",
+        "caveat": "Some Microsoft and Apple features that rely on it may stop working.",
+        "on": false,
+        "recommended": false,
+        "names": 0,
+        "blockedToday": 0
+      },
+      {
+        "id": "adult",
+        "label": "Adult content (NSFW)",
+        "says": "Pornography and other adult sites.",
+        "on": false,
+        "recommended": false,
+        "names": 0,
+        "problem": "the list is refused: it shrank from 102520 to 2 names since Nov 26",
+        "blockedToday": 0
+      },
+      {
+        "id": "gambling",
+        "label": "Gambling",
+        "says": "Betting, casino and lottery sites.",
+        "on": false,
+        "recommended": false,
+        "names": 0,
+        "blockedToday": 0
+      },
+      {
+        "id": "social",
+        "label": "Social media",
+        "says": "Facebook, Instagram, TikTok, X, Snapchat and other social networks.",
+        "caveat": "Blocks their apps too. A server your phone alerts use stays open.",
+        "on": false,
+        "recommended": false,
+        "names": 0,
+        "blockedToday": 0
+      },
+      {
+        "id": "piracy",
+        "label": "Piracy",
+        "says": "Pirated software, film and music sites, where cracked programs often carry malware.",
+        "on": false,
+        "recommended": false,
+        "names": 0,
+        "blockedToday": 0
+      },
+      {
+        "id": "bypass",
+        "label": "DNS bypass (encrypted DNS, VPNs, proxies)",
+        "says": "Services that let browsers and apps skip NetShield: public encrypted DNS, free VPNs and proxies, Tor.",
+        "caveat": "Breaks those services, including a VPN you use on purpose and iCloud Private Relay.",
+        "on": false,
+        "recommended": false,
+        "names": 0,
+        "blockedToday": 0
+      }
+    ],
+    "allow": [
+      "shop.example.com"
+    ],
+    "today": {
+      "blocked": 415,
+      "answered": 2380,
+      "avgMs": 18.4
+    },
+    "recent": [
+      {
+        "time": "2026-11-27T13:59:00Z",
+        "name": "connect.facebook.net",
+        "category": "ads",
+        "count": 3
+      },
+      {
+        "time": "2026-11-27T13:51:00Z",
+        "name": "pagead2.googlesyndication.com",
+        "listed": "googlesyndication.com",
+        "category": "ads",
+        "count": 6
+      },
+      {
+        "time": "2026-11-27T13:32:00Z",
+        "name": "stats.g.doubleclick.net",
+        "listed": "doubleclick.net",
+        "category": "ads",
+        "count": 14
+      },
+      {
+        "time": "2026-11-27T12:28:00Z",
+        "name": "securepay-login.example-bank.top",
+        "listed": "example-bank.top",
+        "category": "malware",
+        "count": 1
+      }
+    ],
+    "source": "HaGeZi's DNS blocklists (github.com/hagezi/dns-blocklists, GPL-3.0)",
+    "maxAllow": 500
+  },
   "phone": {
     "on": true,
     "via": "email",

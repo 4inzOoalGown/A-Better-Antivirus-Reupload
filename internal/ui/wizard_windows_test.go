@@ -66,9 +66,9 @@ func drive(t *testing.T, in WizardInput, keys ...string) (install.Options, bool,
 }
 
 func TestSetupRecommendedJustEnter(t *testing.T) {
-	// Recommended → phone: not now → clippers: yes → miners: yes → auto-update: yes
-	// → Install (the review text needs no key).
-	o, ok, err := drive(t, wizardInput(), enter, enter, enter, enter, enter, enter)
+	// Recommended → phone: not now → clippers: yes → miners: yes → NetShield:
+	// the recommended lists → auto-update: yes → Install (the review text needs no key).
+	o, ok, err := drive(t, wizardInput(), enter, enter, enter, enter, enter, enter, enter)
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
@@ -77,6 +77,9 @@ func TestSetupRecommendedJustEnter(t *testing.T) {
 	}
 	if o.ClipboardBait == nil || !*o.ClipboardBait || o.MinerTrap == nil || !*o.MinerTrap {
 		t.Fatalf("both traps are recommended: %v %v", o.ClipboardBait, o.MinerTrap)
+	}
+	if o.NetShield == nil || strings.Join(*o.NetShield, ",") != "malware,ads" {
+		t.Fatalf("NetShield's recommended lists: %v", o.NetShield)
 	}
 	want := 0
 	for _, a := range wizardInput().Plan {
@@ -91,8 +94,8 @@ func TestSetupRecommendedJustEnter(t *testing.T) {
 
 func TestSetupRecommendedWithNtfyNoUpdates(t *testing.T) {
 	// Recommended → phone: ntfy → topic, server, token (the steps above them need no key)
-	// → clippers, miners: yes → auto-update: n → Install.
-	o, ok, err := drive(t, wizardInput(), enter, down, enter, enter, enter, enter, enter, enter, "n", enter)
+	// → clippers, miners: yes → NetShield → auto-update: n → Install.
+	o, ok, err := drive(t, wizardInput(), enter, down, enter, enter, enter, enter, enter, enter, enter, "n", enter)
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
@@ -106,8 +109,8 @@ func TestSetupRecommendedWithNtfyNoUpdates(t *testing.T) {
 
 func TestSetupCustomizeStrictWithLearning(t *testing.T) {
 	// Customize → baits (keep) → response: Strict → learning: 3 days → phone: not now
-	// → clippers, miners: yes → canary: No → recent files: Yes → auto-update: Yes → Install.
-	o, ok, err := drive(t, wizardInput(), down, enter, enter, down, enter, enter, enter, enter, enter, enter, enter, enter, enter)
+	// → clippers, miners: yes → NetShield → canary: No → recent files: Yes → auto-update: Yes → Install.
+	o, ok, err := drive(t, wizardInput(), down, enter, enter, down, enter, enter, enter, enter, enter, enter, enter, enter, enter, enter)
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
@@ -117,7 +120,7 @@ func TestSetupCustomizeStrictWithLearning(t *testing.T) {
 }
 
 func TestSetupCancelAtReview(t *testing.T) {
-	_, ok, err := drive(t, wizardInput(), enter, enter, enter, enter, enter, "n")
+	_, ok, err := drive(t, wizardInput(), enter, enter, enter, enter, enter, enter, "n")
 	if err != nil || ok {
 		t.Fatalf("Cancel must not install: ok=%v err=%v", ok, err)
 	}
@@ -151,9 +154,9 @@ func TestSetupRerunKeepSettings(t *testing.T) {
 
 func TestSetupGoBackAndChangeYourMind(t *testing.T) {
 	// Recommended → phone: ntfy → shift+tab back → up to "Not now" → clippers, miners
-	// → auto-update → Install.
+	// → NetShield → auto-update → Install.
 	const back, up = "\x1b[Z", "\x1b[A"
-	o, ok, err := drive(t, wizardInput(), enter, down, enter, back, up, enter, enter, enter, enter, enter)
+	o, ok, err := drive(t, wizardInput(), enter, down, enter, back, up, enter, enter, enter, enter, enter, enter)
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
@@ -206,7 +209,7 @@ func TestKeepOptionsDoesNotTurnOnUpdatesUnasked(t *testing.T) {
 
 // Recommended, answering No to both traps.
 func TestSetupRecommendedTrapsOff(t *testing.T) {
-	o, ok, err := drive(t, wizardInput(), enter, enter, "n", "n", enter, enter)
+	o, ok, err := drive(t, wizardInput(), enter, enter, "n", "n", enter, enter, enter)
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
@@ -217,7 +220,7 @@ func TestSetupRecommendedTrapsOff(t *testing.T) {
 
 // One yes, one no: each answer goes where it belongs.
 func TestSetupRecommendedOnlyClippers(t *testing.T) {
-	o, ok, err := drive(t, wizardInput(), enter, enter, enter, "n", enter, enter)
+	o, ok, err := drive(t, wizardInput(), enter, enter, enter, "n", enter, enter, enter)
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
@@ -236,8 +239,9 @@ func TestSetupKeepAsksTrapsOnce(t *testing.T) {
 	ex.Version = config.TrapsAskedSince - 1
 	ex.Baits = []config.BaitConfig{{ID: "desktop-passwords"}}
 	in.Existing = ex
-	// Keep my settings → clippers: yes → miners: no → Apply.
-	o, ok, err := drive(t, in, enter, enter, "n", enter)
+	// Keep my settings → clippers: yes → miners: no → NetShield (asked once
+	// too: this install is from before it) → Apply.
+	o, ok, err := drive(t, in, enter, enter, "n", enter, enter)
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
@@ -247,6 +251,9 @@ func TestSetupKeepAsksTrapsOnce(t *testing.T) {
 	if o.Preset != "strict" || o.AutoUpdate || len(o.Baits) == 0 || !o.KeepLearning {
 		t.Fatalf("everything else must be kept: %+v", o)
 	}
+	if o.NetShield == nil || len(*o.NetShield) != 2 {
+		t.Fatalf("NetShield asked once, recommended lists: %v", o.NetShield)
+	}
 	// Asked once: a config saved by this version isn't asked again.
 	ex.Version = config.CurrentConfigVersion
 	ex.ClipboardBait, ex.MinerTrap = true, false
@@ -254,8 +261,8 @@ func TestSetupKeepAsksTrapsOnce(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
-	if o.ClipboardBait != nil || o.MinerTrap != nil {
-		t.Fatalf("asked again, or changed: %v %v", o.ClipboardBait, o.MinerTrap)
+	if o.ClipboardBait != nil || o.MinerTrap != nil || o.NetShield != nil {
+		t.Fatalf("asked again, or changed: %v %v %v", o.ClipboardBait, o.MinerTrap, o.NetShield)
 	}
 }
 
@@ -268,13 +275,48 @@ func TestSetupChangeShowsTrapsAsTheyAre(t *testing.T) {
 	ex.ClipboardBait, ex.MinerTrap = false, true
 	in.Existing, in.Change = ex, true
 	// Change settings (already selected) → baits → response → phone → traps as
-	// they are → canary → recent → updates → Apply.
-	o, ok, err := drive(t, in, enter, enter, enter, enter, enter, enter, enter, enter, enter, enter)
+	// they are → NetShield as it is (off) → canary → recent → updates → Apply.
+	o, ok, err := drive(t, in, enter, enter, enter, enter, enter, enter, enter, enter, enter, enter, enter)
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
 	if o.ClipboardBait == nil || *o.ClipboardBait || o.MinerTrap == nil || !*o.MinerTrap {
 		t.Fatalf("defaults should be what's set: %v %v", o.ClipboardBait, o.MinerTrap)
+	}
+	if o.NetShield == nil || len(*o.NetShield) != 0 {
+		t.Fatalf("NetShield is off: it must stay off: %v", o.NetShield)
+	}
+}
+
+// NetShield's lists: space ticks one, and none ticked keeps it off.
+func TestSetupNetShieldLists(t *testing.T) {
+	// Recommended → phone → clippers → miners → NetShield: down three (to
+	// Adult content), tick it → auto-update → Install.
+	o, ok, err := drive(t, wizardInput(), enter, enter, enter, enter, down, down, down, " ", enter, enter, enter)
+	if err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	if o.NetShield == nil || strings.Join(*o.NetShield, ",") != "malware,ads,adult" {
+		t.Fatalf("lists: %v", o.NetShield)
+	}
+	// Untick both recommended ones: NetShield off (an empty list, not "as it is").
+	o, ok, err = drive(t, wizardInput(), enter, enter, enter, enter, " ", down, " ", enter, enter, enter)
+	if err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	if o.NetShield == nil || len(*o.NetShield) != 0 {
+		t.Fatalf("none ticked: %v", o.NetShield)
+	}
+}
+
+// The setup program on a PC that has ABA never switches NetShield on.
+func TestKeepOptionsLeavesNetShieldAlone(t *testing.T) {
+	in := wizardInput()
+	ex := config.Default()
+	ex.Version = config.NetShieldAskedSince - 1
+	in.Existing = ex
+	if o := KeepOptions(in); o.NetShield != nil {
+		t.Fatalf("NetShield changed without asking: %v", o.NetShield)
 	}
 }
 
@@ -305,5 +347,16 @@ func TestReviewMentionsTraps(t *testing.T) {
 	}
 	if k := reviewSummary(modeKeep, 17, "balanced", "", "", false, true, "0", false, trapAnswers{clipOK: true, minerOK: true}); strings.Contains(k, "Miners") {
 		t.Errorf("keep, not asked: %s", k)
+	}
+}
+
+func TestReviewMentionsNetShield(t *testing.T) {
+	on := reviewSummary(modeRecommended, 17, "balanced", "", "", false, true, "0", false, trapAnswers{asked: true, shieldAsked: true, shieldOK: true, shield: []string{"malware", "adult"}})
+	if !strings.Contains(on, "NetShield") || !strings.Contains(on, "adult content") {
+		t.Errorf("on: %s", on)
+	}
+	off := reviewSummary(modeRecommended, 17, "balanced", "", "", false, true, "0", false, trapAnswers{asked: true, shieldAsked: true, shieldOK: true})
+	if !strings.Contains(off, "aba netshield on") {
+		t.Errorf("off: %s", off)
 	}
 }

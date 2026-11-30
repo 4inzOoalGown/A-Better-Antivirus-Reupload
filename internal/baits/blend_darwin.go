@@ -126,6 +126,11 @@ func asOwner(path string, fn func()) error {
 		fn()
 		return nil
 	}
+	return asIDs(uid, gid, path, fn)
+}
+
+// asIDs runs fn with the file rights of user uid and group gid (see asOwner).
+func asIDs(uid, gid uint32, path string, fn func()) error {
 	// On a goroutine of its own, locked to its thread: if the thread can't be
 	// given back root's rights afterwards, the goroutine ends still locked and
 	// Go throws the thread away instead of running anything else on it.

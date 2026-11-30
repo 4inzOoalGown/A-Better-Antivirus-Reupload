@@ -9,9 +9,11 @@
 package install
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -28,6 +30,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/minertrap"
 	"github.com/vulnix0x4/a-better-antivirus/internal/netguard"
+	"github.com/vulnix0x4/a-better-antivirus/internal/netshield"
 	"github.com/vulnix0x4/a-better-antivirus/internal/notify"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
@@ -54,7 +57,10 @@ type Options struct {
 	// unless someone chose it.
 	ClipboardBait *bool
 	MinerTrap     *bool
-	Version       string // this build's version, shown where the system lists installed programs
+	// NetShield is the block lists to switch on (netshield.Categories' IDs;
+	// empty: NetShield off). nil leaves it as it is (off on a first install).
+	NetShield *[]string
+	Version   string // this build's version, shown where the system lists installed programs
 }
 
 // Step is one unit of work, shown with a spinner by the UI.
@@ -115,7 +121,10 @@ func Steps(o Options) []Step {
 					return "", fmt.Errorf("%s: %w", dst, err)
 				}
 			}
-			if err := installPools(self); err != nil {
+			if err := installPools(self); errors.Is(err, errNotOurPools) {
+				// Left out: the service fetches this release's own.
+				return paths.InstallDir() + " (" + err.Error() + ")", nil
+			} else if err != nil {
 				return "", err
 			}
 			return paths.InstallDir(), nil
@@ -178,6 +187,19 @@ func Steps(o Options) []Step {
 				// removes it too, and `aba doctor` says if any is left.)
 				minertrap.Remove()
 			}
+			if o.NetShield != nil {
+				if cats := netshield.NormalizeCategories(*o.NetShield); len(cats) > 0 {
+					cfg.NetShield.On, cfg.NetShield.Categories = true, cats
+				} else {
+					cfg.NetShield.On = false
+				}
+			}
+			if !netshield.Supported() {
+				cfg.NetShield.On = false
+			}
+			if !cfg.NetShield.On {
+				netshield.Disengage() // the same as the miner trap's redirect above
+			}
 			cfg.Version = config.CurrentConfigVersion
 			cfg.Baits = nil
 			selected := map[string]bool{}
@@ -193,13 +215,12 @@ func Steps(o Options) []Step {
 					settleNames(cfg, a.Spec, planted)
 				}
 			}
-			for _, p := range o.CustomBaits {
-				p, err := baits.CustomPath(filepath.Clean(p), cfg.User)
-				if err != nil {
-					return "", fmt.Errorf("custom bait: %w", err)
-				}
-				cfg.Baits = append(cfg.Baits, config.BaitConfig{ID: CustomID(p), Path: p})
-			}
+			// A file you made a bait under an older version may not be one ABA
+			// takes any more (outside your home folder, reached through a
+			// link): left out, with a word, rather than setup failing. Planting
+			// then takes it off ABA's list (a file you had is kept).
+			custom, leftOut := customBaits(o.CustomBaits, cfg.User)
+			cfg.Baits = append(cfg.Baits, custom...)
 			sec, _ = config.LoadSecrets()
 			if sec == nil {
 				sec = &config.Secrets{}
@@ -212,9 +233,16 @@ func Steps(o Options) []Step {
 			if cfg.AutoUpdate {
 				upd = "automatic updates"
 			}
-			return fmt.Sprintf("%s · %d baits · %s%s", cfg.PresetName(), len(cfg.Baits), upd, TrapsSummary(cfg)), config.SaveConfig(cfg)
+			detail := fmt.Sprintf("%s · %d baits · %s%s", cfg.PresetName(), len(cfg.Baits), upd, TrapsSummary(cfg))
+			if len(leftOut) > 0 {
+				detail += " · " + strings.Join(leftOut, " · ")
+			}
+			return detail, config.SaveConfig(cfg)
 		}},
 	}...)
+	// What the system's security policy needs to let the service do its work
+	// (SELinux: the program's label), once the files are in place.
+	steps = append(steps, labelSteps()...)
 	steps = append(steps, detectionSteps()...)
 	if o.CanaryEmail != "" {
 		steps = append(steps, Step{Name: "Creating canary tokens", Soft: true, Run: func() (string, error) {
@@ -224,11 +252,24 @@ func Steps(o Options) []Step {
 			return fmt.Sprintf("%d token(s), alerts go to %s", len(sec.Canary.Tokens), o.CanaryEmail), nil
 		}})
 	}
+	steps = append(steps, Step{Name: "Downloading NetShield's block lists", Soft: true, Run: func() (string, error) {
+		if !cfg.NetShield.On {
+			return "NetShield is off", nil
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer cancel()
+		if _, err := netshield.Update(ctx, cfg.NetShield.Categories, false, nil); err != nil {
+			return "", fmt.Errorf("%v (the service tries again by itself)", err)
+		}
+		set, _ := netshield.LoadSet(cfg.NetShield.Categories)
+		return fmt.Sprintf("%d names to block", set.Len()), nil
+	}})
 	steps = append(steps,
 		Step{Name: "Planting baits", Run: func() (string, error) { return plantBaits(cfg, sec) }},
 		Step{Name: "Starting the background service", Run: func() (string, error) {
 			// Start fresh in the event log: reads made by this installer must not be replayed as alerts.
-			config.UpdateState(func(st *config.State) error { st.Bookmark = ""; return nil })
+			// (And no health report from before: the new service's first check says.)
+			config.UpdateState(func(st *config.State) error { st.Bookmark = ""; st.Health = nil; return nil })
 			if err := svcctl.InstallOrUpdate(paths.InstalledService()); err != nil {
 				return "", err
 			}
@@ -299,15 +340,19 @@ func ClipboardBaitSupported() bool { return runtime.GOOS == "windows" }
 // TrapsSummary is " · clippers and miners caught" (or one of them, or
 // nothing), for the "Saving your settings" line.
 func TrapsSummary(cfg *config.Config) string {
+	out := ""
 	switch {
 	case cfg.ClipboardBait && cfg.MinerTrap:
-		return " · clipper and miner traps on"
+		out = " · clipper and miner traps on"
 	case cfg.ClipboardBait:
-		return " · clipper trap on"
+		out = " · clipper trap on"
 	case cfg.MinerTrap:
-		return " · miner trap on"
+		out = " · miner trap on"
 	}
-	return ""
+	if cfg.NetShield.On {
+		out += " · NetShield on"
+	}
+	return out
 }
 
 // SendTest sends a test alert through the given phone settings.
@@ -551,26 +596,53 @@ func plantBaits(cfg *config.Config, sec *config.Secrets) (string, error) {
 	return out, nil
 }
 
+// errNotOurPools: the list next to aba.exe isn't this version's.
+var errNotOurPools = errors.New("left out a list of mining pools that isn't this release's (ABA fetches its own)")
+
 // installPools installs the miner trap's list of mining pools that came with
 // the program (next to it: ABA-Setup.exe and a release's download put it
-// there). Without one an install keeps the list it has, or the service
-// fetches its own release's (see minertrap.PoolsFileName).
+// there), only if it's this version's own (minertrap.PoolsSHA256): read
+// once, checked, and those very bytes installed. Without one, or with
+// another, an install keeps the list it has, or the service fetches its own
+// release's, checked against the signed checksum list (see
+// minertrap.PoolsFileName).
 func installPools(self string) error {
 	if !minertrap.Supported() {
 		return nil
 	}
 	src := filepath.Join(filepath.Dir(self), minertrap.PoolsFileName)
-	b, err := os.ReadFile(src)
-	if errors.Is(err, os.ErrNotExist) || paths.Same(src, minertrap.PoolsFile()) {
+	if paths.Same(src, minertrap.PoolsFile()) {
+		return nil
+	}
+	b, err := ourPools(src)
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if _, err := minertrap.ParsePools(b); err != nil {
-		return fmt.Errorf("%s: %w", src, err)
+	return copyInto(bytes.NewReader(b), minertrap.PoolsFile())
+}
+
+// ourPools reads the list at src once and gives its bytes if it's this
+// version's own (errNotOurPools if not).
+func ourPools(src string) ([]byte, error) {
+	f, err := os.Open(src)
+	if err != nil {
+		return nil, err
 	}
-	return CopyFile(src, minertrap.PoolsFile())
+	b, err := io.ReadAll(io.LimitReader(f, 1<<20))
+	f.Close()
+	if err != nil {
+		return nil, err
+	}
+	if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != minertrap.PoolsSHA256 {
+		return nil, errNotOurPools
+	}
+	if _, err := minertrap.ParsePools(b); err != nil {
+		return nil, fmt.Errorf("%s: %w", src, err)
+	}
+	return b, nil
 }
 
 // CopyFile installs src at dst, moving a running dst out of the way first.
@@ -580,6 +652,11 @@ func CopyFile(src, dst string) error {
 		return err
 	}
 	defer in.Close()
+	return copyInto(in, dst)
+}
+
+// copyInto puts what in holds at dst, the way CopyFile does.
+func copyInto(in io.Reader, dst string) error {
 	tmp := dst + ".new"
 	os.Remove(tmp)
 	// A program: executable, where the operating system keeps track of that.
@@ -613,6 +690,21 @@ func CopyFile(src, dst string) error {
 	return os.Rename(tmp, dst)
 }
 
+// customBaits checks the files you made baits (see baits.CustomPath). One
+// that isn't taken any more (made a bait under an older version, outside
+// your home folder or reached through a link) is left out, and said why.
+func customBaits(files []string, u config.UserInfo) (keep []config.BaitConfig, leftOut []string) {
+	for _, p := range files {
+		cp, err := baits.CustomPath(filepath.Clean(p), u)
+		if err != nil {
+			leftOut = append(leftOut, fmt.Sprintf("%s is no longer a bait (%v)", p, err))
+			continue
+		}
+		keep = append(keep, config.BaitConfig{ID: CustomID(cp), Path: cp})
+	}
+	return keep, leftOut
+}
+
 // ---- Uninstall ----
 
 // CanaryLinks are the pages where the canary tokens ABA made are turned off:
@@ -642,6 +734,14 @@ func UninstallSteps(purge bool) []Step {
 			}
 			return "mining pools' names resolve normally again", err
 		}},
+		{Name: "Taking NetShield out", Run: func() (string, error) {
+			removed, err := netshield.Disengage()
+			netshield.RemoveLists()
+			if !removed && err == nil {
+				return "it wasn't on", nil
+			}
+			return "name lookups go straight to your DNS servers again", err
+		}},
 		{Name: "Releasing frozen processes and network blocks", Soft: true, Run: func() (string, error) {
 			rep, err := respond.Release("")
 			if err != nil {
@@ -666,10 +766,15 @@ func UninstallSteps(purge bool) []Step {
 				}
 				inside := func(id string) bool { s, ok := baits.ByID(id); return ok && len(s.RequiresAny) > 0 }
 				sort.SliceStable(ids, func(i, j int) bool { return inside(ids[i]) && !inside(ids[j]) })
+				var dirs []string
 				for _, id := range ids {
+					dirs = append(dirs, st.Baits[id].CreatedDirs...)
 					baits.Remove(st.Baits[id], u)
 					delete(st.Baits, id)
 					n++
+				}
+				if u.Profile != "" {
+					baits.RemoveCreatedDirs(dirs, u)
 				}
 				return nil
 			})
@@ -685,7 +790,9 @@ func UninstallSteps(purge bool) []Step {
 		{Name: "Deleting program files", Soft: true, Run: deleteProgramFiles},
 		{Name: "Cleaning up data", Run: func() (string, error) {
 			if purge {
-				return "everything deleted", os.RemoveAll(paths.DataDir())
+				err := os.RemoveAll(paths.DataDir())
+				tidyAfterData()
+				return "everything deleted", err
 			}
 			for _, f := range []string{paths.ConfigFile(), paths.StateFile(), paths.SecretsFile(), paths.TestFile(), paths.ClipboardTestFile(), paths.PublicStatusFile(),
 				paths.AppWelcomedFile()} { // (a new install has its welcome tour again)

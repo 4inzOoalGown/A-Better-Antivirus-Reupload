@@ -58,6 +58,12 @@ const SHOTS = {
   '28-settings-updates': ['home=protected&screen=settings&update=1', 'tab:updates'],
   '29-settings-upkeep': ['home=protected&screen=settings', 'tab:upkeep'],
   '30-settings-upkeep-fixed': ['home=protected&screen=settings', 'doctor-fix'],
+  // NetShield
+  '50-netshield': ['home=protected&screen=settings', 'tab:netshield'],
+  '51-netshield-lists': ['home=protected&screen=settings', 'ns-open'],
+  '52-netshield-off': ['home=protected&screen=settings&nsoff=1&nsempty=1', 'tab:netshield'],
+  '53-netshield-paused': ['home=protected&screen=settings&nspaused=1', 'tab:netshield'],
+  '54-netshield-starting': ['home=protected&screen=settings&nsstarting=1&nsempty=1', 'tab:netshield'],
   '31-settings-uninstall': ['home=protected&screen=settings', 'uninstall'],
   '32-catalog': ['home=protected&screen=catalog'],
   '33-catalog-added': ['home=protected&screen=catalog', 'add-bait'],
@@ -70,8 +76,9 @@ const SHOTS = {
   '40-welcome-1': ['home=protected&welcome=1', 'tour:0'],
   '41-welcome-2-phone': ['home=protected&welcome=1&nophone=1', 'tour:1'],
   '42-welcome-3-traps': ['home=protected&welcome=1', 'tour:2'],
-  '43-welcome-4-updates': ['home=protected&welcome=1', 'tour:3'],
-  '44-welcome-5-test': ['home=protected&welcome=1', 'tour:4'],
+  '43-welcome-4-netshield': ['home=protected&welcome=1', 'tour:3'],
+  '44-welcome-5-updates': ['home=protected&welcome=1', 'tour:4'],
+  '45-welcome-6-test': ['home=protected&welcome=1', 'tour:5'],
   '45-locked-after-test': ['mode=locked'],
 };
 const nextStep = async page => { await page.click('.wl-foot .btn.primary'); await settle(page); };
@@ -98,6 +105,7 @@ if (mode === 'shots') {
     if (what === 'test') { await page.evaluate(() => { window.__aba.app.runTest(); }); await page.waitForSelector('.tc-steps li:nth-child(2)'); await step(page, 9, 11.6); }
     if (what === 'strict') { await page.click('button[data-preset=strict]'); await settle(page); await step(page, 9, 12); }
     if (what === 'alertonly') { await page.focus('.dial'); await page.keyboard.press('ArrowLeft'); await settle(page); await step(page, 9, 12); }
+    if (what === 'ns-open') { await page.evaluate(() => window.__aba.screens.settings.tab('netshield', true)); await settle(page); await step(page, 9, 12); await page.click('.nl-head'); await settle(page); await step(page, 12, 14); }
     if (what && what.startsWith('tab:')) { await page.evaluate(t => window.__aba.screens.settings.tab(t, true), what.slice(4)); await settle(page); await step(page, 9, 12); }
     if (what && what.startsWith('tour:')) { for (let i = 0; i < +what.slice(5); i++) await nextStep(page); await step(page, 9, 12); }
     if (WHAT[what]) { await WHAT[what](page); await settle(page); await step(page, 9, 12); }
@@ -119,13 +127,17 @@ if (mode === 'videos') {
     'v4-open-on-catch': { q: 'home=frozen&open=1', dur: 8 },
     // the knob: alert only -> balanced -> strict
     // the welcome tour, the first time ABA opens
-    'v6-welcome-tour': { q: 'home=protected&welcome=1&nophone=1', dur: 24, ev: [[5, () => document.querySelector('.wl-foot .btn.primary').click()], [9.5, () => document.querySelector('.wl-foot .btn.primary').click()], [14, () => document.querySelector('.wl-foot .btn.primary').click()], [18, () => document.querySelector('.wl-foot .btn.primary').click()]] },
+    'v6-welcome-tour': { q: 'home=protected&welcome=1&nophone=1', dur: 28, ev: [[5, () => document.querySelector('.wl-foot .btn.primary').click()], [9.5, () => document.querySelector('.wl-foot .btn.primary').click()], [14, () => document.querySelector('.wl-foot .btn.primary').click()], [18, () => document.querySelector('.wl-foot .btn.primary').click()], [22, () => document.querySelector('.wl-foot .btn.primary').click()]] },
     // add a bait from the catalog, then see its gem appear on the web
     'v7-add-bait': { q: 'home=protected&screen=baits', dur: 14, pre: 5, ev: [[1, () => document.querySelector('#baits .hd-btns .btn').click()], [4.5, () => document.querySelector('.cc[data-bait=atomic] .btn.primary').click()], [8, () => document.querySelector('.cc[data-bait=atomic] .lnk').click()]] },
     // phone alerts: pick ntfy, type a topic, save, the test arrives
     'v8-phone-setup': { q: 'home=protected&screen=settings&nophone=1', dur: 12, pre: 4, ev: [[.6, () => document.querySelector('.s-tabs button[data-tab=phone]').click()], [2.4, () => document.querySelector('.seg.chan button[data-v=ntfy]').click()],
       [4, () => { const i = [...document.querySelectorAll('#sp-phone label.fl')].find(l => /^Topic/.test(l.textContent)).querySelector('input'); i.value = 'aba-k3m9q2x7wd-alerts'; i.dispatchEvent(new Event('input')); }],
       [5.5, () => document.querySelector('.seg.tier button[data-v=critical]').click()], [7, () => document.querySelector('.pf-foot .btn.primary').click()]] },
+    // NetShield: its tab, the lists' expander, a list switched on, a pause
+    'v9-netshield': { q: 'home=protected&screen=settings', dur: 15, pre: 4, ev: [[.6, () => document.querySelector('.s-tabs button[data-tab=netshield]').click()], [3, () => document.querySelector('.nl-head').click()],
+      [5.5, () => document.querySelector('.nl-all li[data-list=adult] .tog').click()], [8, () => document.querySelector('.nl-head').click()],
+      [10, () => [...document.querySelectorAll('.nh-pb .btn')].find(b => /1 hour/.test(b.textContent)).click()], [12.5, () => document.querySelector('.nh-pause .btn').click()]] },
     'v5-knob': { q: 'home=protected&screen=settings', dur: 8, pre: 5, ev: [[.6, () => document.querySelector('button[data-preset=alert]').click()], [2.8, () => document.querySelector('button[data-preset=balanced]').click()], [5, () => document.querySelector('button[data-preset=strict]').click()]] },
   };
   for (const name of (rest.length ? rest : Object.keys(plans))) {

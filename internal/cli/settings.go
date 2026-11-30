@@ -15,6 +15,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/doctor"
 	"github.com/vulnix0x4/a-better-antivirus/internal/install"
+	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/trust"
 	"github.com/vulnix0x4/a-better-antivirus/internal/ui"
@@ -82,7 +83,7 @@ func phoneSetCmd() *cobra.Command {
 			"A secret left out (token, webhook, keys, password) keeps the one saved now, if phone alerts\n" +
 			"already go the same way. The guided way is `aba configure`.",
 		Example: `  echo {"kind":"ntfy","ntfy":{"topic":"my-secret-topic"}} | aba phone set` + "\n" +
-			`  aba phone set < discord.json      {"kind":"discord","discord":{"webhookUrl":"https://discord.com/api/webhooks/…"}}` + "\n" +
+			`  aba phone set < discord.json      {"kind":"discord","discord":{"webhookUrl":"<the webhook address you copied from Discord>"}}` + "\n" +
 			`  aba phone set < email.json        {"kind":"email","email":{"host":"smtp.gmail.com","port":587,"username":"…","password":"…","to":"me@example.com"},"minTier":"critical"}`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -165,7 +166,7 @@ func phoneSet(in config.PhoneSetting, test bool) error {
 func tierWords(t config.Tier) string {
 	switch t {
 	case config.TierInfo:
-		return "every alert"
+		return "every alert this " + platform.PC + " shows you"
 	case config.TierCritical:
 		return "critical alerts only"
 	}
@@ -217,7 +218,7 @@ func phoneTierCmd() *cobra.Command {
 			}
 			t := config.Tier(strings.ToLower(args[0]))
 			if !config.ValidTier(t) {
-				return exitf("use `aba phone tier info` (everything), `warn` (suspicious and critical) or `critical`")
+				return exitf("use `aba phone tier info` (everything this " + platform.PC + " shows you), `warn` (suspicious and critical) or `critical`")
 			}
 			cfg.PhoneMinTier = t
 			if err := config.SaveConfig(cfg); err != nil {

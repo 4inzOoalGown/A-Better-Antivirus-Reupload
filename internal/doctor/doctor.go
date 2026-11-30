@@ -16,6 +16,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/minertrap"
+	"github.com/vulnix0x4/a-better-antivirus/internal/netshield"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
@@ -60,8 +61,18 @@ func Run() []Result {
 		add(Note, "Program files", "you're running a copy from "+filepath.Dir(self)+"; the installed one is in "+paths.InstallDir(), "")
 	}
 
-	// Service.
+	// Service. Which program it runs is said in full: people find
+	// "File Access Monitor" (famsvc) among their services and wonder what it is.
 	s, err := svcctl.Status()
+	runs := ""
+	if s != svcctl.NotInstalled {
+		if prog, err := svcctl.Program(); err == nil && prog != "" {
+			runs = ": " + svcctl.Name() + " runs " + prog
+			if !paths.Same(prog, paths.InstalledService()) {
+				add(Problem, "Service program", svcctl.Name()+" is set to run "+prog+", not ABA's "+paths.InstalledService(), "aba doctor --fix")
+			}
+		}
+	}
 	switch {
 	case err != nil:
 		add(Problem, "Service", err.Error(), "")
@@ -69,7 +80,7 @@ func Run() []Result {
 		if st != nil && time.Since(st.Heartbeat) > 3*time.Minute {
 			add(Warning, "Service", "running but no heartbeat since "+st.Heartbeat.Format("15:04")+" (see "+paths.LogFile()+")", "aba doctor --fix")
 		} else {
-			add(OK, "Service", "running", "")
+			add(OK, "Service", "running"+runs, "")
 		}
 	default:
 		add(Problem, "Service", string(s), "aba doctor --fix")
@@ -117,16 +128,9 @@ func Run() []Result {
 		// Recent files.
 		idx := baits.Index(st)
 		recent := recentFolder(cfg.User)
-		n := 0
-		if entries, err := os.ReadDir(recent); err == nil {
-			for _, e := range entries {
-				if b, err := os.ReadFile(filepath.Join(recent, e.Name())); err == nil {
-					if _, hit := idx[paths.Key(baits.LnkTarget(b))]; hit {
-						n++
-					}
-				}
-			}
-		}
+		// (Read through handles, never through a junction or link: see
+		// baits.CleanRecent.)
+		n := len(baits.RecentToBaits(cfg.User, idx))
 		if recent == "" {
 			// nothing of the kind on this system
 		} else if n > 0 {
@@ -172,9 +176,12 @@ func Run() []Result {
 		add(Note, "Learning mode", Until(cfg.LearningUntil)+": only critical readers are stopped, the rest just raise an alert", "aba learn")
 	}
 	checkTraps(cfg, add)
+	checkNetShield(cfg, add)
 	if admin {
 		if sec, err := config.LoadSecrets(); err == nil {
-			if sec.Phone.Enabled() {
+			if why := sec.Phone.SendProblem(); sec.Phone.Enabled() && why != "" {
+				add(Warning, "Phone alerts", why, "aba phone")
+			} else if sec.Phone.Enabled() {
 				add(OK, "Phone alerts", sec.Phone.Describe(), "aba phone test")
 			} else {
 				add(Note, "Phone alerts", "off", "aba configure")
@@ -215,6 +222,35 @@ func checkTraps(cfg *config.Config, add func(l Level, name, detail, fix string))
 	}
 }
 
+func serviceRunning() bool { st, err := svcctl.Status(); return err == nil && st == svcctl.Running }
+
+// checkNetShield: on and switched in, or off and nothing of it left.
+func checkNetShield(cfg *config.Config, add func(l Level, name, detail, fix string)) {
+	if !netshield.Supported() {
+		return
+	}
+	engaged, _ := netshield.Engaged()
+	ns := cfg.NetShield
+	switch {
+	case !ns.On && engaged:
+		add(Warning, "NetShield", "off, but its DNS setting is still in place", "aba doctor --fix")
+	case !ns.On:
+		add(Note, "NetShield", "off", "aba netshield on")
+	case ns.Paused(time.Now()):
+		add(Note, "NetShield", "paused until "+ns.PausedUntil.Local().Format("15:04"), "aba netshield pause off")
+	case !serviceRunning():
+		add(Warning, "NetShield", "on, but ABA's service isn't running: lookups go straight to your DNS servers, unfiltered, until it is", "aba doctor --fix")
+	case !engaged:
+		why := "the service switches it in once its lists are downloaded and it answers"
+		if c := netshield.Conflict(); c != "" {
+			why = c
+		}
+		add(Warning, "NetShield", "on, but not filtering: "+why, "")
+	default:
+		add(OK, "NetShield", "on: lookups go through it; "+netshield.FailOpenGuard(), "")
+	}
+}
+
 // Until is duplicated from ui to keep this package UI-free.
 func Until(t time.Time) string {
 	d := time.Until(t)
@@ -233,7 +269,7 @@ func Fix() []string {
 		return did
 	}
 	if st, err := config.LoadState(); err == nil {
-		if r := baits.CleanRecent(cfg.User.RoamingAppData, baits.Index(st)); len(r) > 0 {
+		if r := baits.CleanRecent(cfg.User, baits.Index(st)); len(r) > 0 {
 			did = append(did, fmt.Sprintf("removed %d Recent-files shortcut(s) to baits", len(r)))
 		}
 	}
@@ -248,6 +284,27 @@ func Fix() []string {
 			}
 		} else if n, _ := minertrap.Remove(); n > 0 {
 			did = append(did, fmt.Sprintf("removed %d redirect rule(s) the miner trap left", n))
+		}
+	}
+	// NetShield's setting off while NetShield is: the service puts it in
+	// itself when it's on (only it knows when its resolver answers).
+	if !cfg.NetShield.On {
+		if removed, _ := netshield.Disengage(); removed {
+			did = append(did, "took out the DNS setting NetShield left")
+		}
+	}
+	// The service set to run something other than ABA's own program (only an
+	// administrator can do that): put ABA's back, then restart it on it.
+	if s, _ := svcctl.Status(); s != svcctl.NotInstalled {
+		if prog, err := svcctl.Program(); err == nil && prog != "" && !paths.Same(prog, paths.InstalledService()) {
+			if _, err := os.Stat(paths.InstalledService()); err != nil {
+				did = append(did, "the service runs "+prog+", and ABA's own program is missing: run `aba install`")
+			} else if err := svcctl.InstallOrUpdate(paths.InstalledService()); err != nil {
+				did = append(did, "could not set the service back to ABA's program: "+err.Error())
+			} else {
+				did = append(did, "set the service back to "+paths.InstalledService()+" (it ran "+prog+")")
+				svcctl.Stop()
+			}
 		}
 	}
 	if s, _ := svcctl.Status(); s != svcctl.Running {

@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+**NetShield: block harmful sites for every app (Windows, Linux)**
+
+- New: NetShield blocks malware, phishing and scam sites, ads and trackers for every program on the PC, with a switch
+  per list for device telemetry, adult sites, gambling, social media, piracy and DNS-bypass services. The lists are
+  HaGeZi's public DNS blocklists, downloaded once a day and checked before use; nothing of them is inside ABA.
+- In the app: Settings › NetShield (today's blocks, the lists behind "Choose", unblock a site, pause), a line on
+  Home, and a step in the welcome tour. Setup has a NetShield page (`/NETSHIELD=` when silent);
+  `aba netshield` does it all in a terminal.
+- If ABA's service stops for any reason, name lookups go straight to your own DNS servers: your internet never
+  depends on ABA running. See docs/netshield.md.
+
+**Linux and macOS**
+
+- **Fedora, RHEL, CentOS Stream and other systems with SELinux: ABA now works there** (#60). SELinux ran ABA's
+  service in systemd's own domain, which may not watch files in a home folder, so no bait was watched and `aba test`
+  failed. Setup now labels the program folder as a program (`bin_t`, with a `semanage` rule when that tool is
+  installed, so a full relabel keeps it), and the service fixes the label itself when it starts from a wrong one.
+  Uninstalling removes the rule. **Already installed on Fedora?** Run `sudo aba update` once (or the install command
+  again): the broken install can't update itself.
+- `aba doctor` no longer says "Watching baits" is fine when baits aren't watched: it counts them, says how many
+  aren't and why, and on SELinux systems shows the label and the service's domain, with `sudo aba doctor --fix` to
+  put them right. Setup also waits for the service's first check and says if the baits aren't watched.
+- When the system refuses ABA the kernel's "hold the opener" events, the log now says it was refused (and points at
+  SELinux), instead of claiming the kernel can't do it.
+- A bait you open yourself is taken out of the desktop's recent-files lists (GNOME/GTK and KDE), as on Windows.
+- Custom baits (`aba bait add --file`) must be files of yours in your home folder, reached without links, as on
+  Windows; files ABA writes into your folders (`aba export-ioc --downloads`) are made with your rights.
+- Uninstalling no longer leaves behind an empty folder that ABA made for its baits (such as `~/.config` on a fresh
+  account).
+- macOS: a file you write and then make a bait yourself no longer gets the program that wrote it frozen (macOS
+  reports file events a moment late, and the write was taken for a write to the bait).
+- macOS: uninstalling an install made from the `.pkg` takes away its log and macOS's package record too, and with
+  `--purge` leaves no ABA folder behind.
+
 **The ABA app (Windows)**
 
 - ABA now has a window of its own. **Home** shows whether you're protected and what ABA did lately; **Caught** shows
@@ -26,12 +60,41 @@
 - **Don't want it?** Install with the PowerShell command and `$env:ABA_NO_APP = '1'` first: you get ABA without the
   app (and the two old Start menu entries), and updates leave it out too.
 
+**Phone alerts match what your PC shows**
+
+- **A program that looks legitimate no longer reaches your phone.** With phone alerts set to "Everything", Copilot
+  (or Edge) reading the password list on your Desktop after every start sent a phone alert each time, while the PC,
+  rightly, only noted it quietly in `aba alerts`. Now your phone gets exactly what your PC shows you, from the level
+  you chose: everything ABA froze, cut off or popped up about, and nothing it only noted or already told you about
+  in the last 12 hours.
+
+**Easier to tell it's ABA**
+
+- `aba.exe`, `famsvc.exe` (the copy the File Access Monitor service runs) and the ABA app now say what they are in
+  their file properties (Properties → Details): A Better Antivirus, its makers, the project's address and the
+  version. People found `famsvc.exe` in Task Manager and took it for malware.
+- `aba doctor` names the service and the exact program it runs, and if the service was ever set to run something
+  else, says so and puts ABA's own program back with `aba doctor --fix`.
+- The README answers "What is famsvc.exe?" and "Does ABA slow down my PC?".
+
 **Security**
 
 - ABA run as administrator (the app, `aba` in an admin terminal, setup) now finds Windows, Program Files and
   ProgramData from the machine's own settings, not from environment variables. Your environment variables are
   yours (and any program's running as you) to change, and Windows hands them to what you run as administrator: a
   program could have pointed an elevated ABA at a data folder of its own.
+- **Setup no longer runs anything a program running as you could have swapped.** `ABA-Setup.exe` unpacked into
+  your Temp folder and ran `aba.exe` from there as administrator; a program running as you could replace that folder
+  while Setup was open and have its own program run with admin rights. Setup now checks every file it runs against
+  the hash it was built with, from a folder of its own in Program Files (the WebView2 installer it downloads must
+  be signed by Microsoft). `install.sh` (Linux) checks the release again as root, on copies only root can change,
+  and runs that copy. And `aba install` only installs the app that came with its own release.
+- ABA's cleanup of Windows' Recent files (shortcuts to baits), and its own temporary files from `aba test`, no
+  longer go through junctions or links a program running as you could plant there to make ABA delete other files.
+- **Uninstalling from the app shows your canary tokens' links** before the app closes (it used to close first).
+- Phone alerts through ntfy: a plain `http://` server is only accepted on your own network (localhost, a
+  192.168.x.x or 10.x.x.x address, a name like `nas.local`); anything else needs `https://`. A setting made earlier
+  that doesn't fit is refused when sending, with a message saying so: change it with `aba phone`.
 
 ## v0.10.2
 

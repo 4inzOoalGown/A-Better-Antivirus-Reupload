@@ -25,6 +25,8 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$(mktemp -d /tmp/aba-pkg.XXXXXX)
 UNIT=file-access-monitor.service
 PORT=18791
+# This machine's own architecture, for what is run and installed here.
+ME_ARCH=$(dpkg --print-architecture 2>/dev/null || echo amd64)
 
 say()  { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 ok()   { printf '   \033[32mok\033[0m  %s\n' "$*"; }
@@ -85,7 +87,7 @@ for arch in amd64 arm64; do
   ok "$arch: the .deb$(command -v rpm2cpio >/dev/null && echo ', the .rpm') and the tarball hold aba_${TAG}_linux_$arch"
 done
 dpkg-deb -I "$DIST/aba_${TAG}_linux_amd64.deb" | sed 's/^/      /'
-"$DIST/aba_${TAG}_linux_amd64" --version || fail "the amd64 program doesn't run"
+"$DIST/aba_${TAG}_linux_$ME_ARCH" --version || fail "the $ME_ARCH program doesn't run"
 
 say "install.sh, against this copy of the release"
 KEY=()
@@ -111,13 +113,13 @@ echo "$out" | sed 's/^/      /'
 grep -q "Signed with ABA's release key" <<<"$out" && grep -q "Checksum matches" <<<"$out" || fail "install.sh didn't check the signature and the checksum"
 ok "install.sh downloaded it, checked the signature and the checksum, and ran it"
 
-cp -r "$DIST" "$WORK/swapped"; printf 'not aba' >> "$WORK/swapped/aba_${TAG}_linux_amd64"
+cp -r "$DIST" "$WORK/swapped"; printf 'not aba' >> "$WORK/swapped/aba_${TAG}_linux_$ME_ARCH"
 serve "$WORK/swapped"
 out=$(run_installer 2>&1) && { echo "$out"; fail "install.sh ran a program that doesn't match the checksum list"; }
 grep -q "doesn't match the release's signed checksum" <<<"$out" || { echo "$out"; fail "install.sh failed for another reason than the swapped file"; }
 ok "a swapped program is refused: $(grep -o "The download doesn't match[^,]*" <<<"$out")"
 
-cp -r "$DIST" "$WORK/resigned"; echo "0000000000000000000000000000000000000000000000000000000000000000  aba_${TAG}_linux_amd64" > "$WORK/resigned/SHA256SUMS-linux.txt"
+cp -r "$DIST" "$WORK/resigned"; echo "0000000000000000000000000000000000000000000000000000000000000000  aba_${TAG}_linux_$ME_ARCH" > "$WORK/resigned/SHA256SUMS-linux.txt"
 serve "$WORK/resigned"
 out=$(run_installer 2>&1) && { echo "$out"; fail "install.sh accepted a checksum list that isn't signed with the key"; }
 grep -q "isn't signed with ABA's key" <<<"$out" || { echo "$out"; fail "install.sh failed for another reason than the bad signature"; }
@@ -126,7 +128,7 @@ kill "$SERVER" 2>/dev/null; SERVER=""
 
 say "The .deb: install, set up, remove"
 [ -e "/etc/systemd/system/$UNIT" ] && fail "ABA is already set up on this machine"
-sudo apt-get install -y -qq "$DIST/aba_${TAG}_linux_amd64.deb" > "$WORK/apt.txt" 2>&1 || { cat "$WORK/apt.txt"; fail "the .deb didn't install"; }
+sudo apt-get install -y -qq "$DIST/aba_${TAG}_linux_$ME_ARCH.deb" > "$WORK/apt.txt" 2>&1 || { cat "$WORK/apt.txt"; fail "the .deb didn't install"; }
 grep -q "sudo aba install" "$WORK/apt.txt" || { cat "$WORK/apt.txt"; fail "the package didn't say how to set ABA up"; }
 [ "$(dpkg-query -W -f '${Status}' a-better-antivirus)" = "install ok installed" ] || fail "dpkg doesn't list the package as installed"
 [ "$(readlink -f "$(command -v aba)")" = /usr/bin/aba ] || fail "aba on the PATH isn't the package's: $(command -v aba)"

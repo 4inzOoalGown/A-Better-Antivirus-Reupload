@@ -188,7 +188,11 @@ func quietly(a *alerts.Alert, v classify.Verdict) bool {
 		!v.DecoyOwner && !v.Host && !v.Evasion && len(v.Swept) == 0 && !v.Ignored
 }
 
-// tell notifies you about a (desktop, and phone from your minimum tier on).
+// tell notifies you about a: on this computer, and on your phone from the
+// minimum tier you chose on. It's the only way an alert reaches the phone, so
+// the phone never hears of something the computer kept quiet about (a read
+// noted quietly, a repeat within repeatWindow), and everything the computer
+// tells you about from that tier on reaches the phone too.
 func (e *Engine) tell(a *alerts.Alert) {
 	e.Ops.NotifyDesktop(a)
 	e.mu.Lock()
@@ -197,9 +201,19 @@ func (e *Engine) tell(a *alerts.Alert) {
 		min = e.cfg.PhoneMinTier
 	}
 	e.mu.Unlock()
-	if a.Test || a.Tier.Rank() >= min.Rank() {
+	if PhoneToo(a, min) {
 		e.Ops.NotifyPhone(a)
 	}
+}
+
+// PhoneToo reports whether an alert this computer tells you about goes to
+// your phone as well, given the phone's minimum tier: a test always does
+// (it's how you see phone alerts work), anything else from that tier on.
+func PhoneToo(a *alerts.Alert, min config.Tier) bool {
+	if min == "" {
+		min = config.TierWarn
+	}
+	return a.Test || a.Tier.Rank() >= min.Rank()
 }
 
 // aggregation window: further bait hits by the same process join one alert.
@@ -1374,13 +1388,12 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	}
 	if quiet {
 		// It's in the history (`aba alerts`), where it can be trusted from;
-		// nobody is interrupted for a program that looks legitimate. (Only
-		// someone who asked for every alert on their phone, "Everything" in
-		// setup, still gets it there.)
-		e.Ops.Logf("alert %s: %s read %s, which looks legitimate: noted quietly, no popup", a.ID, image, baitID)
-		if cfg.PhoneMinTier == config.TierInfo {
-			e.Ops.NotifyPhone(a)
-		}
+		// nobody is interrupted for a program that looks legitimate, on this
+		// computer or on the phone, whatever the phone is set to: Copilot
+		// reading the password list it sees on your Desktop after every start
+		// once made "Everything" phones buzz all day while the computer, rightly,
+		// said nothing.
+		e.Ops.Logf("alert %s: %s read %s, which looks legitimate: noted quietly, no popup, no phone alert", a.ID, image, baitID)
 		return
 	}
 
@@ -1401,10 +1414,7 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		e.Ops.Logf("alert %s: repeat of %s reading %s, not notified again", a.ID, image, baitID)
 		return
 	}
-	e.Ops.NotifyDesktop(a)
-	if test || v.Tier.Rank() >= cfg.PhoneMinTier.Rank() {
-		e.Ops.NotifyPhone(a)
-	}
+	e.tell(a)
 	if v.DecoyOwner {
 		e.Ops.RetireDecoy(baitID, a.Summary)
 	}
@@ -2138,16 +2148,7 @@ func (e *Engine) SystemAlert(kind string, tier config.Tier, title, summary strin
 	a := &alerts.Alert{ID: alerts.NewID(now), Time: now, Kind: kind, Tier: tier, Title: title, Summary: summary,
 		Baits: hits, Status: "open", Verdict: classify.Verdict{Tier: tier, Reasons: []string{summary}}}
 	e.Ops.SaveAlert(a)
-	e.Ops.NotifyDesktop(a)
-	e.mu.Lock()
-	min := config.TierWarn
-	if e.cfg != nil {
-		min = e.cfg.PhoneMinTier
-	}
-	e.mu.Unlock()
-	if tier.Rank() >= min.Rank() {
-		e.Ops.NotifyPhone(a)
-	}
+	e.tell(a)
 	return a
 }
 

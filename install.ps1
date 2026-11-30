@@ -9,6 +9,8 @@
 # and continues in its own window). Afterwards `aba` works in this window too.
 # Pass other arguments with $env:ABA_ARGS, e.g. for a test VM:
 #   $env:ABA_ARGS = 'install --yes --preset strict --learning 0'
+# NetShield's block lists for an unattended install (with --yes in ABA_ARGS):
+#   $env:ABA_NETSHIELD = 'malware,ads'   (or default, all, off)
 # The ABA app (aba-app.exe, ABA's window) comes along, checked the same way.
 # To leave it out, and have updates leave it out too:
 #   $env:ABA_NO_APP = '1'
@@ -232,14 +234,27 @@
         }
         Say $ok 'Checksum matches the signed list' 'Green' 'SHA-256'
         # Left out on purpose: aba install sees this next to aba.exe and
-        # remembers it, so updates don't bring the app back either.
-        if ($noApp) { Set-Content -Path (Join-Path $dir 'aba-app.off') -Value 'leave the app out' }
+        # remembers it, so updates don't bring the app back either. Held open
+        # like the programs (nobody may delete or change it until setup has
+        # finished). Whatever aba-app.exe turns up next to aba.exe is never
+        # trusted anyway: aba.exe installs only its own release's app.
+        if ($noApp) {
+            $off = [IO.File]::Open((Join-Path $dir 'aba-app.off'), [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Read)
+            $offText = [Text.Encoding]::ASCII.GetBytes("leave the app out`r`n")
+            $off.Write($offText, 0, $offText.Length)
+            $off.Flush()
+            $held += $off
+        }
 
         $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
         if (-not $admin -and -not $env:ABA_ARGS) {
             Say $arrow 'Starting setup' 'Green' 'Windows asks for permission, then setup opens in its own window'
         }
         $argv = if ($env:ABA_ARGS) { $env:ABA_ARGS -split '\s+' } else { @('install') }
+        if ($env:ABA_NETSHIELD) {
+            if ($env:ABA_NETSHIELD -notmatch '^[a-z,]{1,200}$') { Stop-Install 'ABA_NETSHIELD must be lists separated by commas, like malware,ads (or default, all, off).' '' }
+            $argv += "--netshield=$($env:ABA_NETSHIELD)"
+        }
         & $exe $argv
         $code = $LASTEXITCODE
 
