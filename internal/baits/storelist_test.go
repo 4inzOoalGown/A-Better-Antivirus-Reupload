@@ -3,11 +3,13 @@ package baits
 import (
 	"bytes"
 	"flag"
+	"go/build"
 	"go/scanner"
 	"go/token"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -51,31 +53,39 @@ func TestStoreListBinIsTheText(t *testing.T) {
 	if !bytes.Equal(got, text) {
 		t.Fatal("storelist.bin isn't storelist.txt: run go test ./internal/baits -run TestStoreList -update-storelist")
 	}
-	if *updateStoreList {
-		return // this build embedded the old one
-	}
-	built, err := storeListText()
+}
+
+// TestCompiledInStoreListIsTheText: what this build watches (read from
+// storelist.bin on macOS, written out in Go on Windows and Linux) is what
+// storelist.txt says for this system.
+func TestCompiledInStoreListIsTheText(t *testing.T) {
+	text, err := os.ReadFile("storelist.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(built, text) {
-		t.Fatal("the list compiled in isn't storelist.txt")
-	}
-	if err := StoreListErr(); err != nil {
+	l, err := parseStoreList(text)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(chromiumSecrets, l.Chromium) {
+		t.Errorf("chromiumSecrets = %q, storelist.txt has %q", chromiumSecrets, l.Chromium)
+	}
+	if !reflect.DeepEqual(firefoxSecrets, l.Firefox) {
+		t.Errorf("firefoxSecrets = %q, storelist.txt has %q", firefoxSecrets, l.Firefox)
+	}
+	u := storeUser(t)
+	if got, want := extraStores(u), extraStoresFor(l, runtime.GOOS, u); !reflect.DeepEqual(got, want) || len(want) == 0 {
+		t.Errorf("extraStores:\n got %#v\nstorelist.txt %#v", got, want)
 	}
 }
 
-// TestStoreListIsUnchanged pins the list to what ABA watched before it moved
-// out of the Go code (stores.go, stores_<os>.go up to v0.11): every OS's,
-// whatever OS the test runs on.
+// TestStoreListIsUnchanged pins storelist.bin to what ABA watched before
+// macOS builds read it from there (stores.go, stores_<os>.go up to v0.11):
+// every OS's, whatever OS the test runs on.
 func TestStoreListIsUnchanged(t *testing.T) {
-	l, err := decodeStoreList(storeListBinFile(t))
+	l, err := readStoreList(storeListBinFile(t))
 	if err != nil {
 		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(l, loadedStoreList()) {
-		t.Error("the list compiled in differs from storelist.bin's")
 	}
 	wantChromium := []string{
 		"Local State",
@@ -89,9 +99,6 @@ func TestStoreListIsUnchanged(t *testing.T) {
 	}
 	if want := []string{"*/logins.json", "*/key4.db", "*/cookies.sqlite"}; !reflect.DeepEqual(l.Firefox, want) {
 		t.Errorf("firefox = %q, want %q", l.Firefox, want)
-	}
-	if !reflect.DeepEqual(chromiumSecrets(), wantChromium) {
-		t.Errorf("chromiumSecrets() = %q", chromiumSecrets())
 	}
 
 	u := config.UserInfo{Profile: filepath.FromSlash("/h"), RoamingAppData: filepath.FromSlash("/h/roam"), LocalAppData: filepath.FromSlash("/h/local")}
@@ -136,12 +143,18 @@ func TestStoreListIsNotPlainText(t *testing.T) {
 		}
 	}
 	// Names only the store list has (the catalog has "Login Data" and the
-	// like for its baits), in the string literals of the compiled-in code.
+	// like for its baits), in the string literals of the code macOS builds
+	// compile (Windows and Linux keep theirs written out, storelist.go).
 	only := []string{"Login Data For Account", "Network/Cookies", "login.keychain", "binarycookies", "kwalletd", ".kwl"}
 	files, _ := filepath.Glob("*.go")
 	fset := token.NewFileSet()
+	mac := build.Default
+	mac.GOOS, mac.GOARCH = "darwin", "arm64"
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		if ok, err := mac.MatchFile(".", f); err != nil || !ok {
 			continue
 		}
 		src, err := os.ReadFile(f)
@@ -167,52 +180,18 @@ func TestStoreListIsNotPlainText(t *testing.T) {
 	}
 }
 
-// TestDamagedStoreListFailsSafe: a list that can't be read gives an error,
-// and the stores are still worked out from the baits' own files.
-func TestDamagedStoreListFailsSafe(t *testing.T) {
+// TestDamagedStoreListIsNoticed: a damaged storelist.bin isn't read as a
+// list (storelist_darwin_test.go: and ABA still runs).
+func TestDamagedStoreListIsNoticed(t *testing.T) {
 	bad := storeListBinFile(t)
 	bad[len(bad)/2] ^= 0xff
-	if _, err := decodeStoreList(bad); err == nil {
-		t.Error("a damaged list decoded")
+	if _, err := readStoreList(bad); err == nil {
+		t.Error("a damaged list was read")
 	}
-	if _, err := decodeStoreList(nil); err == nil {
-		t.Error("an empty list decoded")
+	if _, err := readStoreList(nil); err == nil {
+		t.Error("an empty list was read")
 	}
 	if _, err := parseStoreList([]byte("extra\tdarwin\tx\tkeys\tnowhere\ta\tb\t-\tname\nchromium\ta\nfirefox\tb\n")); err == nil {
 		t.Error("an unknown folder parsed")
 	}
-
-	loadedStoreList()
-	saved, savedErr := storeListVal, storeListErr
-	storeListVal, storeListErr = storeList{}, decodeErrForTest()
-	defer func() { storeListVal, storeListErr = saved, savedErr }()
-	if StoreListErr() == nil {
-		t.Fatal("no error reported")
-	}
-	u := storeUser(t)
-	stores := RealStores(u, nil)
-	if len(stores) == 0 {
-		t.Fatal("no stores at all")
-	}
-	if _, ok := find(stores, "ssh"); ok {
-		t.Error("extra stores without a list")
-	}
-	if c, ok := find(stores, "chrome-profile"); ok && len(c.Files) != 0 {
-		t.Errorf("chrome store has files without a list: %q", c.Files)
-	}
-}
-
-func decodeErrForTest() error {
-	_, err := decodeStoreList([]byte("x"))
-	return err
-}
-
-// decodeStoreList reads a scrambled list (storelist.bin) the way a macOS
-// build does.
-func decodeStoreList(bin []byte) (storeList, error) {
-	text, err := unpackStoreList(bin)
-	if err != nil {
-		return storeList{}, err
-	}
-	return parseStoreList(text)
 }

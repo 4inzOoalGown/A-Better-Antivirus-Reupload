@@ -113,9 +113,6 @@ func (s *server) syncRecorder(st *config.State) {
 			}
 		}
 		stores := baits.RealStores(cfg.User, planted)
-		if err := baits.StoreListErr(); err != nil && s.once("store-list", 6*time.Hour) {
-			s.log.Printf("flight recorder: %v; watching only the real files a bait stands in for", err)
-		}
 		isBait := func(p string) bool { _, ok := s.eng.IsBait(p); return ok }
 		s.rec.SetStores(stores, isBait)
 		now := time.Now()

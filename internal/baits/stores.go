@@ -49,8 +49,18 @@ type Store struct {
 	Skip []string
 }
 
-// chromiumSecrets and firefoxSecrets, the files of a browser that hold what
-// stealers take, are in storelist.txt (see storelist.go for why).
+// chromiumSecrets and firefoxSecrets are the files of a Chromium-family
+// browser (Chrome, Edge, Brave…) and of Firefox that hold what stealers
+// take, in every profile: the key that unlocks the passwords and cookies,
+// the passwords, cookies, saved cards, MetaMask's vault. extraStores are the
+// real stores no bait stands in for. They are written out in stores_plain.go
+// and stores_<os>.go on Windows and Linux, and read from storelist.txt on
+// macOS (storelist.go says why). The same lists either way: storelist.txt
+// holds every system's, and a test checks each build's against it.
+//
+// (This comment takes the place the lists had, line for line, so that
+// Windows and Linux builds stay byte for byte what they were: see
+// storelist.go.)
 
 // RealStores lists the real stores this person may have. planted lists the
 // bait IDs that are planted now (not retired): a decoy that's planted means
@@ -86,13 +96,13 @@ func insideStore(s Spec, u config.UserInfo) (Store, bool) {
 		if s.ProfileDir != "" {
 			sub = filepath.ToSlash(s.ProfileDir) + "/"
 		}
-		for _, f := range firefoxSecrets() {
+		for _, f := range firefoxSecrets {
 			st.Files = append(st.Files, sub+f)
 		}
 		st.Skip = []string{sub + firefoxFolder(u, s.ID)}
 		return st, true
 	}
-	st.Files = append([]string(nil), chromiumSecrets()...)
+	st.Files = append([]string(nil), chromiumSecrets...)
 	st.Skip = []string{ProfileFolder(u, s.ID)}
 	return st, true
 }
@@ -138,9 +148,9 @@ func decoyStore(s Spec, u config.UserInfo) (Store, bool) {
 	}
 	if st.Kind == StoreBrowser {
 		if strings.Contains(strings.ToLower(s.Name), "firefox") {
-			st.Files = appendNew(st.Files, prefixed(st.Files, firefoxSecrets())...)
+			st.Files = appendNew(st.Files, prefixed(st.Files, firefoxSecrets)...)
 		} else {
-			st.Files = appendNew(st.Files, prefixed(st.Files, chromiumSecrets())...)
+			st.Files = appendNew(st.Files, prefixed(st.Files, chromiumSecrets)...)
 		}
 	}
 	return st, len(st.Files) > 0
