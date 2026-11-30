@@ -85,6 +85,12 @@ type UndoState struct {
 	Vanished []UndoCopy `json:"vanished,omitempty"`
 	// Disks: each disk's room as the service last saw it.
 	Disks []UndoDisk `json:"disks,omitempty"`
+	// WasOn: undo was on when the service last looked (it tells you when
+	// it goes off).
+	WasOn bool `json:"wasOn,omitempty"`
+	// Baselines: what everyone else's copies (System Restore's) held on
+	// each disk when ABA had none there: ABA's cap counts only what's above.
+	Baselines map[string]int64 `json:"baselines,omitempty"`
 }
 
 // UndoDisk is a disk's room, and its copies' share of it (Used, Max: Windows'
@@ -118,7 +124,10 @@ type UndoStorage struct {
 	// storage on that volume before ABA's first copy.
 	Before  int64 `json:"before"`
 	Created bool  `json:"created,omitempty"`
-	Set     int64 `json:"set"` // what ABA set it to
+	Set     int64 `json:"set"` // what ABA set it to (or found, if it left it alone)
+	// Theirs: someone changed it since ABA set it (or saw it): ABA leaves
+	// it alone from then on, and doesn't put it back.
+	Theirs bool `json:"theirs,omitempty"`
 }
 
 // State.AppNews.

@@ -89,7 +89,7 @@ func TestLabShadowCopies(t *testing.T) {
 	}
 	p := rd.Path(f)
 	t.Logf("copy path %s", p)
-	in, err := openRead(p)
+	in, err := os.Open(p)
 	if err != nil {
 		t.Fatal("open in copy:", err)
 	}

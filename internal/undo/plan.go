@@ -555,20 +555,6 @@ func (pl *planner) scrambled(path, cpath string) bool {
 // PeekSize is how much of a file is looked at.
 const PeekSize = 4096
 
-func peek(path string) ([]byte, error) {
-	f, err := openRead(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	b := make([]byte, PeekSize)
-	n, err := io.ReadFull(f, b)
-	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-		return nil, err
-	}
-	return b[:n], nil
-}
-
 // entropy is the bits per byte of b (8: noise, as encrypted data is).
 func entropy(b []byte) float64 {
 	if len(b) == 0 {

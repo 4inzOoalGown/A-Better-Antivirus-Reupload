@@ -2,6 +2,7 @@ package undo
 
 import (
 	"errors"
+	"time"
 )
 
 // Linux: not available (docs/ransomware-undo.md): ABA's ransomware rule
@@ -29,3 +30,5 @@ func ServiceProblem() string { return "" }
 
 // DiskName is how people know a disk.
 func DiskName(v string) string { return v }
+
+func (sysLinux) Evicted(time.Time) bool { return false }

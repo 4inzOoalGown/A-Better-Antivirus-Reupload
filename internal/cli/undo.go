@@ -65,9 +65,9 @@ func undoCmd() *cobra.Command {
 	on := &cobra.Command{Use: "on", Short: "Turn it on (and take the first copy)", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error { return undoOn(cmd) }}
 	sets(on)
-	off := &cobra.Command{Use: "off", Short: "Turn it off and delete ABA's copies", Args: cobra.NoArgs,
+	off := &cobra.Command{Use: "off", Short: "Turn it off (ABA's copies age out by themselves)", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error { return undoOff(cmd) }}
-	off.Flags().Bool("keep-copies", false, "leave ABA's copies until the system removes them")
+	off.Flags().Bool("delete-copies", false, "also delete ABA's copies now (asks first; a terminal only)")
 	set := &cobra.Command{Use: "set", Short: "Change how often copies are taken, how long they're kept, how much room they take", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireAdmin(); err != nil {
@@ -84,7 +84,8 @@ func undoCmd() *cobra.Command {
 				return err
 			}
 			fmt.Println(ui.Good.Render(ui.IconOK) + " " + undoSettingsLine(cfg.Undo))
-			if cfg.Undo.On {
+			if unlock, err := undo.Lock(2 * time.Minute); err == nil && cfg.Undo.On {
+				defer unlock()
 				if err := undo.Refit(undo.Sys(), cfg); err != nil {
 					fmt.Println(ui.Warn.Render(ui.IconWarn) + " Couldn't change Windows' shadow storage limit: " + err.Error())
 				}
@@ -234,6 +235,11 @@ func undoOn(cmd *cobra.Command) error {
 }
 
 func undoTake(cfg *config.Config) error {
+	unlock, err := undo.Lock(2 * time.Minute)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	step("Taking a copy of your disk")
 	fmt.Println(ui.Dim.Render("Taking a copy of your disk (a few seconds)…"))
 	made, skipped, err := undo.Take(undo.Sys(), cfg, time.Now())
@@ -260,14 +266,38 @@ func undoOff(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	keep, _ := cmd.Flags().GetBool("keep-copies")
+	del, _ := cmd.Flags().GetBool("delete-copies")
+	if del && (yesMode || !ui.IsTTY()) {
+		// Only a person at a terminal: whatever clicks "off" in the app must
+		// not take the copies with it.
+		return exitf("--delete-copies asks first: run it in a terminal, without --yes")
+	}
+	if del {
+		ok := false
+		huh.NewConfirm().Title("Delete ABA's copies of your disk now?").
+			Description("Files can't be put back from them any more. (Turned off without this, they age out by themselves.)").
+			Affirmative("Delete them").Negative("Cancel").Value(&ok).WithTheme(theme()).Run()
+		if !ok {
+			return exitf("nothing was changed")
+		}
+	}
+	unlock, err := undo.Lock(2 * time.Minute)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	cfg.Undo.On = false
 	if err := config.SaveConfig(cfg); err != nil {
 		return err
 	}
 	install.Reload()
-	if keep {
-		fmt.Println(ui.Good.Render(ui.IconOK) + " Ransomware undo off" + ui.Dim.Render(": ABA's copies stay until the system removes them"))
+	if !del {
+		lines := undo.Off(undo.Sys())
+		msg := "no new copies"
+		if len(lines) > 0 {
+			msg += "; " + strings.Join(lines, "; ")
+		}
+		fmt.Println(ui.Good.Render(ui.IconOK) + " Ransomware undo off" + ui.Dim.Render(": "+msg))
 		return nil
 	}
 	lines, err := undo.TurnOff(undo.Sys())
@@ -283,7 +313,7 @@ func printUndoStatus(s undo.Status) {
 	case !s.On:
 		fmt.Println("Ransomware undo is " + ui.Bad.Render("off") + ".  " + ui.Hint("Turn on:", "aba undo on"))
 		if s.Copies > 0 {
-			fmt.Println(ui.Dim.Render(fmt.Sprintf("ABA still has %d copies (they go when the system removes them).", s.Copies)))
+			fmt.Println(ui.Dim.Render(fmt.Sprintf("ABA's %d copies are left to age out (files can still be put back from them).", s.Copies)))
 		}
 		return
 	}
@@ -311,6 +341,9 @@ func printUndoStatus(s undo.Status) {
 			}
 		}
 		fmt.Println(ui.Dim.Render(line + "."))
+	}
+	for _, n := range s.Notes {
+		fmt.Println(ui.Dim.Render(n + "."))
 	}
 	if s.Problem != "" {
 		fmt.Println(ui.Bad.Render(ui.IconBad) + " " + s.Problem)
@@ -358,6 +391,13 @@ func undoPlan(cmd *cobra.Command, args []string, restore bool) error {
 	} else if from == "" {
 		return exitf("say which catch (aba undo %s <alert-id>), or which copy (--from, see aba undo list)", cmd.Name())
 	}
+	// One at a time with the service's work on the copies: nothing is let
+	// go of between the look and the restore.
+	unlock, err := undo.Lock(2 * time.Minute)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	st, _ := config.LoadState()
 	step("Comparing your files with the copy from before")
 	fmt.Println(ui.Dim.Render("Comparing your files with the copy from before (this can take a minute)…"))

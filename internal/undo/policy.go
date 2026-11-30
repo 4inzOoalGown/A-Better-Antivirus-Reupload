@@ -2,6 +2,7 @@ package undo
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -29,8 +30,8 @@ func Room(p Policy, sp Space) string {
 	if sp.Free*100 < sp.Total*int64(p.FloorPercent) {
 		return fmt.Sprintf("less than %d%% of the disk is free", p.FloorPercent)
 	}
-	if sp.Known && sp.Used*100 >= sp.Total*int64(p.CapPercent) {
-		return fmt.Sprintf("the copies already take %d%% of the disk, ABA's limit", p.CapPercent)
+	if sp.Known && sp.abaUsed()*100 >= sp.Total*int64(p.CapPercent) {
+		return fmt.Sprintf("ABA's copies already take %d%% of the disk, its limit", p.CapPercent)
 	}
 	return ""
 }
@@ -98,14 +99,14 @@ func Prune(p Policy, copies []config.UndoCopy, volume string, sp Space, now time
 	// at a time is enough.
 	if sp.Total > 0 {
 		low := sp.Free*100 < sp.Total*int64(p.FloorPercent)
-		over := sp.Known && sp.Used*100 > sp.Total*int64(p.CapPercent)
+		over := sp.Known && sp.abaUsed()*100 > sp.Total*int64(p.CapPercent)
 		if low || over {
 			l := left()
 			for i := 0; i+1 < len(l); i++ {
 				if held(l[i]) {
 					continue
 				}
-				why := fmt.Sprintf("the copies took more than %d%% of the disk", p.CapPercent)
+				why := fmt.Sprintf("ABA's copies took more than %d%% of the disk", p.CapPercent)
 				if low {
 					why = fmt.Sprintf("less than %d%% of the disk was free", p.FloorPercent)
 				}
@@ -130,23 +131,27 @@ func days(d time.Duration) string {
 	return fmt.Sprintf("%d hours", n)
 }
 
-// Hold marks ABA's copies taken before "before" (a ransomware catch: any of
-// them may be the one from before it started) as held until until, for
-// alertID. Pruning leaves held copies alone.
+// Hold marks the copy a catch's restore would use on each disk (ABA's
+// newest taken before "before", when it started) as held until until, for
+// alertID: only that one, so catches can't pile held copies up. Pruning
+// leaves held copies alone.
 func Hold(copies []config.UndoCopy, before time.Time, alertID string, until time.Time) []config.UndoCopy {
 	out := append([]config.UndoCopy(nil), copies...)
+	pick := map[string]int{}
 	for i, c := range out {
 		if !c.Created.Before(before) {
 			continue
 		}
-		if until.After(out[i].Held) {
+		if j, ok := pick[c.Volume]; !ok || c.Created.After(out[j].Created) {
+			pick[c.Volume] = i
+		}
+	}
+	for _, i := range pick {
+		c := out[i]
+		if until.After(c.Held) {
 			out[i].Held = until
 		}
-		has := false
-		for _, a := range c.HeldFor {
-			has = has || a == alertID
-		}
-		if !has {
+		if !slices.Contains(c.HeldFor, alertID) {
 			out[i].HeldFor = append(append([]string(nil), c.HeldFor...), alertID)
 		}
 	}

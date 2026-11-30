@@ -15,11 +15,16 @@
   `aba undo on`, Setup's `/UNDO=1`, `aba install --undo`, the terminal setup. Defaults: a copy every 4 hours, kept 3
   days (a Mac: a day, macOS's limit), at most 10% of the disk, none while less than 10% is free; all changeable.
 - **Only ABA's own copies are ever deleted**, known by ID and kept in a journal: System Restore points, Time Machine
-  and backup programs' copies are never touched. Windows' shadow storage limit is only raised to the cap, follows it,
-  never goes below what it was or what the copies hold, and is put back when undo is turned off or ABA is uninstalled.
-- After a catch, the copies from before it are kept 14 days whatever the "keep" setting; after a stealer's catch one
-  more copy is taken (ransomware often comes second). If ABA's copies vanish without ABA (ransomware with
-  administrator rights deletes them first), a critical alert says so at once.
+  and backup programs' copies are never touched. Turned off, ABA's copies age out by themselves and ABA warns that
+  undo went off (whatever turned it off can't take the copies along); uninstalling deletes them. Windows' shadow
+  storage limit is only raised to the cap, follows it, never goes below what it was or what the copies hold, is left
+  alone once an administrator changes it, and is put back afterwards. ABA's cap counts only its own share.
+- After a catch, the copy its restore would use is kept 14 days whatever the "keep" setting; after a stealer's catch
+  one more copy is taken (ransomware often comes second). If ABA's copies vanish without ABA (ransomware with
+  administrator rights deletes them first), a critical alert says so at once; Windows dropping them itself (a full
+  disk, a feature update) is only noted.
+- A restore writes only into the very folders the preview looked at (a folder swapped for a junction meanwhile gets
+  nothing), only if a fresh look finds exactly the preview's plan, and only with room to spare.
 - `aba doctor` and Home's health check it; uninstall deletes ABA's copies. Linux: not available (ABA's ransomware rule
   doesn't work there, and most Linux disks keep no snapshots). Details: docs/ransomware-undo.md.
 

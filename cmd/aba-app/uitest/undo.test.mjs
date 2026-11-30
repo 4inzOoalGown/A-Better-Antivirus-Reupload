@@ -70,7 +70,7 @@ test('undo: turning it off asks first (only ABA’s copies go), and Cancel chang
   const sw = o.page.locator('#sp-undo').getByRole('switch', { name: 'Ransomware undo' });
   await sw.click();
   const dlg = o.page.getByRole('dialog');
-  assert.match(await dlg.innerText(), /Turn ransomware undo off\?[\s\S]*deletes the ones it made[\s\S]*System Restore points/);
+  assert.match(await dlg.innerText(), /Turn ransomware undo off\?[\s\S]*left to age out[\s\S]*System Restore points/);
   await dlg.getByRole('button', { name: 'Cancel' }).click();
   assert.deepEqual(await o.calls(['Act']), []);
   await sw.click();

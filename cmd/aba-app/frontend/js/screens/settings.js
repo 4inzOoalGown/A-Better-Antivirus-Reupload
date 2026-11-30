@@ -239,8 +239,8 @@ export function createSettings(app) {
       const r = await app.bridge.act('undo', '', 'on');
       undoBusy = false; said(r, 'Ransomware undo is on: the first copy is taken.', "Couldn't turn it on."); app.reload('settings'); return r.ok;
     }
-    const r = await confirmDialog('Turn ransomware undo off?', ['ABA stops taking copies and deletes the ones it made, so they no longer take room.',
-      mac() ? 'Snapshots ABA didn’t make stay.' : 'System Restore points and other programs’ copies stay as they are.'], { yes: 'Turn it off', icon: 'history', color: COLORS.amber,
+    const r = await confirmDialog('Turn ransomware undo off?', ['ABA stops taking copies. The ones it has are left to age out, so files can still be put back from them meanwhile.',
+      mac() ? 'Snapshots ABA didn’t make stay as they are.' : 'System Restore points and other programs’ copies stay as they are.'], { yes: 'Turn it off', icon: 'history', color: COLORS.amber,
       doIt: async () => { const r2 = await app.bridge.act('undo', '', 'off'); if (r2.ok) toast(r2.message || 'Ransomware undo is off.', 'ok'); return r2; } });
     app.reload('settings'); return !!r;
   }
@@ -254,7 +254,7 @@ export function createSettings(app) {
     const disk = (u.disks || [])[0];
     const when = t => t ? dayTime(t) : '';
     const n = u.on ? u.copies : 0;
-    let line1 = 'Off. Turn it on to keep copies of your disk, so ABA can put your files back after ransomware.';
+    let line1 = u.copies > 0 ? `Off. ABA’s ${plural(u.copies, 'copy is', 'copies are')} left to age out.` : 'Off. Turn it on to keep copies of your disk, so ABA can put your files back after ransomware.';
     if (u.on && u.copies === 0) line1 = 'On. The first copy is being taken.';
     else if (u.on) line1 = `The newest copy is from ${when(u.newest)}${u.copies > 1 ? `, the oldest from ${when(u.oldest)}` : ''}.` + (u.held ? ` ${plural(u.held, 'copy is', 'copies are')} kept longer for a catch.` : '');
     let line2 = '';
@@ -264,6 +264,7 @@ export function createSettings(app) {
       h('div.ud-top2', tile('history', u.on ? COLORS.ice : COLORS.dim, 't-xl', { live: true }), h('div', h('h3', 'Ransomware undo'),
         h('b.ud-big', u.on ? String(n) : 'Off'), h('span.state', { data: { on: u.on && !u.problem ? '1' : '0' } }, !u.on ? 'Off' : u.problem ? 'Needs a look' : plural(n, 'copy', 'copies')))),
       h('p.ud-line', line1), line2 ? h('p.ud-disk', line2) : null,
+      u.on && u.notes ? u.notes.map(n => h('p.ud-disk', n + '.')) : null,
       u.on && u.problem ? h('p.sp-problem', { role: 'alert' }, u.problem.replace(/^./, c => c.toUpperCase()).replace(/([^.])$/, '$1.')) : u.on && u.warn ? h('p.sp-problem', u.warn.replace(/^./, c => c.toUpperCase()).replace(/([^.])$/, '$1.')) : null,
       u.on ? h('div.ud-sets', h('div.ud-set', h('h4', 'A copy every'), uEvery.el),
         mac() ? h('div.ud-set', h('h4', 'Keep copies for'), h('p.fine', 'A day: macOS deletes local snapshots after that.')) : h('div.ud-set', h('h4', 'Keep copies for'), uKeep.el),
