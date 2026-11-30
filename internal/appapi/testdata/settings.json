@@ -216,7 +216,7 @@
     },
     {
       "id": "isolate",
-      "says": "Isolate the Mac from the network (ABA alerts still get out)"
+      "says": "Isolate the PC from the network (ABA alerts still get out)"
     },
     {
       "id": "disable-adapters",
