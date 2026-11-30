@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+**The app in five languages, a light theme, and accessibility**
+
+- **Español, Português (Brasil), Français, Deutsch** besides English: the app (every screen, the welcome tour,
+  What's new, NetShield, ransomware undo, the webhook takedown), Windows Setup and the website. The app follows the
+  system's language unless Settings › Display says otherwise; numbers, dates and plurals are written the language's
+  way. ABA's reports, the terminal, phone alerts and the CLI's reasons stay English (marked as English for screen
+  readers); docs/translations.md says why, and holds the rules and the glossary.
+- **A light theme**, as finished as the dark one (the 3D scene, icons, charts, ice), following the system unless
+  Settings › Display picks Dark or Light. **Text size** 100–200 % (Ctrl/Cmd + and −): the screens stack and scroll
+  instead of overlapping.
+- **Accessibility:** everything works from the keyboard with a visible focus ring; a catch announces itself to screen
+  readers and moves the focus to it; the 3D scene is described in words; reduced motion, Windows High Contrast and
+  WCAG AA contrast in both themes. Checked with axe-core on every screen in both themes.
+
 **Ransomware undo (Windows, macOS)**
 
 - **Get your files back after ransomware.** With it on, the system keeps a copy of your disk every few hours
