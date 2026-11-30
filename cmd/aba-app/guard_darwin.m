@@ -107,6 +107,14 @@ long aba_guard_count(int which) { return (which >= 0 && which < 5) ? aba_counts[
 const char *aba_guard_last(void) { return aba_last; }
 const char *aba_engine(void) { return "WKWebView"; }
 const char *aba_guard_trouble(void) { return ""; }
+
+// The person's own temporary folder, as macOS keeps it (whatever $TMPDIR
+// says: the service starts the app without it).
+static char aba_tmp[1024];
+const char *aba_temp_dir(void) {
+	snprintf(aba_tmp, sizeof aba_tmp, "%s", NSTemporaryDirectory().UTF8String);
+	return aba_tmp;
+}
 void aba_guard_debug(int on) {}
 void aba_gl_renderer(char *out, int n) { out[0] = 0; } // WKWebView says what it has
 
