@@ -59,5 +59,5 @@ func procStart(pid int) (uint64, error) {
 // sameProgram reports whether exe (what /proc/<pid>/exe says) is the
 // program at want.
 func sameProgram(exe, want string) bool {
-	return exe != "" && want != "" && exe == want
+	return exe != "" && want != "" && exe == want && rootsFile(exe)
 }

@@ -57,9 +57,16 @@ checked against the files on disk) and runs the CLI itself.
 `/var/run/file-access-monitor-app/helper.sock` (macOS), in a root-owned
 folder (0755); the socket is 0666 (anyone may connect; what they may ask
 is decided per connection). For each connection the service learns the
-other end from the kernel: `SO_PEERCRED` on Linux, `LOCAL_PEERCRED` +
-`LOCAL_PEERPID` on macOS (uid and pid), then the process's start time and
-its program (`/proc/<pid>/exe`; `kern.procargs2` on macOS).
+other end from the kernel: `SO_PEERCRED` on Linux; on macOS
+`LOCAL_PEERCRED` (uid) and the audit token's pid (`LOCAL_PEERTOKEN`), with
+the process's start time required to be before the connection was accepted
+(a reused pid is refused); then the process's program as the kernel knows
+it (`/proc/<pid>/exe`; `proc_pidpath` on macOS), which must be the
+installed app and a root-owned file. Anyone may connect, so no one may
+starve it: each account has at most 4 connections open and all other
+accounts 16 together; root (`aba app grant`) and the app (its program, or a
+process bound to a grant) have slots of their own; a request has to come
+within 2 seconds.
 
 **Grants.** A connection gets the full view only with a *grant*: a ticket of
 32 random bytes that only root can mint, for one person (uid):
@@ -69,10 +76,13 @@ its program (`/proc/<pid>/exe`; `kern.procargs2` on macOS).
   a root-only file for it; macOS: a pipe from the service), never on a
   command line;
 - from the launcher, the app asks for an administrator's password (Linux:
-  `pkexec <installed aba> app grant`; macOS: an AppleScript `do shell
-  script … with administrator privileges`), and the root `aba app grant`
-  asks the service for a ticket for the person who asked and prints it to
-  the app.
+  `pkexec /usr/local/lib/file-access-monitor/aba-grant`, a root-owned
+  script that only runs `aba app grant` for the person pkexec says asked;
+  polkit's action with ABA's own words is for that program alone, so
+  `pkexec aba <anything else>` gets polkit's generic prompt; macOS: an
+  AppleScript `do shell script … with administrator privileges`), and the
+  root `aba app grant` asks the service for a ticket and prints it to the
+  app.
 
 A ticket not used within 2 minutes is dropped. The first app process (of the
 ticket's uid, running the installed app program) that presents it binds it
@@ -105,11 +115,24 @@ public data. A grant exists only after an administrator's password, or for
 an administrator at the screen when ABA caught something. With a grant it
 can do what the page can do (the owner's accepted rule), and every request
 is checked in root's process, as Windows' bridge checks the page's. The
-peer checks (uid, pid, start time, program path) keep a grant to the app
-it was given to; a program of the person's that attaches a debugger to the
-app (allowed on Fedora, `ptrace_scope` 0) or types into it on X11 can drive
-it, which is the accepted case. Ubuntu's Yama (`ptrace_scope` 1) and
-Wayland make that harder than on Windows.
+ticket is the secret: it only ever travels from root to the app (a
+root-opened file, a pipe). The peer checks (uid, pid, start time, program)
+are defence in depth that keep a stolen ticket from being used elsewhere,
+not a guarantee that the process is the genuine app: a program of the
+person's can start the real app with `LD_PRELOAD` (Linux) or
+`DYLD_INSERT_LIBRARIES` (macOS, until the app is signed with the hardened
+runtime), attach a debugger to it (allowed on Fedora, `ptrace_scope` 0), or
+type into it on X11; with a password-given ticket that's the person's own
+decision, and driving the open app is the owner's accepted case. Ubuntu's
+Yama (`ptrace_scope` 1) and Wayland make that harder than on Windows.
+
+What crosses to the person's side: the read models (as on Windows, the
+page sees them), the CLI's output, and the secrets the app shows in a
+window of its own (a bait wallet's key, the ntfy topic from
+`phone-reveal`, the canary tokens' links after uninstall). On Windows those
+stay in the elevated process; on macOS and Linux they pass through the
+app, which runs as the person, so a program of theirs that's inside the
+app's process could read them while they're shown.
 
 ## Opening the app on a catch
 
@@ -117,17 +140,43 @@ Wayland make that harder than on Windows.
   starts in their session as them (`launchctl asuser <uid> sudo -u #<uid>`),
   the ticket on its standard input.
 - Linux: logind's sessions (`org.freedesktop.login1`) that are active,
-  graphical (`x11`/`wayland`), local and of a person (`Class=user`). The
-  display comes from the person's systemd manager (GNOME and KDE put
-  `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY` there), else from logind and
-  `$XDG_RUNTIME_DIR/wayland-*`. It starts as a system unit with the person's
-  uid (`systemd-run --uid`, like the popups), stdin from a root-only file;
-  with SELinux enforcing, in the person's own context.
-- Administrators only get a ticket (Linux: in `sudo`, `wheel` or `admin`,
-  polkit's administrators; macOS: in `admin`); others get the locked view.
-- Already open for that person: the alert goes to it (`pending`), no second
-  window. The app says `shown` over the socket once its window is up; no
-  `shown` in 30 s, or it ends with an error: the popup, as on Windows.
+  graphical (`x11`/`wayland`), local and of a person (`Class=user`). It
+  starts as a system unit with the person's uid (`systemd-run --uid`, like
+  the popups), stdin from a root-only file; with SELinux enforcing, in the
+  person's own context.
+- **Which screen (Linux), from what root can vouch for only** (security
+  review of PR #72: the person's programs can set `DISPLAY` and
+  `WAYLAND_DISPLAY` in their systemd manager and run a hidden compositor or
+  X server; a stealer could have the full view opened there and drive it).
+  The session's controller, as logind records it (`CONTROLLER=` in
+  `/run/systemd/sessions/<id>`, its process from the system bus), is the
+  compositor or X server that holds the session's screen and input
+  devices. Wayland: the `wayland-N` socket in the person's run folder whose
+  listener (`SO_PEERCRED`) is that controller or its parent (KDE's
+  `kwin_wayland_wrapper`); X11: the X server's abstract socket
+  (`@/tmp/.X11-unix/XN`, which can't be taken from a running server)
+  answered by the controller, or by root's own X server for the display
+  logind names. The service tells the app which process its screen must be
+  (`ABA_DISPLAY_PID`); before it uses the ticket, the app connects itself,
+  checks who answers, and on Wayland hands GTK that very connection
+  (`WAYLAND_SOCKET`), so nothing can be swapped in between; if it doesn't
+  match, the app ends at once and the popup shows. A screen that can't be
+  vouched for (no controller: e.g. seatd instead of logind; or no matching
+  socket) gets the locked view (an administrator's password needed) and
+  the popup at once; "shown" counts only from an app on a vouched-for
+  screen. macOS needs none of this: `launchctl asuser` takes the console
+  session from the owner of `/dev/console`, and nothing of the person's
+  says which screen.
+- Administrators only get a ticket: polkit's administrators on Linux, as
+  its rules say (the first `addAdminRule`: Debian/Ubuntu `sudo` and
+  `admin`, Fedora/Arch `wheel`; openSUSE's is root itself, so no one is and
+  every catch opens the locked view); macOS: in `admin`. Others get the
+  locked view.
+- Already open for that person with a grant: the alert goes to it
+  (`pending`), no second window. A copy open without one (the locked view):
+  the popup, no second start (which would only end, its ticket wasted). The
+  app says `shown` over the socket once its window is up; no `shown` in 30
+  s, or it ends (any exit code on macOS and Linux): the popup.
 
 ## The window
 
@@ -170,7 +219,10 @@ WKWebView on macOS, WebKitGTK 4.1 on Linux (`-tags webkit2_41`: Ubuntu
   (`/usr/local/share/icons/hicolor/256x256/apps/aba.png`).
 - macOS: the .pkg puts `ABA.app` in `/Applications` (root's, so the person
   can't change what's inside; the service also checks the bundle is root's
-  before starting it). Unsigned like the rest for now; notarization comes
+  before starting it). `aba install`, updates and uninstall make or take
+  apart the bundle in ABA's root-only folder on the same volume and swap it
+  in or out whole (`renamex_np` `RENAME_SWAP` / `RENAME_EXCL`), since the
+  admin group may rename what's in `/Applications`. Unsigned like the rest for now; notarization comes
   with the Developer ID certificates.
 - Updates bring the app with the program (update.Download/Apply, as on
   Windows); an install without it gets its version's (KeepApp).

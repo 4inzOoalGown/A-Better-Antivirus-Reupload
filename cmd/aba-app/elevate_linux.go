@@ -30,7 +30,12 @@ func askTicket() (string, error) {
 	if pk == "" {
 		return "", errors.New("pkexec isn't installed: in a terminal, sudo aba shows everything")
 	}
-	cmd := exec.Command(pk, paths.InstalledCLI(), "app", "grant", "--uid", strconv.Itoa(os.Getuid()))
+	// The grant program does only that (polkit's action with ABA's words is
+	// for it alone); an install from before it has only aba itself.
+	cmd := exec.Command(pk, paths.AppGrantProgram())
+	if _, err := os.Stat(paths.AppGrantProgram()); err != nil {
+		cmd = exec.Command(pk, paths.InstalledCLI(), "app", "grant", "--uid", strconv.Itoa(os.Getuid()))
+	}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {

@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // AppPeople is the person at the screen, if anyone is signed in there.
@@ -30,7 +32,9 @@ func AppPeople() ([]AppPerson, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []AppPerson{{UID: st.Uid, Name: u.Username, Home: u.HomeDir, Admin: isAdmin(u.Username)}}, nil
+	// The screen is the console session's, which launchctl asuser picks
+	// from the console's owner: nothing of the person's says which.
+	return []AppPerson{{UID: st.Uid, Name: u.Username, Home: u.HomeDir, Admin: isAdmin(u.Username), Verified: true}}, nil
 }
 
 // isAdmin: a member of the admin group (the people macOS lets type an
@@ -60,4 +64,31 @@ func LaunchAppFor(p AppPerson, exe string, input []byte, args ...string) (*AppLa
 		return nil, err
 	}
 	return newLaunch(p.UID, cmd, nil), nil
+}
+
+// AppRunning reports whether the person with uid has a copy of the program
+// exe running.
+func AppRunning(uid uint32, exe string) bool {
+	procs, err := unix.SysctlKinfoProcSlice("kern.proc.uid", int(uid))
+	if err != nil {
+		return false
+	}
+	want := filepath.Base(exe)
+	if len(want) > 16 {
+		want = want[:16]
+	}
+	for _, p := range procs {
+		if unix.ByteSliceToString(p.Proc.P_comm[:]) != want {
+			continue
+		}
+		b, err := unix.SysctlRaw("kern.procargs2", int(p.Proc.P_pid))
+		if err != nil || len(b) < 5 {
+			continue
+		}
+		path := b[4:]
+		if i := bytes.IndexByte(path, 0); i >= 0 && string(path[:i]) == exe {
+			return true
+		}
+	}
+	return false
 }

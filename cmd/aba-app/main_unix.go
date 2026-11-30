@@ -81,6 +81,14 @@ func main() {
 	if *fromService {
 		a.client.Ticket = readTicket(os.Stdin)
 		trace("ticket from the service: %v", a.client.Ticket != "")
+		if a.client.Ticket != "" {
+			// The full view only on the screen the service vouched for.
+			if err := pinDisplay(); err != nil {
+				trace("screen not as the service said: %v", err)
+				fmt.Fprintln(os.Stderr, "aba-app: not opening on this screen:", err)
+				os.Exit(3) // the service shows the popup instead
+			}
+		}
 	}
 	a.refresh()
 	trace("service: %v, full: %v", a.serviceErr, a.mode == "full")
@@ -192,9 +200,9 @@ func (a *App) run() int {
 		}()
 	}
 	opts := &options.App{
-		Title:     "ABA",
-		Width:     1440,
-		Height:    900,
+		Title:  "ABA",
+		Width:  1440,
+		Height: 900,
 		// Smaller than on Windows: a 13-inch Mac at its default resolution
 		// has 1440x900 points, minus the menu bar and the Dock. The page
 		// scales itself to whatever the window is (app.js layout).

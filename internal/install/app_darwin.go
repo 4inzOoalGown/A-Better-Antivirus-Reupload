@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 )
@@ -110,8 +112,12 @@ func InstallApp(src string) error {
 	if err := mineOrNone(bundle); err != nil {
 		return err
 	}
+	stage, err := stagingDir()
+	if err != nil {
+		return err
+	}
 	stamp := fmt.Sprint(time.Now().UnixNano())
-	tmp := filepath.Join(filepath.Dir(bundle), ".ABA.app.new-"+stamp)
+	tmp := filepath.Join(stage, "ABA.app.new-"+stamp)
 	os.RemoveAll(tmp)
 	files := []struct {
 		rel  string
@@ -134,19 +140,44 @@ func InstallApp(src string) error {
 		}
 	}
 	signBundle(tmp)
-	old := filepath.Join(filepath.Dir(bundle), ".ABA.app.old-"+stamp)
-	if _, err := os.Lstat(bundle); err == nil {
-		if err := os.Rename(bundle, old); err != nil {
-			os.RemoveAll(tmp)
-			return err
-		}
-	}
-	if err := os.Rename(tmp, bundle); err != nil {
-		os.Rename(old, bundle)
+	// Made in ABA's own folder (root's alone), then swapped in whole: the
+	// admin group may rename what's in /Applications, but nothing of the
+	// new bundle was ever there half-made, and the old one goes back to
+	// root's folder (in the new one's place) before it's deleted.
+	if err := mineOrNone(bundle); err != nil {
+		os.RemoveAll(tmp)
 		return err
 	}
-	os.RemoveAll(old)
+	flag := uint32(unix.RENAME_EXCL)
+	if _, err := os.Lstat(bundle); err == nil {
+		flag = unix.RENAME_SWAP
+	}
+	if err := unix.RenamexNp(tmp, bundle, flag); err != nil {
+		os.RemoveAll(tmp)
+		return fmt.Errorf("putting ABA.app in place: %w", err)
+	}
+	os.RemoveAll(tmp) // the old one, now in root's folder (nothing if there was none)
 	return appInPlace()
+}
+
+// stagingDir is a folder of root's alone, on the same volume as
+// /Applications (the Data volume), where bundles are made and taken apart.
+func stagingDir() (string, error) {
+	d := filepath.Join(paths.SupportDir(), ".app-staging")
+	if err := os.MkdirAll(d, 0o700); err != nil {
+		return "", err
+	}
+	fi, err := os.Lstat(d)
+	if err != nil {
+		return "", err
+	}
+	if !fi.IsDir() {
+		return "", fmt.Errorf("%s isn't a folder", d)
+	}
+	if err := os.Chown(d, 0, 0); err != nil && os.Geteuid() == 0 {
+		return "", err
+	}
+	return d, os.Chmod(d, 0o700)
 }
 
 // signBundle seals the bundle with an ad-hoc signature, unless its program
@@ -172,7 +203,13 @@ func mineOrNone(bundle string) error {
 	if !fi.IsDir() {
 		return fmt.Errorf("%s is there and isn't an app", bundle)
 	}
-	b, err := os.ReadFile(filepath.Join(bundle, "Contents", "Info.plist"))
+	// Through os.Root: no link inside leads the read anywhere else.
+	r, err := os.OpenRoot(bundle)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	b, err := r.ReadFile("Contents/Info.plist")
 	if err != nil || !bytes.Contains(b, []byte("<string>"+paths.AppBundleID+"</string>")) {
 		return fmt.Errorf("an app called %s is there already and isn't ABA's: ABA leaves it alone", filepath.Base(bundle))
 	}
@@ -195,12 +232,12 @@ func removeApp() error {
 	if fi, err := os.Lstat(bundle); err == nil && fi.IsDir() {
 		if err := mineOrNone(bundle); err != nil {
 			errs = append(errs, err)
-		} else {
-			exec.Command("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-u", bundle).Run()
-			if err := os.RemoveAll(bundle); err != nil {
-				errs = append(errs, err)
-			}
+		} else if err := takeAway(bundle); err != nil {
+			errs = append(errs, err)
 		}
+	}
+	if stage, err := stagingDir(); err == nil {
+		os.Remove(stage) // only when empty
 	}
 	if cfg, err := config.LoadConfig(); err == nil {
 		id := paths.AppBundleID
@@ -208,6 +245,27 @@ func removeApp() error {
 			"Library/Saved Application State/"+id+".savedState"))
 	}
 	return errors.Join(errs...)
+}
+
+// takeAway moves bundle into root's folder first (in /Applications the
+// admin group could swap what's under it while it's being deleted), checks
+// it's ABA's there, and deletes it there.
+func takeAway(bundle string) error {
+	stage, err := stagingDir()
+	if err != nil {
+		return err
+	}
+	exec.Command("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister", "-u", bundle).Run()
+	gone := filepath.Join(stage, fmt.Sprintf("ABA.app.old-%d", time.Now().UnixNano()))
+	if err := unix.RenamexNp(bundle, gone, unix.RENAME_EXCL); err != nil {
+		return err
+	}
+	if fi, err := os.Lstat(gone); err != nil || !fi.IsDir() || mineOrNone(gone) != nil {
+		// Not ABA's after all (swapped meanwhile): put it back.
+		unix.RenamexNp(gone, bundle, unix.RENAME_EXCL)
+		return fmt.Errorf("%s changed while it was being removed", bundle)
+	}
+	return os.RemoveAll(gone)
 }
 
 // removeAppData removes what the app's WebKit kept in home (rel are inside

@@ -58,6 +58,10 @@ func AppBundlePath() string { return "/Applications/ABA.app" }
 
 func installedApp() string { return filepath.Join(AppBundlePath(), "Contents", "MacOS", AppExe) }
 
+// AppSocketDir holds the service's socket for the desktop app (root's;
+// docs/app-unix.md).
+func AppSocketDir() string { return "/var/run/file-access-monitor-app" }
+
 // AppOffFile marks an install that was asked to leave the app out.
 func AppOffFile() string { return filepath.Join(SupportDir(), AppOffName) }
 

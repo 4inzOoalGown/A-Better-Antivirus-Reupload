@@ -16,6 +16,11 @@ type AppPerson struct {
 	Home  string
 	Admin bool     // an administrator (the app gets the full view without asking)
 	Env   []string // their display's variables (Linux)
+	// Verified: root vouches for the screen in Env (Linux: logind's session
+	// controller answers it; macOS: the console session, always). Only then
+	// does an administrator get the full view without a password.
+	Verified bool
+	Why      string // why not, when not
 	// Context is the SELinux context of their desktop session ("" without
 	// SELinux): the app runs in it, not in the service's.
 	Context string

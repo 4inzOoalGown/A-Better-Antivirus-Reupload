@@ -50,6 +50,10 @@ type Server struct {
 	Now         func() time.Time
 	Tour        *TourFiles
 
+	slotMu                           sync.Mutex
+	rootOpen, grantedOpen, otherOpen int
+	perUID                           map[uint32]int
+
 	mu      sync.Mutex
 	grants  map[string]*grant
 	pending map[uint32][]string
@@ -148,7 +152,10 @@ func (s *Server) Serve(ctx context.Context, ln *net.UnixListener) error {
 			}
 		}
 	}()
-	slots := make(chan struct{}, 32) // anyone may connect: not without bound
+	peerOf := s.PeerOf
+	if peerOf == nil {
+		peerOf = peerOf0
+	}
 	for {
 		c, err := ln.AcceptUnix()
 		if err != nil {
@@ -161,37 +168,102 @@ func (s *Server) Serve(ctx context.Context, ln *net.UnixListener) error {
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
-		select {
-		case slots <- struct{}{}:
-		default:
+		p, err := peerOf(c)
+		if err != nil {
 			c.Close()
+			continue
+		}
+		release, ok := s.admit(p)
+		if !ok {
+			c.Close() // that account has enough open already
 			continue
 		}
 		go func() {
 			defer func() {
-				<-slots
+				release()
 				if r := recover(); r != nil {
 					s.logf("app helper: panic: %v", r)
 				}
 			}()
-			s.handle(c)
+			s.handle(c, p)
 		}()
 	}
 }
 
-func (s *Server) handle(c *net.UnixConn) {
+// How many connections may be open at once: anyone may connect, so each
+// account has a few of its own and none can use up root's or the app's.
+const (
+	rootSlots    = 8  // root: `aba app grant`
+	grantedSlots = 16 // the app
+	otherSlots   = 16 // everyone else, together…
+	perUIDSlots  = 4  // …and each account on its own
+)
+
+// admit reserves a slot for p, or says there's none.
+func (s *Server) admit(p Peer) (release func(), ok bool) {
+	// The app (bound to a grant, or the installed app's program, about to
+	// present its ticket) has slots of its own: a slot is no permission.
+	granted := p.UID != 0 && (s.bound(p) || s.isApp(p))
+	s.slotMu.Lock()
+	defer s.slotMu.Unlock()
+	if s.perUID == nil {
+		s.perUID = map[uint32]int{}
+	}
+	switch {
+	case p.UID == 0:
+		if s.rootOpen >= rootSlots {
+			return nil, false
+		}
+		s.rootOpen++
+		return func() { s.slotMu.Lock(); s.rootOpen--; s.slotMu.Unlock() }, true
+	case granted:
+		if s.grantedOpen >= grantedSlots {
+			return nil, false
+		}
+		s.grantedOpen++
+		return func() { s.slotMu.Lock(); s.grantedOpen--; s.slotMu.Unlock() }, true
+	}
+	if s.otherOpen >= otherSlots || s.perUID[p.UID] >= perUIDSlots {
+		return nil, false
+	}
+	s.otherOpen++
+	s.perUID[p.UID]++
+	return func() {
+		s.slotMu.Lock()
+		s.otherOpen--
+		if s.perUID[p.UID]--; s.perUID[p.UID] <= 0 {
+			delete(s.perUID, p.UID)
+		}
+		s.slotMu.Unlock()
+	}, true
+}
+
+func (s *Server) isApp(p Peer) bool {
+	same := s.SameProgram
+	if same == nil {
+		same = sameProgram
+	}
+	return s.AppExe != nil && same(p.Exe, s.AppExe())
+}
+
+// bound reports whether p is the process a grant is bound to.
+func (s *Server) bound(p Peer) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.load()
+	for _, g := range s.grants {
+		if g.PID != 0 && g.PID == p.PID && g.Start == p.Start && g.UID == p.UID {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) handle(c *net.UnixConn, p Peer) {
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(2 * time.Minute))
-	peerOf := s.PeerOf
-	if peerOf == nil {
-		peerOf = peerOf0
-	}
-	p, err := peerOf(c)
-	if err != nil {
-		reply(c, Response{Error: "who's asking? " + err.Error()})
-		return
-	}
-	c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	// The request comes at once (the app has it ready): no waiting for it.
+	c.SetReadDeadline(time.Now().Add(2 * time.Second))
 	line, err := bufio.NewReaderSize(io.LimitReader(c, maxRequest), 4096).ReadBytes('\n')
 	if err != nil && !(errors.Is(err, io.EOF) && len(line) > 0) {
 		reply(c, Response{Error: "no request"})
@@ -646,7 +718,7 @@ func stillOwed(owed, page []string) []string {
 }
 
 // SocketPath is where the service listens for the app.
-func SocketPath() string { return filepath.Join(socketDir, "helper.sock") }
+func SocketPath() string { return filepath.Join(paths.AppSocketDir(), "helper.sock") }
 
 // GrantsPath is where the service keeps the grants (admin-only).
 func GrantsPath() string { return filepath.Join(paths.AppDir(), "grants.json") }
