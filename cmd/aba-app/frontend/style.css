@@ -838,7 +838,8 @@ html[data-still] .rt-line path{stroke-dashoffset:0}
 .ud-files{max-height:260px;overflow-y:auto;scrollbar-width:thin}
 .ud-files li{overflow-wrap:anywhere}
 .ud-files small{color:var(--ink3)}
-.ud-btns{display:flex;gap:10px;margin-top:14px}
+.ud-btns{display:flex;gap:10px;margin:10px 0 14px;align-items:center}
+.ud-btns .fine{margin-left:6px}
 .ud-un{display:flex;gap:10px;align-items:center;margin-top:8px;font-size:14px}
 .ud-disk{font-size:14.5px;color:var(--ink3);margin-top:6px}
 .s-undo .sp-problem{position:static;box-shadow:none;margin-top:14px}

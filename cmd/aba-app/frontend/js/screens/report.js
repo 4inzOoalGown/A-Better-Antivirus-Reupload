@@ -254,7 +254,8 @@ export function createReport(app) {
     const r = await app.bridge.act('undo-restore', a.id, unsure ? 'unsure' : '');
     stop(); U.busy = '';
     U.out = r.details && Array.isArray(r.details.restored) ? r.details : null;
-    toast(r.message ? r.message.split('\n').pop() : (r.ok ? 'Restored.' : "Some files couldn't be restored."), r.ok ? 'ok' : 'bad');
+    toast(U.out ? (U.out.failed.length ? `Restored ${plural(U.out.restored.length, 'file')}; ${U.out.failed.length} couldn’t be.` : `Restored ${plural(U.out.restored.length, 'file')}.`)
+      : r.message || "The restore didn't finish.", r.ok ? 'ok' : 'bad');
     U.plan = null; await app.refreshAlert(a.id); update(A, true);
   }
   function undoPanel(a) {
@@ -280,15 +281,17 @@ export function createReport(app) {
       const p = U.plan, c = p.counts;
       for (const n of p.notes) kids.push(h('p.ud-note', line('warn'), n));
       const from = p.copies.length ? 'from the copy of ' + dayTime(p.copies[0].created) : '';
+      const un = c.unsure ? tick(false, 'Also restore these') : null;
       if (!c.restore && !c.unsure) kids.push(h('p.ud-sum', line('check'), `Nothing of yours needs restoring: no file changed while it ran${from ? ' (compared with the copy of ' + dayTime(p.copies[0].created) + ')' : ''}.`));
-      else kids.push(h('p.ud-sum', `${plural(c.restore, 'file')} to restore (${bytes(c.bytes)}), ${from}.`));
+      else kids.push(h('p.ud-sum', `${plural(c.restore, 'file')} to restore (${bytes(c.bytes)}), ${from}.`),
+        // (the button first: the lists can be long)
+        h('div.ud-btns', button('Restore these files', { icon: 'history', cls: 'primary sm', onClick: () => undoRestore(a, un && un.getAttribute('aria-checked') === 'true') }),
+          button('Look again', { icon: 'refresh', cls: 'sm ghost', onClick: () => undoPreview(a) }),
+          h('span.fine', 'Damaged files are kept, renamed. Nothing is overwritten.')));
       if (c.restore) kids.push(pathList(p.restore), more(c.restore, Math.min(SHOW, p.restore.length)));
-      let un = null;
-      if (c.unsure) { un = tick(false, 'Also restore these'); kids.push(h('h4', `Changed while it ran, but not scrambled (${c.unsure})`), pathList(p.unsure), more(c.unsure, Math.min(SHOW, p.unsure.length)), h('label.ud-un', un, h('span', `Also restore these ${c.unsure}`))); }
+      if (c.unsure) kids.push(h('h4', `Changed while it ran, but not scrambled (${c.unsure})`), pathList(p.unsure), more(c.unsure, Math.min(SHOW, p.unsure.length)), h('label.ud-un', un, h('span', `Also restore these ${c.unsure}`)));
       if (c.new) kids.push(h('h4', `New files that appeared while it ran (${c.new}): left where they are. Check them, then delete them.`), pathList(p.new), more(c.new, Math.min(SHOW, p.new.length)));
       if (c.kept) kids.push(h('p.fine', `${plural(c.kept, 'other file')} changed, but not while it ran: left as they are.`));
-      if (c.restore || c.unsure) kids.push(h('div.ud-btns', button(`Restore these files`, { icon: 'history', cls: 'primary sm', onClick: () => undoRestore(a, un && un.getAttribute('aria-checked') === 'true') }),
-        button('Look again', { icon: 'refresh', cls: 'sm ghost', onClick: () => undoPreview(a) })));
     } else {
       if (U.err) kids.push(h('p.ud-note', line('warn'), U.err));
       kids.push(h('div.ud-btns', button(u.ransomware ? 'See what can be restored' : 'See what it changed', { icon: 'history', cls: 'sm' + (u.ransomware ? ' primary' : ''), onClick: () => undoPreview(a) })),
@@ -340,8 +343,8 @@ export function createReport(app) {
     const two = (cls, ...kids) => { kids = kids.filter(Boolean); return kids.length ? h('div.r-two', { class: cls + (kids.length === 1 ? ' one' : '') }, kids) : null; };
     flowBox = null; flowData = null;
     fill(wrap, head,
-      ready ? unsure(r) : null,
       a.undo && a.undo.ransomware ? undoPanel(a) : null,
+      ready ? unsure(r) : null,
       ready ? timeline(a, r) : null,
       two('', todo(a, ready ? r : null), sending(a, ready ? r : null)),
       ready ? flow(a, r) : null,
