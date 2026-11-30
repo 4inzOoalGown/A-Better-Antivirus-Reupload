@@ -121,10 +121,16 @@ func setAttrs(f *os.File, attrs uint32) error {
 		return e
 	}
 	defer windows.CloseHandle(windows.Handle(h))
-	// FILE_BASIC_INFO: four times (0: as they are), then the attributes.
-	var b [40]byte
-	*(*uint32)(unsafe.Pointer(&b[32])) = attrs
-	return windows.SetFileInformationByHandle(windows.Handle(h), windows.FileBasicInfo, &b[0], uint32(len(b)))
+	// FILE_BASIC_INFO: the four times (0: as they are), then the
+	// attributes. A struct, not a byte array: Windows wants it 8-byte
+	// aligned (else ERROR_NOACCESS).
+	var b struct {
+		Times [4]int64
+		Attrs uint32
+		_     uint32
+	}
+	b.Attrs = attrs
+	return windows.SetFileInformationByHandle(windows.Handle(h), windows.FileBasicInfo, (*byte)(unsafe.Pointer(&b)), uint32(unsafe.Sizeof(b)))
 }
 
 // openDirIn opens the folder rel in r (os.Root never leaves r).
