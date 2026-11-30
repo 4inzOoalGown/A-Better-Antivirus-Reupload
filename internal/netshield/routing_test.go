@@ -21,7 +21,7 @@ func aps(s ...string) []netip.AddrPort {
 func TestResolvedUpstreamsFullTunnel(t *testing.T) {
 	lan := &resolvedLink{name: "enp0s1", defaultRoute: true, servers: aps("10.0.2.3")}
 	wg := &resolvedLink{name: "wg0", defaultRoute: true, servers: aps("10.66.0.1"), domains: []string{"corp.test", "."}, routeAll: true}
-	u := resolvedUpstreams(aps("9.9.9.9"), nil, []*resolvedLink{lan, wg})
+	u := resolvedUpstreams(aps("9.9.9.9"), nil, []*resolvedLink{lan, wg}, 0)
 	if !slices.Equal(u.Default, aps("10.66.0.1")) {
 		t.Fatalf("default = %v, want only the tunnel's server", u.Default)
 	}
@@ -30,12 +30,12 @@ func TestResolvedUpstreamsFullTunnel(t *testing.T) {
 	}
 	// Two networks claiming every name: resolved asks both, so may NetShield.
 	lan.routeAll, lan.domains = true, []string{"."}
-	u = resolvedUpstreams(nil, nil, []*resolvedLink{lan, wg})
+	u = resolvedUpstreams(nil, nil, []*resolvedLink{lan, wg}, 0)
 	if len(u.Default) != 2 {
 		t.Fatalf("default = %v", u.Default)
 	}
 	// "~." on a network without servers claims nothing.
-	u = resolvedUpstreams(nil, nil, []*resolvedLink{{name: "x", routeAll: true, domains: []string{"."}}, {name: "eth", defaultRoute: true, servers: aps("192.168.1.1")}})
+	u = resolvedUpstreams(nil, nil, []*resolvedLink{{name: "x", routeAll: true, domains: []string{"."}}, {name: "eth", defaultRoute: true, servers: aps("192.168.1.1")}}, 0)
 	if !slices.Equal(u.Default, aps("192.168.1.1")) {
 		t.Fatalf("default = %v", u.Default)
 	}
@@ -47,7 +47,7 @@ func TestResolvedUpstreamsFullTunnel(t *testing.T) {
 func TestResolvedUpstreamsSplit(t *testing.T) {
 	lan := &resolvedLink{name: "eth0", defaultRoute: true, servers: aps("192.168.1.1"), domains: []string{"lan"}}
 	vpn := &resolvedLink{name: "tun0", defaultRoute: false, servers: aps("10.68.0.1"), domains: []string{"corp.test"}}
-	u := resolvedUpstreams(aps("9.9.9.9"), aps("1.1.1.1", Addr), []*resolvedLink{lan, vpn})
+	u := resolvedUpstreams(aps("9.9.9.9"), aps("1.1.1.1", Addr), []*resolvedLink{lan, vpn}, 0)
 	if !slices.Equal(u.Default, aps("9.9.9.9", "1.1.1.1", "192.168.1.1")) {
 		t.Fatalf("default = %v", u.Default)
 	}
@@ -86,5 +86,25 @@ func TestWindowsUpstreams(t *testing.T) {
 	u = windowsUpstreams([]winAdapter{w}, 7)
 	if !slices.Equal(u.Default, aps("192.168.1.1", "fe80::1")) {
 		t.Fatalf("one network: default = %v", u.Default)
+	}
+}
+
+// A full-tunnel VPN that's a default route without claiming every name
+// (OpenVPN's update-systemd-resolved): resolved asks it and the LAN at once;
+// NetShield asks it first, the network the internet goes through. Found in
+// the lab: NetShield asked the LAN first, so every name left past the tunnel.
+func TestResolvedUpstreamsInternetFirst(t *testing.T) {
+	lan := &resolvedLink{index: 2, name: "enp0s1", defaultRoute: true, servers: aps("10.0.2.3")}
+	tun := &resolvedLink{index: 9, name: "tun0", defaultRoute: true, servers: aps("10.67.0.1"), domains: []string{"corp.test"}}
+	u := resolvedUpstreams(nil, nil, []*resolvedLink{lan, tun}, 9)
+	if !slices.Equal(u.Default, aps("10.67.0.1", "10.0.2.3")) {
+		t.Fatalf("default = %v, want the tunnel's first", u.Default)
+	}
+	u = resolvedUpstreams(nil, nil, []*resolvedLink{lan, tun}, 2)
+	if !slices.Equal(u.Default, aps("10.0.2.3", "10.67.0.1")) {
+		t.Fatalf("default = %v", u.Default)
+	}
+	if internetInterface() < 0 {
+		t.Fatal("negative index")
 	}
 }
