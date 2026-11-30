@@ -65,6 +65,25 @@ test('undo: Settings › Undo shows the copies, the room and the settings; each 
   await o.done();
 });
 
+test('undo: a cap chosen before 3% was the default (10%) shows as one more choice, ticked, until another is picked', async () => {
+  const o = await open('home=protected&screen=settings&settings=undo&undocap=10');
+  await o.page.getByRole('tab', { name: 'Undo' }).click();
+  await o.settle(3);
+  const pane = o.page.locator('#sp-undo');
+  assert.match(await pane.innerText(), /at most 10% of the disk/);
+  const earlier = pane.getByRole('radio', { name: '10% (your earlier choice)' });
+  assert.equal(await earlier.getAttribute('aria-checked'), 'true');
+  await earlier.click();
+  assert.deepEqual(await o.calls(['Act']), [], 'picking it again changes nothing');
+  await pane.getByRole('radio', { name: '3%' }).click();
+  await o.page.waitForFunction(() => window.__abaDev.calls.some(c => c[1] === 'undo-cap'));
+  assert.deepEqual(await o.calls(['Act']), ['Act undo-cap 3']);
+  await o.settle(3);
+  assert.equal(await pane.getByRole('radio', { name: '10% (your earlier choice)' }).count(), 0, 'gone once another is picked');
+  assert.equal(await pane.getByRole('radio', { name: '3%' }).getAttribute('aria-checked'), 'true');
+  await o.done();
+});
+
 test('undo: turning it off asks first (only ABA’s copies go), and Cancel changes nothing', async () => {
   const o = await open('home=protected&screen=settings&settings=undo');
   await o.page.getByRole('tab', { name: 'Undo' }).click();
