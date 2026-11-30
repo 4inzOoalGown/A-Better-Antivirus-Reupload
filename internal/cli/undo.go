@@ -293,7 +293,7 @@ func printUndoStatus(s undo.Status) {
 		fmt.Println(ui.Dim.Render(fmt.Sprintf("%d kept longer for a ransomware catch.", s.Held)))
 	}
 	for _, d := range s.Disks {
-		line := fmt.Sprintf("Disk %s: %s free of %s", diskName(d.Volume), undo.Size(d.Free), undo.Size(d.Total))
+		line := fmt.Sprintf("%s: %s free of %s", diskName(d.Volume), undo.Size(d.Free), undo.Size(d.Total))
 		if d.Known {
 			line += fmt.Sprintf("; all shadow copies take %s", undo.Size(d.Used))
 			switch {

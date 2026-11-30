@@ -80,7 +80,7 @@ func StatusFrom(sys Supporter, cfg *config.Config, st *config.State, now time.Ti
 		}
 		s.LastTry, s.LastError, s.LastSkip = u.LastTry, u.LastError, u.LastSkip
 		for _, v := range u.Vanished {
-			if now.Sub(v.Created) < 30*24*time.Hour {
+			if now.Sub(v.Created) < 7*24*time.Hour {
 				s.Vanished = append(s.Vanished, v)
 			}
 		}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -59,14 +60,27 @@ func ownCopies() []config.UndoCopy {
 	return st.Undo.Copies
 }
 
+// update changes the undo part of ABA's state. A write that fails (the file
+// held for a moment by a scanner) is tried again: what ABA knows of its own
+// copies must not be lost.
 func update(fn func(u *config.UndoState)) error {
-	return config.UpdateState(func(st *config.State) error {
-		if st.Undo == nil {
-			st.Undo = &config.UndoState{}
+	var err error
+	for try := 0; try < 5; try++ {
+		if try > 0 {
+			time.Sleep(time.Duration(try) * 200 * time.Millisecond)
 		}
-		fn(st.Undo)
-		return nil
-	})
+		err = config.UpdateState(func(st *config.State) error {
+			if st.Undo == nil {
+				st.Undo = &config.UndoState{}
+			}
+			fn(st.Undo)
+			return nil
+		})
+		if err == nil {
+			return nil
+		}
+	}
+	return err
 }
 
 // Take makes a copy of each of the person's disks that has room for one,
@@ -148,10 +162,29 @@ func Take(sys System, cfg *config.Config, now time.Time) (made []Copy, skipped [
 		u.LastError = strings.Join(errs, "; ")
 		u.LastSkip = strings.Join(skipped, "; ")
 	})
+	NoteDisks(sys, cfg)
 	if len(errs) > 0 {
 		return made, skipped, errors.New(strings.Join(errs, "; "))
 	}
 	return made, skipped, nil
+}
+
+// NoteDisks records each of the person's disks' room (for the app and
+// `aba undo`, which read it from ABA's state).
+func NoteDisks(sys System, cfg *config.Config) {
+	vols, err := Volumes(sys, cfg.User)
+	if err != nil {
+		return
+	}
+	var disks []config.UndoDisk
+	for _, v := range vols {
+		sp, err := sys.Space(v)
+		if err != nil && sp.Total == 0 {
+			continue
+		}
+		disks = append(disks, config.UndoDisk{Volume: v, Total: sp.Total, Free: sp.Free, Known: sp.Known, Used: sp.Used, Max: sp.Max, At: time.Now()})
+	}
+	update(func(u *config.UndoState) { u.Disks = disks })
 }
 
 // Due reports whether a scheduled copy is due on any of the person's disks.
@@ -202,11 +235,15 @@ func copyOf(c config.UndoCopy) Copy {
 	return Copy{ID: c.ID, Volume: c.Volume, Device: c.Device, Created: c.Created, Ours: true, Kind: "ABA"}
 }
 
-func forget(id string) {
-	update(func(u *config.UndoState) {
+func forget(ids ...string) error {
+	return update(func(u *config.UndoState) {
 		var keep []config.UndoCopy
 		for _, c := range u.Copies {
-			if c.ID != id {
+			drop := false
+			for _, id := range ids {
+				drop = drop || strings.EqualFold(c.ID, id)
+			}
+			if !drop {
 				keep = append(keep, c)
 			}
 		}
@@ -275,18 +312,34 @@ func Vanished(sys System, cfg *config.Config) (gone []config.UndoCopy, evicted b
 		}
 	}
 	evicted = oldest && len(own) > len(gone) && (tight || MaxKeep > 0)
-	for _, g := range gone {
-		forget(g.ID)
+	ids := make([]string, len(gone))
+	for i, g := range gone {
+		ids[i] = g.ID
 	}
+	// Forgotten and noted in one write; each is told about once.
+	var news []config.UndoCopy
 	update(func(u *config.UndoState) {
+		var keep []config.UndoCopy
+		for _, c := range u.Copies {
+			if !slices.ContainsFunc(ids, func(id string) bool { return strings.EqualFold(id, c.ID) }) {
+				keep = append(keep, c)
+			}
+		}
+		u.Copies = keep
+		news = nil
+		for _, g := range gone {
+			if !slices.ContainsFunc(u.Vanished, func(v config.UndoCopy) bool { return strings.EqualFold(v.ID, g.ID) }) {
+				news = append(news, g)
+			}
+		}
 		if !evicted {
-			u.Vanished = append(u.Vanished, gone...)
+			u.Vanished = append(u.Vanished, news...)
 			if len(u.Vanished) > 64 {
 				u.Vanished = u.Vanished[len(u.Vanished)-64:]
 			}
 		}
 	})
-	return gone, evicted
+	return news, evicted
 }
 
 // HoldCopies keeps the copies a ransomware catch may need (see Hold).
@@ -347,6 +400,9 @@ func TurnOff(sys System) ([]string, error) {
 	update(func(u *config.UndoState) { u.Storage = keep })
 	if len(lines) == 0 {
 		lines = append(lines, "there were none")
+	}
+	if cfg, err := config.LoadConfig(); err == nil {
+		NoteDisks(sys, cfg)
 	}
 	if len(errs) > 0 {
 		return lines, errors.New(strings.Join(errs, "; "))
