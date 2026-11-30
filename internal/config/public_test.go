@@ -22,7 +22,8 @@ func TestPublicStatusGivesNothingAway(t *testing.T) {
 	st.Persona = map[string]string{"email": "jordan.marsh1987@outlook.com"}
 	st.Frozen = []FrozenProcess{{PID: 4242, Image: `C:\Users\bob\Downloads\crack.exe`, AlertID: "20260101-000000-abcd"}}
 	st.Blocked = []BlockedProgram{{Path: `C:\Users\bob\Downloads\crack.exe`}}
-	st.Isolation = &Isolation{Since: time.Now(), AlertID: "20260101-000000-abcd"}
+	// A fixed time: a clock reading can contain any digits, "4242" included.
+	st.Isolation = &Isolation{Since: time.Date(2026, 1, 2, 3, 5, 7, 0, time.UTC), AlertID: "20260101-000000-abcd"}
 	st.Health = []HealthItem{{Name: "Baits", OK: false, Detail: "1 of 2 healthy"}}
 	st.Bookmark = "<BookmarkList/>"
 
