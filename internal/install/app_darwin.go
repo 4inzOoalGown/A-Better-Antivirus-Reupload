@@ -31,8 +31,15 @@ func appWhere() string { return "in Applications as \"ABA\"" }
 
 // InfoPlist is the app bundle's Info.plist for version (the release's
 // .pkg carries the same: scripts/release-macos.sh writes it with this).
+//
+// A beta (v1.2.3-beta.4) says 1.2.3: macOS wants plain numbers, and the
+// release that follows its betas has the same, so the .pkg installs over
+// them (docs/beta.md).
 func InfoPlist(version string) string {
 	v := strings.TrimPrefix(version, "v")
+	if core, pre, ok := strings.Cut(v, "-"); ok && strings.HasPrefix(pre, "beta.") {
+		v = core
+	}
 	if !Releasable(v) {
 		v = "0.0.0"
 	}

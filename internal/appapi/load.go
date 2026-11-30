@@ -23,38 +23,65 @@ import (
 // the same as update.Newer and update.Updatable (a test keeps them so).
 
 // Newer reports whether release tag is newer than version current (only
-// plain vX.Y.Z versions compare).
+// vX.Y.Z and vX.Y.Z-beta.N compare; a beta comes before its release).
 func Newer(current, tag string) bool {
 	c, ok1 := parseVersion(current)
 	t, ok2 := parseVersion(tag)
-	if !ok1 || !ok2 {
-		return false
-	}
-	for i := 0; i < 3; i++ {
-		if t[i] != c[i] {
-			return t[i] > c[i]
-		}
-	}
-	return false
+	return ok1 && ok2 && compareVersions(t, c) > 0
 }
 
 // Updatable reports whether a build of version v updates itself.
 func Updatable(v string) bool { _, ok := parseVersion(v); return ok }
 
-func parseVersion(v string) ([3]int, bool) {
-	var out [3]int
-	parts := strings.Split(strings.TrimPrefix(strings.TrimSpace(v), "v"), ".")
+// isBeta: v is a beta version (vX.Y.Z-beta.N).
+func isBeta(v string) bool { p, ok := parseVersion(v); return ok && p[3] < releaseRank }
+
+// releaseRank is a release's 4th number: after any of its betas.
+const releaseRank = 1 << 30
+
+// parseVersion reads vX.Y.Z (4th number releaseRank) or vX.Y.Z-beta.N
+// (4th number N, from 1), as update.ParseVersion does.
+func parseVersion(v string) ([4]int, bool) {
+	var out [4]int
+	plain := func(s string) bool {
+		return s != "" && len(s) <= 6 && strings.Trim(s, "0123456789") == "" && (s == "0" || s[0] != '0')
+	}
+	v, ok := strings.CutPrefix(strings.TrimSpace(v), "v")
+	if !ok {
+		return out, false
+	}
+	out[3] = releaseRank
+	if core, pre, ok := strings.Cut(v, "-"); ok {
+		n, ok := strings.CutPrefix(pre, "beta.")
+		if !ok || !plain(n) || n == "0" {
+			return out, false
+		}
+		out[3], _ = strconv.Atoi(n)
+		v = core
+	}
+	parts := strings.Split(v, ".")
 	if len(parts) != 3 {
 		return out, false
 	}
 	for i, p := range parts {
-		n, err := strconv.Atoi(p)
-		if err != nil || n < 0 {
+		if !plain(p) {
 			return out, false
 		}
-		out[i] = n
+		out[i], _ = strconv.Atoi(p)
 	}
 	return out, true
+}
+
+func compareVersions(a, b [4]int) int {
+	for i := range a {
+		if a[i] != b[i] {
+			if a[i] < b[i] {
+				return -1
+			}
+			return 1
+		}
+	}
+	return 0
 }
 
 // maxAlerts is how many alerts the app reads (newest first): the ones the
