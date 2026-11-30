@@ -1183,7 +1183,6 @@ body[data-os="darwin"] .wc{display:none}
 .tch-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .tch-grid{stroke:rgba(255,255,255,.055);stroke-width:1;vector-effect:non-scaling-stroke;fill:none}
 .tch-before{fill:rgba(255,255,255,.025)}
-.tch-area{fill:url(#tchFill)}
 .tch-glow{fill:none;stroke:rgba(110,231,160,.35);stroke-width:7;vector-effect:non-scaling-stroke;filter:blur(4px)}
 .tch-line{fill:none;stroke:var(--green);stroke-width:2.4;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
 .tch.draw .tch-line{stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset 1.6s cubic-bezier(.3,.6,.2,1) .9s}
