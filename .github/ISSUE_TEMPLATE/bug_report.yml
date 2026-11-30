@@ -1,39 +1,82 @@
 name: Bug report
-description: Something doesn't work the way it should
+description: Something in ABA doesn't work the way it should
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        **Found a way to bypass or abuse ABA?** Please don't post it here: [report it privately](https://github.com/vulnix0x4/a-better-antivirus/security/advisories/new).
-  - type: input
-    id: version
-    attributes:
-      label: ABA version
-      description: Output of `aba --version`
-      placeholder: A Better Antivirus v0.2.0
-    validations:
-      required: true
-  - type: input
-    id: windows
-    attributes:
-      label: Windows version
-      placeholder: Windows 11 24H2, 64-bit
-    validations:
-      required: true
+        Thanks for taking the time. A few things first:
+
+        - **Found a way to get around ABA or abuse it?** Please don't post it here. [Report it privately](https://github.com/vulnix0x4/a-better-antivirus/security/advisories/new) instead.
+        - **ABA stopped one of your own programs?** Use the [false positive form](https://github.com/vulnix0x4/a-better-antivirus/issues/new?template=false_positive.yml).
+        - **Keep your baits private.** Everything here is public, and stealers read GitHub too. Don't paste the names or paths of your bait files, alert details with file paths, phone alert tokens, webhook links, passwords or email addresses. Replace them with something like `<bait>` or `<me>`.
   - type: textarea
     id: what
     attributes:
-      label: What happened, and what did you expect?
+      label: What happened?
+      description: And what did you expect to happen instead?
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: Steps to reproduce
-  - type: textarea
-    id: logs
+      label: How can we make it happen?
+      description: The steps, if you know them. "It happens every morning after the PC starts" helps too.
+  - type: input
+    id: version
     attributes:
-      label: aba doctor output and the end of service.log
-      description: '`aba doctor`, and the last ~50 lines of `C:\ProgramData\FileAccessMonitor\service.log`. Remove anything private.'
+      label: ABA version
+      description: What `aba --version` says, or the version in the app (Settings → Updates).
+      placeholder: A Better Antivirus v0.11.0
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: System
+      options:
+        - Windows 11
+        - Windows 10
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: os-details
+    attributes:
+      label: System details
+      description: The version and processor, for example "Windows 11 24H2, x64", "macOS 15.2, Apple silicon" or "Ubuntu 24.04, arm64".
+    validations:
+      required: true
+  - type: dropdown
+    id: installed-with
+    attributes:
+      label: How did you install ABA?
+      options:
+        - ABA-Setup.exe
+        - PowerShell (install.ps1)
+        - ABA-macOS.pkg
+        - install.sh
+        - .deb or .rpm package
+        - Something else
+  - type: textarea
+    id: doctor
+    attributes:
+      label: aba doctor --json
+      description: |
+        Run `aba doctor --json` as administrator (Windows: a terminal opened with "Run as administrator"; macOS and Linux: `sudo aba doctor --json`) and paste the line it prints. It holds your account name and some folders: replace those with `<me>` before posting.
+      render: json
+  - type: textarea
+    id: log
+    attributes:
+      label: The end of the service log (optional)
+      description: |
+        The last 50 lines or so of `service.log`. Windows: `C:\ProgramData\FileAccessMonitor\service.log`. macOS: `/Library/Application Support/File Access Monitor/Data/service.log`. Linux: `/var/lib/file-access-monitor/service.log`. It names files and programs ABA saw: remove bait names and paths, and anything else private.
       render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before you post
+      options:
+        - label: I removed bait names and paths, tokens, passwords and email addresses from what I pasted.
+          required: true

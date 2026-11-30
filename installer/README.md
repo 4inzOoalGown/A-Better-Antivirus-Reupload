@@ -71,6 +71,7 @@ same on a double-click):
 | `/CLIPPERS=1` | Detect clippers with the clipboard bait (`0` or not given: off). |
 | `/WEBVIEW2=0` | Don't download Microsoft Edge WebView2 for the app if it's missing (`1`, the default, does). |
 | `/MINERS=1` | Detect hidden crypto miners with the miner trap (`0` or not given: off). |
+| `/UNDO=1` | Ransomware undo: keep shadow copies of the disk to restore files after a catch (`0` or not given: off). |
 | `/NETSHIELD=malware,ads` | Block sites with NetShield: lists separated by commas (`malware`, `ads`, `telemetry`, `adult`, `gambling`, `social`, `piracy`, `bypass`), or `default`, `all`, `off` (not given: off). |
 | `/PRESET=alert\|balanced\|strict` | What happens when something takes a bait. Default `balanced`. |
 | `/LEARNING=3` | Days of learning mode. Only changes something with `strict`. Default `0`. |
@@ -81,7 +82,7 @@ same on a double-click):
 These only count on a first install. If ABA is already set up, its settings are kept and the options are ignored.
 
 What an option decides isn't asked again in the app's welcome tour (`/NTFYTOPIC` the phone step, `/CLIPPERS` and
-`/MINERS` the traps, `/NETSHIELD` NetShield, `/AUTOUPDATE` updates; `0` counts as decided too). The tour comes up
+`/MINERS` the traps, `/UNDO` ransomware undo, `/NETSHIELD` NetShield, `/AUTOUPDATE` updates; `0` counts as decided too). The tour comes up
 once, the first time an administrator opens the app, for whatever is left; with all five given it doesn't come up at
 all. (Installs from before Setup stopped asking have nothing left: no tour, no "Finish setting up".)
 

@@ -3,7 +3,8 @@
 //
 // ABA-Setup.exe asks no questions: it installs with the recommended baits,
 // the Balanced response and automatic updates, and leaves the optional
-// extras (phone alerts, the clipboard bait, the miner trap, NetShield) off.
+// extras (phone alerts, the clipboard bait, the miner trap, ransomware undo,
+// NetShield) off.
 // The app asks about them the first time it opens. What an administrator
 // already decided on Setup's command line (/NTFYTOPIC, /CLIPPERS, ...) isn't
 // asked again.
@@ -31,12 +32,13 @@ const (
 	Phone     = "phone"     // phone alerts (optional: nothing is pre-selected)
 	Clipboard = "clipboard" // the clipboard bait (recommended: on)
 	Miners    = "miners"    // the miner trap (recommended: on, unless you mine)
+	Undo      = "undo"      // ransomware undo (recommended: on; it uses disk space)
 	NetShield = "netshield" // NetShield (recommended: malware and ads)
 	Updates   = "updates"   // automatic updates (on from the install)
 )
 
 // Items is every item, in the tour's order.
-var Items = []string{Phone, Clipboard, Miners, NetShield, Updates}
+var Items = []string{Phone, Clipboard, Miners, Undo, NetShield, Updates}
 
 type file struct {
 	Left []string  `json:"left"`

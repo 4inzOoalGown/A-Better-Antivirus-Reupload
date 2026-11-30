@@ -22,7 +22,7 @@ that honest software has no reason to read, and freezes whatever goes for them.
 
 </div>
 
-Despite the name, **keep Windows Defender on.** Antivirus tries to stop malware from running; ABA is the tripwire for when something gets past it, and that's the part antivirus is bad at.
+Despite the name, **keep Windows Defender on.** Antivirus tries to stop malware from running; ABA is the tripwire for when something gets past it, and that's the part antivirus is bad at. ([How ABA compares](docs/comparison.md))
 
 ## Install
 
@@ -67,6 +67,7 @@ Optional flags (first install only; an existing install keeps its settings):
 | `/AUTOUPDATE=0` | Don't update automatically (`1`, the default, does) |
 | `/CLIPPERS=1` | Detect clippers with the clipboard bait (`0` or not given: off) |
 | `/MINERS=1` | Detect hidden crypto miners with the miner trap (`0` or not given: off) |
+| `/UNDO=1` | Ransomware undo: keep shadow copies of the disk to restore files after a catch (`0` or not given: off) |
 | `/NETSHIELD=malware,ads` | Block sites with NetShield: lists separated by commas (`malware`, `ads`, `telemetry`, `adult`, `gambling`, `social`, `piracy`, `bypass`), or `default`, `all`, `off` (not given: off) |
 | `/PRESET=alert\|balanced\|strict` | Response preset (default `balanced`) |
 | `/LEARNING=3` | Days of learning mode; only changes something with `strict` (default `0`) |
@@ -255,6 +256,8 @@ aba export-ioc <id>   a local file to share if you want: the program's fingerpri
                       Nothing of yours, and nothing is uploaded.
 ```
 
+**Shut the thief's mailbox down.** When the stealer was sending to a Discord webhook, the app's report has **Shut down this webhook** (`aba ioc webhook-delete <id> <n>`): Discord lets whoever has a webhook's address delete it, so one request (nothing of yours in it, only when you click) stops that thief receiving anything there, from every PC it's on. A Telegram bot can only be shut down by Telegram: **Report this bot** (`aba ioc bot-report <id> <n>`) writes the email for Telegram's abuse desk for you to send; ABA never uses the bot's key. The report's "Do these now" steps can be ticked off (`aba alerts done <id> <n>`), and **Replant** (`aba bait replant <id>`) plants a bait again with fresh fake passwords after a catch.
+
 Before anything can end the program, an **evidence folder** only administrators can read is saved: the findings, a copy of the program, copies of what it staged, and a copy of its memory. Those last two hold whatever it collected, which may be your own passwords and cookies; the folder says so, and `export-ioc` leaves them out. `aba kill` waits for it. All the evidence folders together are kept to 2 GB: when there's more, the oldest lose their big parts (the memory copy first) and keep their findings.
 
 How the network record works: on **Windows**, from Windows' own event tracing, no driver: one private trace session (`ABA Network Record`) with three of Windows' providers, filtered by Windows to the few events used: a TCP connection made, TCP or UDP data sent (not what's received, which is most traffic), a process started or exited, and the answers to name lookups (to say `discord.com`, not an address). It keeps a small summary per process (where to, a few bursts of sending each, at most 64 addresses), forgets a process three hours after it exits, and costs well under a tenth of a percent of one processor core (measured during browsing, downloads and a 100 MB upload). It runs while the flight recorder is on (`aba recorder off` stops both). On Linux and macOS there's no network record yet: the autopsy says it can't tell whether anything left.
@@ -287,9 +290,28 @@ NetShield blocks harmful sites for every program on the PC, not only browsers: m
 - **Change it** in the app (Settings › NetShield: a switch per list, unblock a site with one click, pause for an hour) or with `aba netshield on|off|lists|allow <site>|unallow <site>|pause`. The app's welcome tour offers it on Windows (malware and ads ticked); Setup alone leaves it off. The terminal setup (Linux, macOS) asks.
 - **What it can't see:** a browser set to its own encrypted DNS by hand, and programs that use a fixed DNS server or connect by address. Details, mechanism and measurements: [docs/netshield.md](docs/netshield.md).
 
+## Ransomware undo (Windows, macOS)
+
+ABA stops ransomware when it reaches a bait; what it scrambled before that can come back. With **ransomware undo** on, the system keeps a point-in-time copy of your disk every few hours (Windows: Volume Shadow Copies, the kind System Restore makes; Mac: APFS local snapshots). After a catch, the report's **Undo the damage** shows which of your files changed while the program ran, and **Restore these files** puts them back as they were before it started.
+
+- **Off until you turn it on**, because it uses disk space: the app's welcome tour, the "What's new" card after an update, Settings › Undo, `aba undo on`, Setup's `/UNDO=1`, or the terminal setup.
+- **Defaults:** a copy every 4 hours, kept 3 days (a Mac: a day, macOS's own limit), at most 10% of the disk (Windows), and none while less than 10% of the disk is free. Each can be changed (`aba undo set --every 8h --keep 7d --cap 15`).
+- **Nothing is overwritten.** A damaged file is kept next to its restored one as `name (damaged copy).ext`; a file you saved since stays, and the restored one comes back next to it. Files you changed before it started, or after it was stopped, are left as they are. New files that appeared while it ran (the encrypted copies, the ransom note) are listed for you to delete.
+- **Only ABA's own copies are ever deleted** (System Restore points, Time Machine and backup programs' copies are left alone). Turned off, its copies age out by themselves (so whatever turns it off can't take them along, and ABA warns you that it went off); uninstalling deletes them. Windows' shadow storage limit is only raised to the cap, never lowered below what you had, left alone once an administrator changes it, and put back afterwards.
+- **What it can't do:** ransomware running as administrator can delete the copies (ABA alerts you if its copies vanish); files only in the cloud (OneDrive, iCloud) have their own restore; Linux isn't supported (ABA's ransomware rule doesn't work there, and most Linux disks keep no snapshots). Details: [docs/ransomware-undo.md](docs/ransomware-undo.md).
+
+```
+aba undo                       on or off, the copies, the room they take
+aba undo preview <alert-id>    what a restore would put back (changes nothing)
+aba undo restore <alert-id>    put the files back (--path for part of it, --from for another copy)
+aba undo list                  every copy on this computer, ABA's and the system's
+```
+
 ## Phone alerts
 
 ntfy (free, no account), Discord webhook, Pushover or email (SMTP with TLS). Secrets are stored DPAPI-encrypted in a file only SYSTEM and Administrators can read. ABA remembers the alert server's IP addresses, so alerts still get out when the PC is isolated and DNS is blocked.
+
+Optional **weekly summary** (off unless you switch it on: Settings › Phone alerts, or `aba phone weekly on`): one short message on Sunday evening, counts only ("All quiet this week: 20 baits armed, 0 catches, NetShield blocked 1,240 unwanted sites"), never a file, a program or a site.
 
 Your phone gets what your PC shows you, from the level you choose (suspicious and critical, by default): anything ABA froze, cut off or popped up about. What the PC only notes quietly (a signed, installed program such as Copilot or Edge reading the password list it sees on your Desktop) stays in `aba alerts` and never goes to the phone, whatever you chose; neither does a program you haven't answered about reading the same bait again within 12 hours.
 
@@ -302,12 +324,14 @@ When it's on, the service checks GitHub about once a day. A new version is only 
 1. the release's `SHA256SUMS.txt` carries a valid **ed25519 signature** from ABA's release key (the public key is built into ABA), and
 2. the downloaded `.exe` matches its hash in that signed list.
 
-So a swapped release file, a compromised mirror or a proxy can't get code onto your PC. The update swaps the binaries, restarts the service, and **rolls back automatically** if the new version doesn't start. It never downgrades, ignores pre-releases, and never updates in the middle of an incident (while something is frozen or the PC is isolated).
+So a swapped release file, a compromised mirror or a proxy can't get code onto your PC. The update swaps the binaries, restarts the service, and **rolls back automatically** if the new version doesn't start. It never downgrades, ignores pre-releases (a PC you switched to the beta channel also takes betas, see below), and never updates in the middle of an incident (while something is frozen or the PC is isolated).
+
+Want new versions a few days early? Turn on **Get new versions early (beta)** in the app's Settings → Updates, or run `aba update channel beta`. Betas are signed and checked exactly like releases, and you move to the release when it's out: see [docs/beta.md](docs/beta.md).
 
 ## Honest limitations
 
 - **It's a tripwire, not a shield.** It catches infostealers that go looking for files. A stealer that only grabs your real browser data and never touches a bait won't trip it. ABA is open source, so a stealer can be written to know it: what it can't do cheaply any more is tell which files are baits (their names differ per install, ABA's own records are closed to it, the fake apps hold up to a look, and checking that a browser is really installed doesn't help against a fake profile inside it). One that reads each browser's own list of profiles and takes only those, and nothing else on the PC, still stays under the wire.
-- **Against ransomware it's a tripwire too, and a late one.** ABA stops ransomware when it reaches a bait, not before: whatever it encrypted on the way there, and in the tenth of a second before the freeze, is gone, and ABA doesn't yet bring files back. Baits sit where stealers look, not at the start of every folder ransomware walks. Ransomware that reads a file before rewriting it is caught as a reader; inside a program you trust it's only caught by the two-folder rule, and only where the system says an open was for writing (Windows and macOS, not Linux).
+- **Against ransomware it's a tripwire too, and a late one.** ABA stops ransomware when it reaches a bait, not before: whatever it encrypted on the way there, and in the tenth of a second before the freeze, is gone, unless [ransomware undo](#ransomware-undo-windows-macos) is on (then it comes back from the copy taken before the program started, as long as nothing deleted that copy: ransomware running as administrator can). Baits sit where stealers look, not at the start of every folder ransomware walks. Ransomware that reads a file before rewriting it is caught as a reader; inside a program you trust it's only caught by the two-folder rule, and only where the system says an open was for writing (Windows and macOS, not Linux).
 - **Speed.** With instant freeze a stealer is frozen about 0.1 s after it opens a bait (it gets the fake bait contents, not your real data). Without it, ABA waits for the event log: a few ms to about 1 s. A stealer that uploads each item the moment it reads it may get something out first; freezing stops whatever it hasn't sent yet.
 - **A reader that's already gone can't lead to its parent.** ABA freezes the program that started a critical reader by looking at it while it's alive (instant freeze does). A reader that exits before its event arrives, on a PC where instant freeze couldn't single it out, is reported and cut off, but whatever started it isn't known. Its file's internet stays cut either way.
 - **Instant freeze is deliberately cautious.** It skips programs running as administrator and anything it can't pinpoint with certainty; those are still caught by the event-log path, just a little later.
@@ -335,12 +359,15 @@ So a swapped release file, a compromised mirror or a proxy can't get code onto y
 | Baits | your folders + fake app folders | ✓ (files you made yourself are kept) |
 | Firewall filters | WFP provider "A Better Antivirus" (only while responding) | ✓ |
 | Name rules (miner trap on) | Name Resolution Policy Table rules `{ABA0A0A0-…}` under `HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig`, for mining pools' names only | ✓ (and by `aba miners off`) |
+| Shadow copies (ransomware undo on) | Volume Shadow Copies of the disk holding your folders, ABA's own (listed in its state and its journal `undo\copies.log`); Windows' shadow storage limit raised to ABA's cap if it was lower | ✓ ABA's copies deleted; the limit put back unless copies now use the room (then it says so) |
 | Installed apps & Start menu | **A Better Antivirus** entry in Windows' Installed apps and Start menu | ✓ |
 | PATH | adds the program folder | ✓ |
 
-**What goes over the network:** phone alerts you set up; if you opt in, canary token creation (your email is sent to canarytokens.org); and with automatic updates on, a daily request to `api.github.com` for the latest release. Nothing else, no telemetry.
+**What goes over the network:** phone alerts you set up; if you opt in, canary token creation (your email is sent to canarytokens.org); with automatic updates on, a daily request to `api.github.com` for the latest release; NetShield's block lists, if it's on; and, when one is missing from the install, ABA's own version of the miner trap's pool list or the desktop app, from the same GitHub release and checked against its signature. Nothing else, no telemetry.
 
 ## Common questions
+
+More in the [FAQ](docs/FAQ.md), and how ABA fits next to Defender, other security tools and canary tokens: [How ABA compares](docs/comparison.md).
 
 ### Does ABA slow down my PC?
 

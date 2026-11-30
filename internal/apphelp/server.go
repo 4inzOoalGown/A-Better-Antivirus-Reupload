@@ -720,15 +720,15 @@ var realTour = &TourFiles{
 
 // realWhatsNew is the card's items, with NetShield as Settings sees it.
 func realWhatsNew(version string, welcome bool) []whatsnew.Item {
-	var ns *whatsnew.NetShieldFacts
+	var f whatsnew.Facts
 	if !welcome {
 		if src, err := appapi.Load(version); err == nil {
 			if st := src.Settings(); st != nil {
-				ns = st.NetShield.WhatsNewFacts()
+				f.NetShield, f.Undo = st.NetShield.WhatsNewFacts(), st.UndoFacts()
 			}
 		}
 	}
-	return whatsnew.Card(version, welcome, ns)
+	return whatsnew.CardFor(version, welcome, f)
 }
 
 func (s *Server) whatsNewSeen(ids []string) error {

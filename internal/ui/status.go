@@ -513,11 +513,23 @@ func AlertDetail(a *alerts.Alert) string {
 	} else if rows := alerts.NextSteps(a); len(rows) > 0 {
 		b.WriteString(Heading("What now") + "\n" + indent(Cmd(rows), 2) + "\n")
 	}
-	if a.Tier == config.TierCritical && !a.Test && a.Status != "resolved" {
-		b.WriteString(Heading("If you didn't cause this") + "\n")
-		for i, s := range alerts.Checklist(a) {
-			b.WriteString(lipgloss.NewStyle().PaddingLeft(5).Width(Width() - 2).Render(fmt.Sprintf("%d. %s", i+1, s))[3:] + "\n")
+	// "Do these now": the autopsy's steps, or a critical catch's checklist,
+	// with the ones ticked off (`aba alerts done`, the app's ticks).
+	if steps, _ := alerts.Todo(a); len(steps) > 0 && (a.Status != "resolved" || len(a.Ticks) > 0 || (a.Autopsy != nil && len(a.Autopsy.Steps) > 0)) {
+		title := "If you didn't cause this"
+		if a.Autopsy != nil && len(a.Autopsy.Steps) > 0 && !a.Autopsy.Finished.IsZero() {
+			title = "Do these now"
 		}
+		done := 0
+		b.WriteString(Heading(title) + "\n")
+		for i, s := range steps {
+			mark := ""
+			if a.Ticked(alerts.StepKey(s)) {
+				mark, done = "(done) ", done+1
+			}
+			b.WriteString(lipgloss.NewStyle().PaddingLeft(5).Width(Width() - 2).Render(fmt.Sprintf("%d. %s%s", i+1, mark, s))[3:] + "\n")
+		}
+		b.WriteString("  " + Dim.Render(fmt.Sprintf("%d of %d done. ", done, len(steps))) + Hint("Tick one off:", "aba alerts done "+shortID(a.ID)+" <number>") + "\n")
 	}
 	return b.String()
 }

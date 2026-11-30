@@ -6,6 +6,7 @@ import { tile, line, COLORS, alertIcon } from '../icons.js';
 import { enter, knob, button } from '../ui.js';
 import { kindIcon, short } from './netshield.js';
 import { reduced } from '../gfx.js';
+import { createTouchChart } from './touchchart.js';
 
 const STATE_TONE = { protected: 'ok', frozen: 'ice', isolated: 'ice', attention: 'warn', stopped: 'bad' };
 
@@ -23,8 +24,12 @@ export function createHome(app) {
   const pills = h('div.pills');
   const traps = enter(h('div.panel.h-traps', h('h3', 'Traps'), pills), 'right', .82);
 
-  const recent = h('div.rq');
-  const activity = enter(h('div.panel.h-activity', h('div.ph', h('h3', 'Lately at the baits'), h('button.lnk', { type: 'button', on: { click: () => app.go('history') } }, 'See all history', line('chev'))), recent), 'up', .95);
+  // "Bait touches, last 30 days" (Snapshot.touches); without it (an older
+  // service), the last harmless touches as a list.
+  const recent = h('div.rq'), chart = createTouchChart(app);
+  const actTitle = h('h3', 'Lately at the baits');
+  const histLink = h('button.lnk', { type: 'button', on: { click: () => app.go('history') } }, 'See all history', line('chev'));
+  const activity = enter(h('div.panel.h-activity', h('div.ph', actTitle, h('div.ph-r', chart.legend, histLink)), recent, chart.el), 'up', .95);
 
   const play = h('button.play', { type: 'button', 'aria-label': 'Run the safe test', on: { click: () => app.runTest() } }, line('play'));
   const tilt = h('div.panel.tilt', h('div.tl-top', tile('snow', COLORS.ice, '', { live: true }), h('span.dots', h('i'), h('i'), h('i'))),
@@ -47,6 +52,7 @@ export function createHome(app) {
     if (left.includes('phone') && !app.phoneOn()) w.push('phone alerts');
     const traps = ['clipboard', 'miners'].filter(it => left.includes(it) && t[it].supported && !t[it].on);
     if (traps.length) w.push(traps.length === 2 ? 'two more traps' : traps[0] === 'clipboard' ? 'the clipboard bait' : 'the miner trap');
+    if (left.includes('undo') && t.undo && t.undo.supported && !t.undo.on) w.push('ransomware undo');
     if (left.includes('netshield') && t.netshield.supported && !t.netshield.on) w.push('NetShield');
     if (!w.length) return null;
     const list = w.length === 1 ? w[0] : w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1];
@@ -97,9 +103,13 @@ export function createHome(app) {
     if (list.length < 3) list.push(pill('tape', COLORS.teal, t.recorder ? 'On' : 'Off', 'Recorder'));
     fill(pills, list);
 
-    // harmless touches, lately (the 30-day chart has no data yet: sn.absent says so)
-    const rq = sn.recentQuiet.slice(0, 3);
-    activity.hidden = rq.length === 0;
+    // the 30-day chart; or, without its data (sn.absent: touchChart), harmless touches lately
+    const hasChart = !!sn.touches && !sn.absent.includes('touchChart');
+    activity.classList.toggle('chart', hasChart); chart.el.hidden = !hasChart; chart.legend.hidden = !hasChart; recent.hidden = hasChart;
+    actTitle.textContent = hasChart ? 'Bait touches, last 30 days' : 'Lately at the baits';
+    if (hasChart) chart.update(sn.touches);
+    const rq = hasChart ? [] : sn.recentQuiet.slice(0, 3);
+    activity.hidden = !hasChart && rq.length === 0;
     fill(recent, rq.map(r => h('button.rq-i', { type: 'button', on: { click: () => app.openAlert(r.id) } },
       tile('eye', COLORS.green, 't-sm'), h('div', h('b', r.program || r.title), h('p', `${r.bait ? r.bait + '. ' : ''}${r.line}`)), h('time', ago(r.time)))));
     countUp();

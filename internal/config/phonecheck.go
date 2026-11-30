@@ -3,8 +3,8 @@ package config
 import (
 	"errors"
 	"fmt"
-	"net/mail"
 	"net"
+	"net/mail"
 	"net/url"
 	"regexp"
 	"strings"

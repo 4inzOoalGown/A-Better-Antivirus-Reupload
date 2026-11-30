@@ -95,6 +95,10 @@ signs:
 release:
   # The release .goreleaser.yaml made: its text stays, these files are added.
   mode: keep-existing
+  # As in .goreleaser.yaml: updating the release sends these again, and a
+  # beta must stay a pre-release, never "Latest" (docs/beta.md).
+  prerelease: auto
+  make_latest: "{{ if .Prerelease }}false{{ else }}true{{ end }}"
   extra_files:
     - glob: dist-app/aba-app_linux_amd64
       name_template: "aba-app_{{ .Tag }}_linux_amd64"

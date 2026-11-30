@@ -37,7 +37,8 @@
           "outcome": "frozen",
           "access": "read"
         }
-      ]
+      ],
+      "replant": true
     },
     {
       "id": "chrome-profile",
@@ -64,7 +65,8 @@
         }
       ],
       "hasText": false,
-      "touchedBy": []
+      "touchedBy": [],
+      "replant": true
     },
     {
       "id": "metamask",
@@ -94,7 +96,8 @@
           "outcome": "killed",
           "access": "read"
         }
-      ]
+      ],
+      "replant": true
     },
     {
       "id": "ssh-backup",
@@ -116,7 +119,8 @@
         }
       ],
       "hasText": true,
-      "touchedBy": []
+      "touchedBy": [],
+      "replant": true
     },
     {
       "id": "telegram",
@@ -138,7 +142,8 @@
         }
       ],
       "hasText": false,
-      "touchedBy": []
+      "touchedBy": [],
+      "replant": true
     },
     {
       "id": "desktop-passwords",
@@ -175,7 +180,8 @@
           "outcome": "stopped",
           "access": "read"
         }
-      ]
+      ],
+      "replant": true
     },
     {
       "id": "edge-profile",
@@ -197,7 +203,8 @@
         }
       ],
       "hasText": false,
-      "touchedBy": []
+      "touchedBy": [],
+      "replant": true
     },
     {
       "id": "exodus",
@@ -224,7 +231,8 @@
         }
       ],
       "hasText": false,
-      "touchedBy": []
+      "touchedBy": [],
+      "replant": true
     },
     {
       "id": "aws",
@@ -246,7 +254,8 @@
         }
       ],
       "hasText": true,
-      "touchedBy": []
+      "touchedBy": [],
+      "replant": true
     },
     {
       "id": "seed-phrase",
@@ -283,7 +292,8 @@
           "outcome": "trusted",
           "access": "read"
         }
-      ]
+      ],
+      "replant": true
     },
     {
       "id": "brave",
@@ -305,7 +315,8 @@
         }
       ],
       "hasText": false,
-      "touchedBy": []
+      "touchedBy": [],
+      "replant": true
     },
     {
       "id": "electrum",
@@ -327,7 +338,8 @@
         }
       ],
       "hasText": false,
-      "touchedBy": []
+      "touchedBy": [],
+      "replant": true
     },
     {
       "id": "backup-codes",
@@ -349,7 +361,8 @@
         }
       ],
       "hasText": true,
-      "touchedBy": []
+      "touchedBy": [],
+      "replant": true
     },
     {
       "id": "opera",
@@ -371,7 +384,8 @@
         }
       ],
       "hasText": false,
-      "touchedBy": []
+      "touchedBy": [],
+      "replant": true
     }
   ],
   "checks": [
@@ -396,7 +410,6 @@
   ],
   "serviceRunning": true,
   "absent": [
-    "replant",
     "heartbeatTrace"
   ]
 }

@@ -236,8 +236,12 @@ type Config struct {
 	CanaryEnabled bool              `json:"canaryEnabled"`
 	InstantFreeze bool              `json:"instantFreeze"` // freeze readers mid-open, before they read (oplocks)
 	AutoUpdate    bool              `json:"autoUpdate"`    // install signed releases automatically (config v2+)
-	InstalledAt   time.Time         `json:"installedAt"`
-	Extra         map[string]any    `json:"extra,omitempty"`
+	// UpdateChannel is "beta" to also take pre-releases (betas), a few days
+	// before everyone else; "" (or "stable") for releases only. Both are
+	// signed and checked the same way (package update, docs/beta.md).
+	UpdateChannel string         `json:"updateChannel,omitempty"`
+	InstalledAt   time.Time      `json:"installedAt"`
+	Extra         map[string]any `json:"extra,omitempty"`
 
 	// ClipboardBait puts a fake wallet address on the clipboard now and then,
 	// while nobody is using the PC, to catch clippers (package clipbait).
@@ -250,6 +254,9 @@ type Config struct {
 	// NetShield is the DNS filter (package netshield): off unless switched on.
 	NetShield NetShield `json:"netShield,omitzero"`
 
+	// Undo is ransomware undo (package undo): off unless switched on.
+	Undo Undo `json:"undo,omitzero"`
+
 	// NoRecorder switches the flight recorder off (package recorder): ABA
 	// then doesn't note who opens your real passwords, cookies and keys, and
 	// after a catch can't say whether the program had been at them. On
@@ -258,6 +265,10 @@ type Config struct {
 	// NoMemoryImage leaves the copy of a caught program's memory out of its
 	// evidence folder (see package autopsy). It's taken unless switched off.
 	NoMemoryImage bool `json:"noMemoryImage,omitempty"`
+	// WeeklySummary sends one short summary a week to the phone alerts set
+	// up (package weekly), since WeeklySince. Off unless switched on.
+	WeeklySummary bool      `json:"weeklySummary,omitempty"`
+	WeeklySince   time.Time `json:"weeklySince,omitzero"`
 }
 
 // CurrentConfigVersion 2 added AutoUpdate. Configs written by v1 have no
@@ -269,7 +280,12 @@ type Config struct {
 // Version 5 added the miner trap, and setup started asking about it and the
 // clipboard bait: a re-run of setup asks installs from before once.
 // Version 6 added NetShield, which setup asks about the same way.
-const CurrentConfigVersion = 6
+// Version 7 added ransomware undo, which setup asks about the same way.
+const CurrentConfigVersion = 7
+
+// UndoAskedSince is the config version from which setup has asked about
+// ransomware undo.
+const UndoAskedSince = 7
 
 // NetShieldAskedSince is the config version from which setup has asked
 // about NetShield.
@@ -286,6 +302,47 @@ type NetShield struct {
 	// PausedUntil: nothing is blocked until then ("pause for an hour").
 	PausedUntil time.Time `json:"pausedUntil,omitzero"`
 }
+
+// Undo is ransomware undo's settings (docs/ransomware-undo.md). Zero
+// values mean the defaults.
+type Undo struct {
+	On         bool `json:"on,omitempty"`
+	EveryHours int  `json:"everyHours,omitempty"` // a copy every (UndoEvery)
+	KeepDays   int  `json:"keepDays,omitempty"`   // copies kept for (UndoKeep)
+	CapPercent int  `json:"capPercent,omitempty"` // shadow storage at most this % of the disk (UndoCap)
+	// OnSince: when it was last turned on.
+	OnSince time.Time `json:"onSince,omitzero"`
+}
+
+// Since is when it was turned on.
+func (u Undo) Since() time.Time { return u.OnSince }
+
+// The choices for each undo setting; the first is the default.
+var (
+	UndoEvery = []int{4, 2, 8, 24}
+	UndoKeep  = []int{3, 1, 7}
+	UndoCap   = []int{10, 5, 15, 20}
+)
+
+func pick(v int, choices []int) int {
+	for _, c := range choices {
+		if v == c {
+			return v
+		}
+	}
+	return choices[0]
+}
+
+// Every is how often a copy is taken.
+func (u Undo) Every() time.Duration { return time.Duration(pick(u.EveryHours, UndoEvery)) * time.Hour }
+
+// Keep is how long copies are kept.
+func (u Undo) Keep() time.Duration {
+	return time.Duration(pick(u.KeepDays, UndoKeep)) * 24 * time.Hour
+}
+
+// Cap is the most of a disk the copies may take, in percent.
+func (u Undo) Cap() int { return pick(u.CapPercent, UndoCap) }
 
 // MaxAllow is the most sites NetShield's allowlist holds.
 const MaxAllow = 500
@@ -393,11 +450,24 @@ func loadConfigFrom(path string) (*Config, error) {
 	}
 	c := Default()
 	c.AutoUpdate = false // never switch updates on for a config that didn't choose them
+	// The responses are the file's own when it has them: decoded over the
+	// defaults, a map is merged into, not replaced, so "Alert only"'s empty
+	// list came back with Balanced's freeze + internet cut for critical
+	// readers. Only a file that doesn't say keeps the default preset's.
+	defaults := c.Responses
+	c.Responses = nil
 	if err := json.Unmarshal(b, c); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
 	if c.Responses == nil {
-		c.Responses = map[Tier][]Action{}
+		var has struct {
+			Responses json.RawMessage `json:"responses"`
+		}
+		if json.Unmarshal(b, &has) == nil && len(has.Responses) == 0 {
+			c.Responses = defaults // not in the file at all
+		} else {
+			c.Responses = map[Tier][]Action{} // "responses": null
+		}
 	}
 	return c, nil
 }
