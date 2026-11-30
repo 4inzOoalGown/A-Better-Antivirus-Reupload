@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
+	"github.com/vulnix0x4/a-better-antivirus/internal/netshield"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 )
 
@@ -432,6 +433,47 @@ func prepareMore(kind, id, arg string, ex Exists) (args []string, stdin []byte, 
 			return nil, nil, errors.New("that isn't a wallet address ABA puts out")
 		}
 		return []string{"clipboard", "key", "--", id}, nil, nil
+	case ActNetShield:
+		if id != "" || (arg != "on" && arg != "off") {
+			return nil, nil, errors.New("netshield takes on or off")
+		}
+		return []string{"netshield", arg}, nil, nil
+	case ActNetShieldList:
+		if _, ok := netshield.CategoryByID(id); !ok {
+			return nil, nil, fmt.Errorf("no NetShield list %q", id)
+		}
+		if arg != "on" && arg != "off" {
+			return nil, nil, errors.New("netshield-list takes on or off")
+		}
+		return []string{"netshield", "lists", "--", id, arg}, nil, nil
+	case ActNetShieldAllow, ActNetShieldUnallow:
+		if err := onlyArg(); err != nil {
+			return nil, nil, err
+		}
+		site, err := netshield.ParseSite(arg)
+		if err != nil {
+			return nil, nil, err
+		}
+		verb := "allow"
+		if kind == ActNetShieldUnallow {
+			verb = "unallow"
+		}
+		return []string{"netshield", verb, "--", site}, nil, nil
+	case ActNetShieldPause:
+		if err := onlyArg(); err != nil {
+			return nil, nil, err
+		}
+		if arg != "off" {
+			n, err := strconv.Atoi(arg)
+			if err != nil || n < 1 || n > 1440 || strconv.Itoa(n) != arg {
+				return nil, nil, errors.New("pause is 1 to 1440 minutes, or off")
+			}
+		}
+		return []string{"netshield", "pause", arg}, nil, nil
+	case ActNetShieldUpdate:
+		return []string{"netshield", "update"}, nil, none()
+	case ActNetShieldForget:
+		return []string{"netshield", "forget"}, nil, none()
 	case ActUninstall:
 		switch {
 		case id != "":

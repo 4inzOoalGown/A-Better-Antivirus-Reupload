@@ -21,8 +21,9 @@ import (
 	"slices"
 	"strings"
 
-	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/vulnix0x4/a-better-antivirus/internal/dnsclient"
 )
 
 const (
@@ -287,29 +288,6 @@ func policyRulesActive(root registry.Key, base string) bool {
 	return false
 }
 
-var (
-	dnsapi                    = windows.NewLazySystemDLL("dnsapi.dll")
-	procDnsFlushResolverCache = dnsapi.NewProc("DnsFlushResolverCache")
-	userenv                   = windows.NewLazySystemDLL("userenv.dll")
-	procRefreshPolicyEx       = userenv.NewProc("RefreshPolicyEx")
-)
-
 // refresh has the DNS Client service read its rules again, and forget the
 // answers it has cached: the change applies at once, not when they expire.
-func refresh(policy bool) {
-	if scm, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT); err == nil {
-		name, _ := windows.UTF16PtrFromString("Dnscache")
-		if h, err := windows.OpenService(scm, name, windows.SERVICE_PAUSE_CONTINUE); err == nil {
-			var st windows.SERVICE_STATUS
-			windows.ControlService(h, windows.SERVICE_CONTROL_PARAMCHANGE, &st)
-			windows.CloseServiceHandle(h)
-		}
-		windows.CloseServiceHandle(scm)
-	}
-	if policy && procRefreshPolicyEx.Find() == nil {
-		procRefreshPolicyEx.Call(1, 1) // the machine's policy, RP_FORCE
-	}
-	if procDnsFlushResolverCache.Find() == nil {
-		procDnsFlushResolverCache.Call()
-	}
-}
+func refresh(policy bool) { dnsclient.Refresh(policy) }

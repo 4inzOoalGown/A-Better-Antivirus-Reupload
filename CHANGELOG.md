@@ -27,6 +27,17 @@
   alarming.** The bait is put back quietly at the next check and the delete is noted in the history; no popup, no
   phone alert. Anything else deleting a bait is still alerted.
 
+**NetShield: block harmful sites for every app (Windows, Linux)**
+
+- New: NetShield blocks malware, phishing and scam sites, ads and trackers for every program on the PC, with a switch
+  per list for device telemetry, adult sites, gambling, social media, piracy and DNS-bypass services. The lists are
+  HaGeZi's public DNS blocklists, downloaded once a day and checked before use; nothing of them is inside ABA.
+- In the app: Settings › NetShield (today's blocks, the lists behind "Choose", unblock a site, pause), a line on
+  Home, and a step in the welcome tour. Setup has a NetShield page (`/NETSHIELD=` when silent);
+  `aba netshield` does it all in a terminal.
+- If ABA's service stops for any reason, name lookups go straight to your own DNS servers: your internet never
+  depends on ABA running. See docs/netshield.md.
+
 **Linux and macOS**
 
 - **Fedora, RHEL, CentOS Stream and other systems with SELinux: ABA now works there** (#60). SELinux ran ABA's

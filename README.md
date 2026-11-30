@@ -72,6 +72,7 @@ Optional flags (first install only; an existing install keeps its settings):
 | `/AUTOUPDATE=0` | Don't update automatically (`1`, the default, does) |
 | `/CLIPPERS=1` | Detect clippers with the clipboard bait (`0` or not given: off) |
 | `/MINERS=1` | Detect hidden crypto miners with the miner trap (`0` or not given: off) |
+| `/NETSHIELD=malware,ads` | Block sites with NetShield: lists separated by commas (`malware`, `ads`, `telemetry`, `adult`, `gambling`, `social`, `piracy`, `bypass`), or `default`, `all`, `off` (not given: off) |
 | `/PRESET=alert\|balanced\|strict` | Response preset (default `balanced`) |
 | `/LEARNING=3` | Days of learning mode; only changes something with `strict` (default `0`) |
 | `/CANARYEMAIL=me@example.com` | Create canary tokens that email this address |
@@ -281,6 +282,15 @@ With the miner trap on, those pools' names lead to a fake pool on this PC. A pro
 - **If you mine on purpose,** turn it off: `aba miners off`. With it on, your miner is caught like any other, and the alert says so. While it's on, the pools' websites don't open either.
 - **What it can't catch:** a miner that connects to a pool by its IP address, to a private pool or proxy, or through its own encrypted DNS. Those still need Defender. While the service isn't running, the pools' names lead nowhere.
 - `aba miners test` lets a harmless fake miner try it: it looks up a real pool's name and logs in, and connects only once the name has led to the fake pool. Setup asks whether to turn the trap on (recommended, unless you mine yourself). `aba miners on|off` changes it; turning it off or uninstalling removes the rule at once.
+
+## NetShield (Windows, Linux)
+
+NetShield blocks harmful sites for every program on the PC, not only browsers: malware, phishing and scam sites and ads and trackers to start with, and, if you switch them on, device telemetry, adult sites, gambling, social media, piracy sites and the services that let programs skip it (public encrypted DNS, free VPNs). It adds to Defender's SmartScreen, which checks what Edge opens and what you run.
+
+- **How:** every name lookup goes through a small resolver in ABA's service, which answers names on the lists you picked with "nowhere" (`0.0.0.0`) and passes every other question to the DNS servers you already use. The lists are [HaGeZi's DNS blocklists](https://github.com/hagezi/dns-blocklists) (GPL-3.0), downloaded by each PC once a day over HTTPS and checked before use (a list that shrinks or grows wildly, or would block Windows Update or GitHub, is refused and the last good copy stays). Windows Update, activation, sign-in, Defender, "am I online?" checks, ABA's updates and your phone alerts' servers are never blocked.
+- **Your internet never depends on ABA running.** On Windows the name rule lists your own DNS servers after ABA's, Windows forgets it at every restart, and ABA takes it out before it stops; on Linux, systemd takes ABA's resolved setting out whenever the service stops, however it stopped. Not on macOS yet.
+- **Change it** in the app (Settings › NetShield: a switch per list, unblock a site with one click, pause for an hour) or with `aba netshield on|off|lists|allow <site>|unallow <site>|pause`. Setup asks (malware and ads ticked).
+- **What it can't see:** a browser set to its own encrypted DNS by hand, and programs that use a fixed DNS server or connect by address. Details, mechanism and measurements: [docs/netshield.md](docs/netshield.md).
 
 ## Phone alerts
 
