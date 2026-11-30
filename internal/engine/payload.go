@@ -65,6 +65,9 @@ type found struct {
 	more    int
 	listed  bool           // modules were looked for
 	origin  *origin.Origin // the download mark of the script it ran
+	// incomplete: the list of what it had loaded couldn't be finished
+	// (see procinfo.Modules).
+	incomplete bool
 }
 
 // afterAlert looks at what a's program ran and (while it's frozen) had
@@ -118,7 +121,7 @@ func (e *Engine) afterAlert(a *alerts.Alert, c autopsy.Case) bool {
 		np.Parents = f.parents
 	}
 	if f.listed {
-		np.Modules, np.ModulesMore = f.modules, f.more
+		np.Modules, np.ModulesMore, np.ModulesIncomplete = f.modules, f.more, f.incomplete
 	}
 	if f.origin != nil {
 		np.Origin = f.origin // the script's mark first, as before the alert it used to be
@@ -158,6 +161,11 @@ func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Cas
 		} else {
 			hc := *h
 			nh = &hc
+			if !hosted.Absolute(nh.Path) {
+				// A bare name ("helper.dll") that couldn't be looked for in
+				// time: it isn't a place, so nothing more can be said.
+				nh.Skip = safefile.SkipSlow
+			}
 		}
 		nh.Unchecked = false
 		if nh.Path != "" && !nh.Remote && nh.Skip == "" && (!nh.Missing || hosted.Absolute(nh.Path)) {
@@ -177,16 +185,10 @@ func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Cas
 				nh.Remote = facts.Skip == safefile.SkipRemote
 			default:
 				nh.SHA256, nh.Signature = facts.SHA256, facts.Signature
-				if facts.Skip == "" {
-					// Its download mark, from the very file just opened safely
-					// (still bounded: the mark is a part of the file too).
-					var o *origin.Origin
-					if within(e.stepWait, func() { o = origin.Find(nh.Path) }) {
-						nh.Origin = o
-					}
-				} else {
-					nh.Skip = facts.Skip
-				}
+				// Its download mark, read through the very handle the look
+				// opened (never by name).
+				nh.Origin = origin.FromZone(nh.Path, facts.Zone)
+				nh.Skip = facts.Skip
 			}
 		}
 		f.hosted = nh
@@ -197,11 +199,8 @@ func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Cas
 	if s := droppedScript(p); s != "" {
 		if f.hosted != nil && paths.Same(f.hosted.Path, s) {
 			f.origin = f.hosted.Origin
-		} else if facts, ok := examine(s); ok && facts.ID != "" && facts.Bait == "" && facts.Skip != safefile.SkipLink && facts.Skip != safefile.SkipHeld {
-			var o *origin.Origin
-			if within(e.stepWait, func() { o = origin.Find(s) }) {
-				f.origin = o
-			}
+		} else if facts, ok := examine(s); ok && facts.Bait == "" {
+			f.origin = origin.FromZone(s, facts.Zone) // (read through the look's own handle)
 		}
 	}
 
@@ -224,7 +223,8 @@ func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Cas
 	// unload meanwhile).
 	if frozen {
 		var files []string
-		if within(e.stepWait, func() { files = e.Ops.Modules(c.PID) }) {
+		complete := false
+		if within(e.stepWait, func() { files, complete = e.Ops.Modules(c.PID) }) {
 			skip, own := "", ""
 			if f.hosted != nil {
 				skip = f.hosted.Path
@@ -233,8 +233,8 @@ func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Cas
 				own = p.Signature.Signer
 			}
 			f.modules, f.more = e.modules(cls, files, c.Image, skip, own, examine)
-			f.listed = true
 		}
+		f.listed, f.incomplete = true, !complete
 	}
 	return f
 }
@@ -291,6 +291,7 @@ func (e *Engine) modules(cls *classify.Classifier, files []string, image, skip, 
 
 // baitIDs are the baits' file IDs (bait ID by file ID): a file is one of
 // them whatever name it's reached by (a hard link, an old folder name).
+// A bait path that has a link in it gets no ID here (it isn't followed).
 func (e *Engine) baitIDs() map[string]string {
 	e.mu.Lock()
 	byPath := make(map[string]string, len(e.index))
@@ -300,7 +301,7 @@ func (e *Engine) baitIDs() map[string]string {
 	e.mu.Unlock()
 	out := map[string]string{}
 	for p, id := range byPath {
-		if fid, ok := paths.FileID(p); ok {
+		if fid, ok := e.Ops.FileID(p); ok { // (no link followed: safefile.ID)
 			out[fid] = id
 		}
 	}

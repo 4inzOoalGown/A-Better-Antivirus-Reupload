@@ -357,7 +357,8 @@ func hostProgram() *alerts.Alert {
 			{Path: user + `\AppData\Local\Temp\scan 2\zlib1.dll`, SHA256: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9"},
 			{Path: `C:\Program Files\ESET\ESET Security\eamsi.dll`, Signature: provenance.Result{Signed: true, Valid: true, Signer: "ESET, spol. s r.o."}},
 		},
-		ModulesMore: 1,
+		ModulesMore:       1,
+		ModulesIncomplete: true,
 	}
 	a.Baits[0].Time = a.Baits[0].Time.Add(-shift)
 	a.Actions = []alerts.ActionResult{

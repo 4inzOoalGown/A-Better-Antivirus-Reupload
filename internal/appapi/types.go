@@ -395,6 +395,9 @@ type Program struct {
 	// ModulesMore counts the ones left out.
 	Modules     []LoadedModule `json:"modules,omitempty"`
 	ModulesMore int            `json:"modulesMore,omitempty"`
+	// ModulesIncomplete says, when it's not "", that the list couldn't be
+	// finished (a sentence).
+	ModulesIncomplete string `json:"modulesIncomplete,omitempty"`
 	// Security says plainly when a security company (an antivirus maker)
 	// vouches for it, what it ran or what started it: for the person to
 	// judge. ABA trusts nothing for it.

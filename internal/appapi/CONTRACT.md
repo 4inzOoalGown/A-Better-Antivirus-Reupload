@@ -150,10 +150,12 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
   it had loaded that aren't Windows' own nor its own maker's, unsigned first,
   at most 20; filled in a moment after the alert, while it's frozen; named
   by Windows from what's mapped into it, not the program's own list) {path,
-  signed, signer, signature ("not looked at: …" when skip), sha256, skip}, `modulesMore` (the ones left out),
+  signed, signer, signature ("not looked at: …" when skip), sha256, skip}, `modulesMore` (the ones left out), `modulesIncomplete` (a sentence
+  when ABA couldn't finish the list: show it with the list),
   `security[]` (sentences: a security company signed it, what it ran, or what
   started it; for the person to judge, nothing is trusted for it). Every
-  string in `payload` and `modules` is the attacker's choice: text only.
+  string in `payload` and `modules` is the attacker's choice: text only
+  (hidden characters already shown as ‹U+…› by Go, and again by the bridge).
 - `baits[]`: {id, label, icon, name, path, access (`read|delete|write|swap|mine`), time}.
 - `reasons[]`: why ABA rated it so.
 - `undo` (`alert-ransomware.json`; absent unless it's a critical catch of a

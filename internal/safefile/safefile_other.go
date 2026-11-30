@@ -6,5 +6,8 @@ package safefile
 // payload and add-ons).
 func Look(path string, o Options) Facts { return Facts{Skip: SkipFailed} }
 
-// Exists is Windows only for now.
-func Exists(path string) bool { return false }
+// Probe is Windows only for now.
+func Probe(path string) (found bool, skip string) { return false, "" }
+
+// ID is Windows only for now.
+func ID(path string) (string, bool) { return "", false }

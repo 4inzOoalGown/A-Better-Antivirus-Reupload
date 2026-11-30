@@ -6,4 +6,4 @@ package procinfo
 func CurrentDir(pid uint32) string { return WorkingDir(pid) }
 
 // Modules would list the libraries loaded in pid: Windows only for now.
-func Modules(pid uint32) ([]string, error) { return nil, ErrUnsupported }
+func Modules(pid uint32) (files []string, complete bool) { return nil, false }

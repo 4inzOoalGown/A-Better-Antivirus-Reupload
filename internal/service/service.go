@@ -910,9 +910,13 @@ func (s *server) Resolve(image, cmdline, cwd, sid string) *hosted.Target {
 	return hosted.Machine(image, cmdline, cwd, sid, true)
 }
 
-func (s *server) Examine(p string, o safefile.Options) safefile.Facts { return safefile.Look(p, o) }
-
-func (s *server) Modules(pid uint32) []string {
-	m, _ := procinfo.Modules(pid)
-	return m
+func (s *server) Examine(p string, o safefile.Options) safefile.Facts {
+	if o.ScratchDir == "" {
+		o.ScratchDir = filepath.Join(paths.DataDir(), "verify") // (administrators only, like the rest of it)
+	}
+	return safefile.Look(p, o)
 }
+
+func (s *server) Modules(pid uint32) ([]string, bool) { return procinfo.Modules(pid) }
+
+func (s *server) FileID(p string) (string, bool) { return safefile.ID(p) }

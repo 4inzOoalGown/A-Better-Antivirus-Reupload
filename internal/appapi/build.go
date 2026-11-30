@@ -649,10 +649,13 @@ func program(a *alerts.Alert) *Program {
 		out.StartChain = alerts.StartChain(p, exeName(a))
 	}
 	if h := p.Hosted; h != nil {
-		pl := &Payload{Kind: h.Kind, Label: h.Label(), Line: h.Line(nil), Path: h.Path, Entry: h.Entry, Code: h.Code,
+		// (Everything the program chose is made visible here already, not
+		// only by the page: a right-to-left override can't turn
+		// "…\u202Efdp.dll" into "…lld.pdf" anywhere this model goes.)
+		pl := &Payload{Kind: h.Kind, Label: h.Label(), Line: h.Line(nil), Path: alerts.Visible(h.Path), Entry: alerts.Visible(h.Entry), Code: alerts.Visible(h.Code),
 			Note: h.Note(), Signature: alerts.SignatureWord(h.Signature), SHA256: h.SHA256, Unchecked: h.Unchecked}
 		if h.Signature != nil && h.Signature.Valid {
-			pl.Signed, pl.Signer = true, h.Signature.Signer
+			pl.Signed, pl.Signer = true, alerts.Visible(h.Signature.Signer)
 		}
 		if o := h.Origin; o != nil {
 			pl.Origin = &Origin{URL: o.URL, Referrer: o.Referrer, Via: o.Via, Line: "Downloaded from " + o.Where()}
@@ -660,13 +663,16 @@ func program(a *alerts.Alert) *Program {
 		out.Payload = pl
 	}
 	for _, m := range p.Modules {
-		lm := LoadedModule{Path: m.Path, Signed: m.Signature.Valid, Signature: alerts.ModuleWord(m), SHA256: m.SHA256, Skip: m.Skip}
+		lm := LoadedModule{Path: alerts.Visible(m.Path), Signed: m.Signature.Valid, Signature: alerts.ModuleWord(m), SHA256: m.SHA256, Skip: m.Skip}
 		if m.Signature.Valid {
-			lm.Signer = m.Signature.Signer
+			lm.Signer = alerts.Visible(m.Signature.Signer)
 		}
 		out.Modules = append(out.Modules, lm)
 	}
 	out.ModulesMore = p.ModulesMore
+	if p.ModulesIncomplete {
+		out.ModulesIncomplete = alerts.ModulesIncompleteWord + "."
+	}
 	out.Security = alerts.SecurityLines(p)
 	return out
 }

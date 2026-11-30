@@ -13,6 +13,7 @@ import (
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/classify"
 	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
+	"github.com/vulnix0x4/a-better-antivirus/internal/safefile"
 )
 
 // Visible makes text a caught program chose safe to show anywhere: a
@@ -89,7 +90,7 @@ func (h *Hosted) Note() string {
 	case h.Kind == "com" && h.Path == "":
 		return "ABA couldn't tell which file that is"
 	case h.Remote:
-		return "on another computer (or not a plain file): ABA didn't look at it"
+		return safefile.NotLocalWord(h.Path)
 	case h.Bait != "":
 		return "that's one of ABA's baits"
 	case h.Skip != "":
@@ -184,6 +185,10 @@ func ModuleLine(m Module, show func(string) string) string {
 	}
 	return show(m.Path) + " (" + ModuleWord(m) + ")"
 }
+
+// ModulesIncompleteWord is said when the list of what a program had loaded
+// couldn't be finished.
+const ModulesIncompleteWord = "ABA couldn't finish listing what it had loaded (it took too long, or there was too much): this list may not be all of it"
 
 // ModuleWord is who signed an add-on, or why ABA didn't look at it.
 func ModuleWord(m Module) string {

@@ -84,7 +84,7 @@ type Env struct {
 	// IsFile reports whether path is an existing plain file. It must never
 	// read it (it could be a bait), follow a link, wait on another program
 	// or reach another computer. nil: don't look at all (Unchecked).
-	IsFile func(path string) bool
+	IsFile func(path string) (found bool, skip string)
 	// CLSID is the file registered for a COM class ("" unknown): its
 	// InprocServer32 DLL, or with local its LocalServer32 program (that line
 	// as registered, arguments and all). May be nil.
@@ -255,8 +255,8 @@ func rundll32(cmdline string, env Env) *Target {
 	}
 
 	t := &Target{Kind: KindDLL, Entry: entry}
-	t.Path, t.Remote, t.Missing = library(dll, env)
-	if t.Remote || t.Missing || !inWindows(t.Path, env) {
+	t.at(library(dll, env))
+	if t.Remote || t.Missing || t.Skip != "" || !inWindows(t.Path, env) {
 		return t
 	}
 	// A Windows DLL: what it was told to run or open is the payload.
@@ -273,7 +273,7 @@ func rundll32(cmdline string, env Env) *Target {
 			return t
 		}
 		c := &Target{Kind: KindCPL, Via: via}
-		c.Path, c.Remote, c.Missing = library(arg, env)
+		c.at(library(arg, env))
 		return c
 	case strings.EqualFold(baseName(t.Path), "advpack.dll") && lowEntry == "registerocx",
 		strings.EqualFold(baseName(t.Path), "ieadvpack.dll") && lowEntry == "registerocx":
@@ -281,7 +281,7 @@ func rundll32(cmdline string, env Env) *Target {
 			return t
 		}
 		c := &Target{Kind: KindDLL, Via: via}
-		c.Path, c.Remote, c.Missing = library(arg, env)
+		c.at(library(arg, env))
 		return c
 	case lowEntry == "shellexec_rundll" || lowEntry == "shellexec_rundllw" || lowEntry == "fileprotocolhandler" ||
 		lowEntry == "openurl" || lowEntry == "openurla" || lowEntry == "routethecall" || lowEntry == "launchapplication" ||
@@ -294,7 +294,7 @@ func rundll32(cmdline string, env Env) *Target {
 			return &Target{Kind: KindURL, Path: arg, Via: via}
 		}
 		c := &Target{Kind: KindFile, Via: via}
-		c.Path, c.Remote, c.Missing = file(arg, env)
+		c.at(file(arg, env))
 		return c
 	}
 	return t
@@ -323,8 +323,8 @@ func regsvr32(cmdline string, env Env) *Target {
 		return nil
 	}
 	t := &Target{Kind: KindDLL}
-	t.Path, t.Remote, t.Missing = library(dll, env)
-	if install == "" || t.Remote || t.Missing || !inWindows(t.Path, env) {
+	t.at(library(dll, env))
+	if install == "" || t.Remote || t.Missing || t.Skip != "" || !inWindows(t.Path, env) {
 		return t
 	}
 	// A Windows DLL (scrobj.dll) told to install something: that's the payload.
@@ -336,7 +336,7 @@ func regsvr32(cmdline string, env Env) *Target {
 		return &Target{Kind: KindCode, Code: inline(install), Via: via}
 	}
 	s := &Target{Kind: KindScript, Via: via}
-	s.Path, s.Remote, s.Missing = file(install, env)
+	s.at(file(install, env))
 	return s
 }
 
@@ -358,7 +358,7 @@ func mshta(cmdline string, env Env) *Target {
 		return com(a, env, false)
 	}
 	t := &Target{Kind: KindScript}
-	t.Path, t.Remote, t.Missing = file(strings.TrimPrefix(strings.TrimPrefix(a, "file:///"), "file://"), env)
+	t.at(file(strings.TrimPrefix(strings.TrimPrefix(a, "file:///"), "file://"), env))
 	return t
 }
 
@@ -369,7 +369,7 @@ func wscript(cmdline string, env Env) *Target {
 			continue
 		}
 		t := &Target{Kind: KindScript}
-		t.Path, t.Remote, t.Missing = file(a, env)
+		t.at(file(a, env))
 		return t
 	}
 	return nil
@@ -444,7 +444,7 @@ func psFile(a string, env Env) *Target {
 		return nil
 	}
 	t := &Target{Kind: KindScript}
-	t.Path, t.Remote, t.Missing = file(a, env)
+	t.at(file(a, env))
 	return t
 }
 
@@ -513,7 +513,7 @@ func com(id string, env Env, local bool) *Target {
 		// A folder of the person's own settings ABA couldn't work out.
 		t.Path, t.Skip = reg, "it names a folder from the person's own settings that ABA couldn't work out"
 	default:
-		t.Path, t.Remote, t.Missing = library(reg, env)
+		t.at(library(reg, env))
 	}
 	return t
 }
@@ -537,14 +537,32 @@ func clsidLike(s string) bool {
 	return true
 }
 
+// place is where a name was found to be.
+type place struct {
+	path            string
+	remote, missing bool
+	skip            string // why the search stopped there (a link in the way)
+}
+
+// at puts t's file at pl.
+func (t *Target) at(pl place) {
+	t.Path, t.Remote, t.Missing = pl.path, pl.remote, pl.missing
+	if pl.skip != "" {
+		t.Skip = pl.skip
+	}
+}
+
 // library finds the DLL name the way LoadLibrary would: a path as written
 // (relative ones from the folder it runs in), a bare name in the host's
 // folder, System32, System, Windows, the folder it runs in, then PATH.
 // Without an extension, ".dll" is added (a name ending in "." gets none).
-func library(name string, env Env) (path string, remote, missing bool) {
+// A folder where ABA can't tell (a link in the way) ends the search there:
+// Windows might have found the file in it, so the next folder's file isn't
+// necessarily the one.
+func library(name string, env Env) place {
 	name = strings.TrimSpace(strings.ReplaceAll(name, "/", `\`))
 	if name == "" {
-		return "", false, true
+		return place{missing: true}
 	}
 	base := baseName(name)
 	switch {
@@ -567,22 +585,25 @@ func library(name string, env Env) (path string, remote, missing bool) {
 		}
 		seen[strings.ToLower(d)] = true
 		p, remote := local(join(d, name))
-		if remote {
+		if remote || env.IsFile == nil {
 			continue
 		}
-		if env.IsFile != nil && env.IsFile(p) {
-			return p, false, false
+		switch found, skip := env.IsFile(p); {
+		case found:
+			return place{path: p}
+		case skip != "":
+			return place{path: p, skip: skip}
 		}
 	}
-	return name, false, env.IsFile != nil
+	return place{path: name, missing: env.IsFile != nil}
 }
 
 // file finds a file named as written: absolute, or relative to the folder
 // the program runs in.
-func file(name string, env Env) (path string, remote, missing bool) {
+func file(name string, env Env) place {
 	name = strings.TrimSpace(strings.ReplaceAll(name, "/", `\`))
 	if name == "" {
-		return "", false, true
+		return place{missing: true}
 	}
 	full := name
 	switch {
@@ -602,25 +623,23 @@ func file(name string, env Env) (path string, remote, missing bool) {
 		if len(env.Cwd) >= 2 && env.Cwd[1] == ':' {
 			full = env.Cwd[:2] + name // root of the current drive
 		} else {
-			return name, false, true
+			return place{path: name, missing: true}
 		}
 	default:
 		if env.Cwd == "" {
-			return name, false, true
+			return place{path: name, missing: true}
 		}
 		full = join(env.Cwd, name)
 	}
 	p, remote := local(full)
 	if remote {
-		return clean(full), true, false
+		return place{path: clean(full), remote: true}
 	}
 	if env.IsFile == nil {
-		return p, false, false // (not looked for: Find marks it Unchecked)
+		return place{path: p} // (not looked for: Find marks it Unchecked)
 	}
-	if !env.IsFile(p) {
-		return p, false, true
-	}
-	return p, false, false
+	found, skip := env.IsFile(p)
+	return place{path: p, missing: !found && skip == "", skip: skip}
 }
 
 // local turns p into a plain path on a drive ("C:\…", "..", "." folded

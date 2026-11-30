@@ -71,8 +71,12 @@ type Ops interface {
 	// (a stealer riding inside a signed program) and returns its path.
 	SideLoaded(pid uint32, image string) (string, bool)
 	// Modules lists the files mapped into pid as its program and DLLs, as
-	// the system names them (nil where it doesn't say).
-	Modules(pid uint32) []string
+	// the system names them (nil where it doesn't say); complete is false
+	// when the list couldn't be finished (procinfo.Modules).
+	Modules(pid uint32) (files []string, complete bool)
+	// FileID is the file ID of path, reached without following a link
+	// (safefile.ID).
+	FileID(path string) (string, bool)
 	// Resolve works out, now looking for files (safely: package safefile),
 	// what host program image was told to run (see hosted.Machine).
 	Resolve(image, cmdline, cwd, userSID string) *hosted.Target
@@ -1745,7 +1749,11 @@ func (e *Engine) autopsy(a *alerts.Alert, c autopsy.Case, kill ...uint32) {
 	// What it ran, what it had loaded and who started it, while it's still
 	// frozen (the list can't change then): after the alert is out, never
 	// before.
-	// (Bounded: a file the program holds can't hold this up, or the kill.)
+	// Bounded (Engine.detailsWait, 10 s, plus a second's grace): a file the
+	// program holds can't hold this up, or the kill. So a kill that waits
+	// for the autopsy comes at most about 11 s later than it used to;
+	// meanwhile the program stays frozen and held (Hold came before the
+	// alert went out).
 	more := !c.Test && e.afterAlert(a, c)
 	res := e.Ops.Autopsy(c)
 	if res == nil {

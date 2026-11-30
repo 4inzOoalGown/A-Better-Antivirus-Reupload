@@ -454,6 +454,9 @@ func AlertDetail(a *alerts.Alert) string {
 				b.WriteString(Fainter.Render(fmt.Sprintf("  …and %d more not listed", p.ModulesMore)) + "\n")
 			}
 		}
+		if p.ModulesIncomplete {
+			b.WriteString(wrap(Warn.Render(alerts.ModulesIncompleteWord+"."), 2) + "\n")
+		}
 		if len(p.Connections) > 0 {
 			// What matters is anything talking to another machine; listening
 			// sockets and connections to this PC itself are summarised.

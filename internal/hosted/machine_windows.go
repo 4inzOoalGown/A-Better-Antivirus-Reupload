@@ -14,14 +14,14 @@ import (
 // userSID, in the folder cwd) was told to run by cmdline, on this
 // computer: the Windows folder and PATH from the machine's own settings
 // (never the environment), COM objects from the registry. With look, it
-// looks for files (safefile.Exists: attributes only, no links followed,
+// looks for files (safefile.Probe: attributes only, no links followed,
 // nothing on another computer); without, it goes by the command line
 // alone (Target.Unchecked), touching nothing.
 func Machine(image, cmdline, cwd, userSID string, look bool) *Target {
 	m := sysenv.Machine().Defaults()
 	env := Env{WinDir: m.SystemRoot, Cwd: cwd}
 	if look {
-		env.IsFile = safefile.Exists
+		env.IsFile = safefile.Probe
 	}
 	env.HostDir = join(m.SystemRoot, "System32")
 	if d := filepath.Dir(image); inWindows(d, env) {

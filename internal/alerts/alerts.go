@@ -100,6 +100,9 @@ type Process struct {
 	// ModulesMore counts the ones left out.
 	Modules     []Module `json:"modules,omitempty"`
 	ModulesMore int      `json:"modulesMore,omitempty"`
+	// ModulesIncomplete: ABA couldn't finish listing what it had loaded
+	// (it ran out of time, or there was too much): the list isn't all.
+	ModulesIncomplete bool `json:"modulesIncomplete,omitempty"`
 }
 
 // MaxModules is how many loaded add-ons an alert lists.

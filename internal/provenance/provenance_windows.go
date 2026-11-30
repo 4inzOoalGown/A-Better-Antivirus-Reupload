@@ -148,6 +148,18 @@ func VerifyHandle(path string, h windows.Handle) Result {
 
 func verifyEmbedded(path string) Result { return verifyEmbeddedHandle(path, 0) }
 
+// VerifyUncached checks path like Verify, without the cache (a file that
+// exists only for this check).
+func VerifyUncached(path string) Result {
+	res := verifyEmbedded(path)
+	if !res.Signed {
+		if cr, ok := verifyCatalog(path); ok {
+			res = cr
+		}
+	}
+	return res
+}
+
 func verifyEmbeddedHandle(path string, h windows.Handle) Result {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {

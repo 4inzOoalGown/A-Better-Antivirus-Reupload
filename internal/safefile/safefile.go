@@ -20,6 +20,8 @@
 package safefile
 
 import (
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
@@ -37,6 +39,9 @@ type Facts struct {
 	Skip string
 	// Missing: there's no such file.
 	Missing bool
+	// Zone is its download mark (the Zone.Identifier stream), read through
+	// the same handle (nil: none, or not read).
+	Zone []byte
 }
 
 // Options bound a look.
@@ -45,6 +50,25 @@ type Options struct {
 	Deadline time.Time // stop reading then (zero: no deadline)
 	// Bait names the bait a file ID is ("" none). May be nil.
 	Bait func(id string) string
+	// ScratchDir is a folder only ABA can write to, for the copy of a script
+	// whose signature is checked (see scriptType). "": scripts' signatures
+	// aren't checked.
+	ScratchDir string
+}
+
+// maxScript: a bigger script's signature isn't checked.
+const maxScript = 8 << 20
+
+// scriptType reports whether Windows checks a file of this kind's
+// signature by reading it again by its name (PowerShell, Windows Script
+// Host and installer files: their signature checkers don't take the
+// handle). Such a file is checked from ABA's own copy of what was read.
+func scriptType(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".ps1", ".psm1", ".psd1", ".ps1xml", ".psc1", ".cdxml", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msi", ".msp":
+		return true
+	}
+	return false
 }
 
 // Words for Facts.Skip.
@@ -54,6 +78,38 @@ const (
 	SkipBig     = "too big to fingerprint"
 	SkipSlow    = "reading it took too long"
 	SkipRemote  = "on another computer (or not a plain file): ABA didn't look at it"
+	SkipNoDrive = "not on a drive letter, so ABA didn't look at it"
+	SkipCloud   = "stored in the cloud, not downloaded, so ABA didn't read it"
+	SkipOldWin  = "ABA can't look at it safely on this version of Windows"
 	SkipNotFile = "not a plain file"
 	SkipFailed  = "ABA couldn't open it"
 )
+
+// Remote reports whether p names a file on another computer (a UNC or
+// WebDAV path, or the network redirector's device), as opposed to a
+// device on this one.
+func Remote(p string) bool {
+	l := strings.ToLower(p)
+	switch {
+	case strings.HasPrefix(l, `\\?\unc\`), strings.HasPrefix(l, `\device\mup\`), strings.HasPrefix(l, `\??\unc\`):
+		return true
+	case strings.HasPrefix(l, `\\?\`), strings.HasPrefix(l, `\\.\`), strings.HasPrefix(l, `\??\`), strings.HasPrefix(l, `\device\`):
+		return false
+	}
+	return strings.HasPrefix(l, `\\`)
+}
+
+// NotLocalWord is why a path that isn't on a drive letter wasn't looked at.
+func NotLocalWord(p string) string {
+	if Remote(p) {
+		return SkipRemote
+	}
+	return SkipNoDrive
+}
+
+// cloudTag reports whether a reparse tag is a cloud file's (OneDrive and
+// other cloud storage placeholders: IO_REPARSE_TAG_CLOUD and _CLOUD_1-F).
+func cloudTag(tag uint32) bool { return tag&0xFFFF0FFF == 0x9000001A }
+
+// Cloud-file attributes: its contents aren't on this PC.
+const cloudAttrs = 0x1000 | 0x40000 | 0x400000 // OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS

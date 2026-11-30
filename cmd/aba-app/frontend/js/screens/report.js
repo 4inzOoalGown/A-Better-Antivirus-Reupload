@@ -288,10 +288,11 @@ export function createReport(app) {
   const dot = t => /[.!?]$/.test(t) ? t : t + '.';
   // The add-ons (DLLs) it had loaded that aren't Windows' own.
   function modules(p) {
-    if (!p.modules || !p.modules.length) return null;
+    if ((!p.modules || !p.modules.length) && !p.modulesIncomplete) return null;
     return h('div.r-mods', h('dt', 'Other add-ons it loaded'), h('dd',
-      h('ul', p.modules.map(m => h('li', h('span.mono.sel', m.path), h('small', { class: m.signed || m.skip ? '' : 'redt' }, dot(cap(m.signature)))))),
-      p.modulesMore ? h('small', `…and ${p.modulesMore} more not listed.`) : null));
+      h('ul', (p.modules || []).map(m => h('li', h('span.mono.sel', m.path), h('small', { class: m.signed || m.skip ? '' : 'redt' }, dot(cap(m.signature)))))),
+      p.modulesMore ? h('small', `…and ${p.modulesMore} more not listed.`) : null,
+      p.modulesIncomplete ? h('small.redt', p.modulesIncomplete) : null));
   }
 
   /* ---- evidence, what ABA did, what it could see ---- */

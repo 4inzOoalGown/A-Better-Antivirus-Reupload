@@ -54,9 +54,11 @@ func CurrentDir(pid uint32) string {
 // what the process put in its memory.
 const (
 	maxModules = 1024
-	maxRegions = 1 << 16
-	modulesFor = 2 * time.Second
+	modulesForDefault = 2 * time.Second
 )
+
+// modulesFor bounds the walk (a variable for the tests).
+var modulesFor = modulesForDefault
 
 const memImage = 0x1000000 // MEM_IMAGE
 
@@ -64,35 +66,71 @@ const memImage = 0x1000000 // MEM_IMAGE
 // named by Windows itself (the file behind each mapping), never by the
 // process's own list of modules, which it can rewrite: what it says is
 // loaded from \\server\share would make whoever looks at that file go there.
-// A path on a local drive comes as C:\…; anything else (a network file, a
-// device Windows can't put a drive letter to) keeps its device name
-// (\Device\Mup\…), which nothing takes for a local path.
-func Modules(pid uint32) ([]string, error) {
+// A path on a local drive (a mounted ISO's too) comes as C:\…; anything else
+// keeps its device name (\Device\Mup\… for another computer), which
+// nothing takes for a local path.
+//
+// Where to look comes from two places: the loader's list (the process can
+// rewrite or unlink entries, but only the addresses are taken from it) and
+// a walk through its memory for image mappings, which a process can drag
+// out with countless reservations: it's bounded in time, and complete is
+// false when it ran out (or more than maxModules turned up).
+func Modules(pid uint32) (files []string, complete bool) {
 	h, err := open(pid, windows.PROCESS_QUERY_INFORMATION|windows.PROCESS_VM_READ)
 	if err != nil {
-		return nil, err
+		return nil, false
 	}
 	defer windows.CloseHandle(h)
 	dev := localDrives()
 	until := time.Now().Add(modulesFor)
 	buf := make([]uint16, windows.MAX_LONG_PATH)
+	seenBase := map[uintptr]bool{}
 	seen := map[string]bool{}
-	var out []string
+	complete = true
+	add := func(base uintptr) {
+		if seenBase[base] {
+			return
+		}
+		seenBase[base] = true
+		if len(files) >= maxModules {
+			complete = false
+			return
+		}
+		n, _, _ := procGetMappedFileNameW.Call(uintptr(h), base, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+		if n == 0 {
+			return
+		}
+		p := localPath(windows.UTF16ToString(buf[:n]), dev)
+		if k := strings.ToLower(p); !seen[k] {
+			seen[k] = true
+			files = append(files, p)
+		}
+	}
+	// The loader's list: only its addresses, each checked to be the start
+	// of an image mapping.
+	mods := make([]windows.Handle, maxModules)
+	var need uint32
 	var mbi windows.MemoryBasicInformation
-	addr := uintptr(0)
-	for i := 0; i < maxRegions && len(out) < maxModules && time.Now().Before(until); i++ {
+	if windows.EnumProcessModulesEx(h, &mods[0], uint32(len(mods))*uint32(unsafe.Sizeof(mods[0])), &need, windows.LIST_MODULES_ALL) == nil {
+		n := min(int(need/uint32(unsafe.Sizeof(mods[0]))), len(mods))
+		for _, m := range mods[:n] {
+			base := uintptr(m)
+			if windows.VirtualQueryEx(h, base, &mbi, unsafe.Sizeof(mbi)) == nil && mbi.Type == memImage && mbi.AllocationBase == base {
+				add(base)
+			}
+		}
+	}
+	// Everything mapped as an image, whether the list names it or not.
+	for addr := uintptr(0); ; {
+		if time.Now().After(until) {
+			complete = false
+			break
+		}
 		if windows.VirtualQueryEx(h, addr, &mbi, unsafe.Sizeof(mbi)) != nil {
 			break
 		}
 		if mbi.Type == memImage && mbi.BaseAddress == mbi.AllocationBase {
-			n, _, _ := procGetMappedFileNameW.Call(uintptr(h), mbi.BaseAddress, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
-			if n > 0 {
-				p := localPath(windows.UTF16ToString(buf[:n]), dev)
-				if k := strings.ToLower(p); !seen[k] {
-					seen[k] = true
-					out = append(out, p)
-				}
-			}
+			add(mbi.BaseAddress)
 		}
 		next := mbi.BaseAddress + mbi.RegionSize
 		if next <= addr {
@@ -100,7 +138,7 @@ func Modules(pid uint32) ([]string, error) {
 		}
 		addr = next
 	}
-	return out, nil
+	return files, complete
 }
 
 // localDrives maps each local drive's device (\Device\HarddiskVolume3) to
@@ -113,7 +151,7 @@ func localDrives() map[string]string {
 		dp, _ := windows.UTF16PtrFromString(d)
 		root, _ := windows.UTF16PtrFromString(d + `\`)
 		switch windows.GetDriveType(root) {
-		case windows.DRIVE_FIXED, windows.DRIVE_REMOVABLE:
+		case windows.DRIVE_FIXED, windows.DRIVE_REMOVABLE, windows.DRIVE_CDROM:
 		default:
 			continue
 		}
