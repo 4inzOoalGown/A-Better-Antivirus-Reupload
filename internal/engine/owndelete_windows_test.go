@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
-	"github.com/vulnix0x4/a-better-antivirus/internal/detect"
 )
 
 const bobSID = "S-1-5-21-1-2-3-1001"
@@ -85,7 +84,6 @@ func TestReadOfAMovedBaitIsToldAndNotQuiet(t *testing.T) {
 	if e.OwnDeleted("desktop-passwords") {
 		t.Fatal("put back quietly after its moved copy was read")
 	}
-	_ = detect.OpRead
 }
 
 // Not quiet: Explorer running as someone else, a bait recorded as another

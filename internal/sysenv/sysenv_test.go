@@ -133,3 +133,14 @@ func TestCleanWithoutProfileKeepsPersonFolders(t *testing.T) {
 		t.Errorf("ProgramData = %q (defaults)", v)
 	}
 }
+
+// Whom ABA protects isn't a person's own environment's to say (Windows: an
+// elevated Setup keeps it).
+func TestCleanDropsABAUser(t *testing.T) {
+	out := Clean([]string{"ABA_USER=someone", "aba_user=x", "HOME=h"}, Values{}.Defaults(), "")
+	for _, e := range out {
+		if strings.HasPrefix(strings.ToUpper(e), "ABA_USER=") {
+			t.Fatalf("kept %s", e)
+		}
+	}
+}

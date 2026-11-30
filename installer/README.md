@@ -59,6 +59,7 @@ turns on something that touches the clipboard or name lookups. Options (all opti
 | Option | Meaning |
 |---|---|
 | `/NTFYTOPIC=my-topic` | Send phone alerts to this [ntfy](https://ntfy.sh) topic. Letters, digits, `-` and `_`. |
+| `/USER=alex` | Protect this account (`PC\alex` works too). Without it: the person signed in where Setup runs, or, when ABA is set up already, whom it protects. |
 | `/AUTOUPDATE=0` | Don't update automatically (`1`, the default, does). |
 | `/CLIPPERS=1` | Detect clippers with the clipboard bait (`0` or not given: off). |
 | `/WEBVIEW2=0` | Don't download Microsoft Edge WebView2 for the app if it's missing (`1`, the default, does). |

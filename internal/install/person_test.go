@@ -85,6 +85,22 @@ func TestChoosePerson(t *testing.T) {
 		t.Fatalf("gone: %+v %v", ch, err)
 	}
 
+	// Protection was moved to kid on purpose, and some of Alex's baits are
+	// still in Alex's folders (a file of Alex's made a bait, or one that
+	// couldn't be moved yet): a re-run by Sam keeps kid, not the oldest
+	// bait's owner.
+	st = baitOf(alex)
+	st.Protected = kid.SID
+	ch, err = choosePerson(sam, nil, &config.Config{User: kid}, st, false, exists, lookup)
+	if err != nil || ch.User.SID != kid.SID || ch.Switched {
+		t.Fatalf("switch, then a re-run: %+v %v", ch, err)
+	}
+	// ... and kid again at the PC: kid, with no note.
+	ch, err = choosePerson(kid, nil, &config.Config{User: kid}, st, false, exists, lookup)
+	if err != nil || ch.User.SID != kid.SID || ch.Note != "" {
+		t.Fatalf("switch, then kid: %+v %v", ch, err)
+	}
+
 	// Can't tell who's at the PC: whom ABA protects is still known.
 	ch, err = choosePerson(config.UserInfo{}, errors.New("nobody"), &config.Config{User: alex}, baitOf(alex), false, exists, lookup)
 	if err != nil || ch.User.SID != alex.SID {

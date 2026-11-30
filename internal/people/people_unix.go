@@ -133,3 +133,11 @@ func ownerOfPath(p string) string {
 	}
 	return ""
 }
+
+func byName(name string) (config.UserInfo, error) {
+	u, err := lookupUser(name)
+	if err != nil {
+		return config.UserInfo{}, fmt.Errorf("%s: %w", name, err)
+	}
+	return infoFor(u)
+}

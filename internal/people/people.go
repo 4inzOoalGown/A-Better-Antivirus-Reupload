@@ -16,12 +16,14 @@
 //     screen (macOS), the account sudo was called from, the account it runs
 //     as. An SSH login is its own login session: its account.
 //
-// ABA_USER (an account name) says it outright, on every system.
+// An administrator can name the person outright: `aba install --user <name>`
+// (Setup: /USER=), or on Linux and macOS ABA_USER in root's environment.
 package people
 
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
@@ -36,11 +38,26 @@ var (
 
 // Current is the person at this computer: whom an install protects (see
 // the package comment).
-func Current() (config.UserInfo, error) { return current() }
+func Current() (config.UserInfo, error) {
+	fallback = ""
+	return current()
+}
 
-// Named reports whether the person was named outright (ABA_USER), rather
-// than worked out.
-func Named() bool { return os.Getenv("ABA_USER") != "" }
+// Fallback says, after Current, why it settled for a lesser way of telling
+// (the account signed in where it runs couldn't be looked up): "" if it
+// didn't.
+func Fallback() string { return fallback }
+
+var fallback string
+
+// ByName is the account called name, with its folders: whom an
+// administrator names outright (`aba install --user`).
+func ByName(name string) (config.UserInfo, error) { return byName(cleanName(name)) }
+
+// Named reports whether the person was named outright with ABA_USER (Linux
+// and macOS only, where it comes from root's own environment: sudo doesn't
+// pass on the person's).
+func Named() bool { return runtime.GOOS != "windows" && cleanName(os.Getenv("ABA_USER")) != "" }
 
 // Lookup returns account id's folders (id: a SID on Windows, a numeric user
 // ID on Linux and macOS).

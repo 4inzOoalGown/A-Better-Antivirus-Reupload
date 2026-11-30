@@ -64,6 +64,10 @@ type Options struct {
 	// empty: NetShield off). nil leaves it as it is (off on a first install).
 	NetShield *[]string
 	Version   string // this build's version, shown where the system lists installed programs
+	// User names the person to protect (`aba install --user`, Setup's
+	// /USER=): an administrator's choice. "": the person at this computer,
+	// or whom ABA protects already (see Person).
+	User string
 }
 
 // Step is one unit of work, shown with a spinner by the UI.
@@ -97,7 +101,7 @@ func Steps(o Options) []Step {
 			if !procinfo.SelfElevated() {
 				return "", errors.New("installing needs administrator rights")
 			}
-			ch, err := Person()
+			ch, err := Person(o.User)
 			if err != nil {
 				return "", err
 			}
@@ -621,6 +625,7 @@ func plantBaits(cfg *config.Config, sec *config.Secrets) (string, error) {
 			}
 		}
 		st.RecordOwner(cfg.User)
+		st.Protected = cfg.User.SID // see Person
 		return nil
 	})
 	if err != nil {
