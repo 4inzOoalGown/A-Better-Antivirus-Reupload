@@ -6,6 +6,7 @@ import (
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
+	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
 )
@@ -61,7 +62,7 @@ func TestSentence(t *testing.T) {
 // no encoded command, and what the alert says only in the environment.
 func TestToastCommandIsPlain(t *testing.T) {
 	title, body := `ABA: "x" & <y> '; Remove-Item C:\ -Recurse`, "line one\nline two $(whoami)"
-	cmd := toastCmd(title, body)
+	cmd := toastCmd(title, body, soundAlarm)
 	for _, a := range cmd.Args {
 		if strings.Contains(strings.ToLower(a), "encodedcommand") || strings.Contains(a, "whoami") || strings.Contains(a, "Remove-Item") {
 			t.Errorf("alert text or an encoded command on the command line: %q", cmd.Args)
@@ -72,6 +73,16 @@ func TestToastCommandIsPlain(t *testing.T) {
 	}
 	env := strings.Join(cmd.Env, "\x00")
 	if !strings.Contains(env, "ABA_TOAST_TITLE="+title) || !strings.Contains(env, "ABA_TOAST_BODY=line one line two $(whoami)") {
-		t.Errorf("title or body not passed as data: %q", cmd.Env[len(cmd.Env)-2:])
+		t.Errorf("title or body not passed as data: %q", cmd.Env[len(cmd.Env)-4:])
+	}
+	// Who it's from: ABA's registered app ID, or PowerShell's while there's none.
+	if app := toastAppID(); app != paths.ToastAppID && app != powershellAppID {
+		t.Errorf("app ID %q", app)
+	}
+	if !strings.Contains(env, "ABA_TOAST_APP="+toastAppID()) || !strings.Contains(env, "ABA_TOAST_SOUND="+soundAlarm) {
+		t.Errorf("app ID or sound not passed: %q", cmd.Env[len(cmd.Env)-4:])
+	}
+	if c := toastCmd("a", "b", soundNote); !strings.Contains(strings.Join(c.Env, "\x00"), "ABA_TOAST_SOUND="+soundNote) {
+		t.Error("a note doesn't sound like one")
 	}
 }

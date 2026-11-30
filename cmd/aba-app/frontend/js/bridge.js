@@ -36,6 +36,8 @@ export const bridge = {
   welcomeDone: () => call('WelcomeDone').then(Boolean).catch(() => false),
   // the tour was gone through to its end: left is what it still owes (what didn't get turned on)
   setupLeft: left => call('SetupLeft', Array.isArray(left) ? left.map(String) : []).then(Boolean).catch(() => false),
+  // the "What's new" card showed these items (internal/whatsnew): they don't come up again
+  whatsNewSeen: ids => call('WhatsNewSeen', Array.isArray(ids) ? ids.map(String) : []).then(Boolean).catch(() => false),
   // -> {ok, message, details}; never rejects (a failed call is a failed action).
   act: (kind, id = '', arg = '') => data('Act', kind, id, arg)
     .then(r => r && typeof r === 'object' ? { ok: !!r.ok, message: String(r.message || ''), details: r.details } : { ok: false, message: 'ABA gave no answer.' })

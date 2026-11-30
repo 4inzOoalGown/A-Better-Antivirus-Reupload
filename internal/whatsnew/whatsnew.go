@@ -42,6 +42,7 @@ type Item struct {
 	Kicker string `json:"kicker"`
 	Title  string `json:"title"`
 	Text   string `json:"text"`
+	Note   string `json:"note,omitempty"` // small print under it, optional
 	// Points: a quick look around (each a place in the app), optional.
 	Points []Point `json:"points,omitempty"`
 	// Action: what "Turn on" does, optional (nothing turns on unless it's
@@ -118,6 +119,7 @@ var Items = []Item{
 		ID: "netshield", Since: "v0.10.3", Icon: "netshield", Color: "green", When: WhenNetShieldOff,
 		Kicker: "New: NetShield", Title: "Block bad sites",
 		Text: "NetShield keeps every app on this PC away from sites on public block lists. If ABA ever stops, your internet works as before. It stays off unless you turn it on.",
+		Note: "More lists, such as telemetry, adult sites and gambling, are in Settings › NetShield.",
 		Action: &Action{Kind: "netshield-list", Arg: "on", Label: "Turn on", Done: "NetShield is on.",
 			choose: []string{"malware", "ads"}},
 	},

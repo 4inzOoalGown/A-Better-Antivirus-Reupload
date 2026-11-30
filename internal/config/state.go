@@ -48,7 +48,17 @@ type State struct {
 	// to someone else on purpose. Empty on installs from before it was kept
 	// (see install.Person).
 	Protected string `json:"protected,omitempty"`
+	// AppNews is the one notification after an update brought the desktop
+	// app to a PC that didn't have it: AppNewsOwed until the service has
+	// shown it, then AppNewsSent. Never set by a first install.
+	AppNews string `json:"appNews,omitempty"`
 }
+
+// State.AppNews.
+const (
+	AppNewsOwed = "owed"
+	AppNewsSent = "sent"
+)
 
 // UpdateStatus records what the auto-updater last did.
 type UpdateStatus struct {

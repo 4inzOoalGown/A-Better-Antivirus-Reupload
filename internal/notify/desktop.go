@@ -28,7 +28,19 @@ type Envelope struct {
 	// ToastOnly: only a notification (Alert.Title and Summary); the desktop
 	// app shows the rest. The alert carries nothing else (see ToastAlert).
 	ToastOnly bool `json:"toastOnly,omitempty"`
+	// AppArrived: only the one-time news that an update brought the desktop
+	// app (AppArrivedTitle, AppArrivedBody). Nothing else is in it.
+	AppArrived bool `json:"appArrived,omitempty"`
 }
+
+// What the one notification says after an update brought the desktop app
+// to a PC that didn't have it (Envelope.AppArrived). It only says where the
+// app is: clicking it opens nothing (the app runs as administrator, and
+// only a catch opens it by itself; from the Start menu, Windows asks).
+const (
+	AppArrivedTitle = "ABA has an app now"
+	AppArrivedBody  = "Open ABA from the Start menu to see what's new. Your settings came along."
+)
 
 // ToastAlert is what a toast needs of a: no paths, no program details, no
 // autopsy. (The notify command runs as the person, and reads it from a

@@ -8,26 +8,62 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+
+	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 )
 
 // toastScript shows a notification with the title and body it finds in the
-// ABA_TOAST_TITLE and ABA_TOAST_BODY environment variables. It is the same
-// text every time, in plain sight on PowerShell's command line: what an alert
-// says reaches it only as data (XML text nodes, so nothing in it is markup or
-// code), never as part of the command.
+// ABA_TOAST_TITLE and ABA_TOAST_BODY environment variables, under the app ID
+// in ABA_TOAST_APP (who it's from) with the sound in ABA_TOAST_SOUND. It is
+// the same text every time, in plain sight on PowerShell's command line:
+// what an alert says reaches it only as data (XML text nodes and an
+// attribute's value, so nothing in it is markup or code), never as part of
+// the command.
 const toastScript = `[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]; ` +
 	`[void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]; ` +
 	`$x = New-Object Windows.Data.Xml.Dom.XmlDocument; ` +
-	`$x.LoadXml('<toast><visual><binding template=''ToastGeneric''><text/><text/></binding></visual><audio src=''ms-winsoundevent:Notification.Looping.Alarm2''/></toast>'); ` +
+	`$x.LoadXml('<toast><visual><binding template=''ToastGeneric''><text/><text/></binding></visual><audio/></toast>'); ` +
 	`$t = $x.GetElementsByTagName('text'); ` +
 	`[void]$t.Item(0).AppendChild($x.CreateTextNode($env:ABA_TOAST_TITLE)); ` +
 	`[void]$t.Item(1).AppendChild($x.CreateTextNode($env:ABA_TOAST_BODY)); ` +
-	`$id = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'; ` +
-	`[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show([Windows.UI.Notifications.ToastNotification]::new($x))`
+	`$x.GetElementsByTagName('audio').Item(0).SetAttribute('src', $env:ABA_TOAST_SOUND); ` +
+	`[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($env:ABA_TOAST_APP).Show([Windows.UI.Notifications.ToastNotification]::new($x))`
 
-// Toast shows a Windows notification (best effort, non-blocking).
-func Toast(title, body string) {
-	cmd := toastCmd(title, body)
+// The sounds a notification can make: a catch's alarm, or Windows' usual
+// chime for news.
+const (
+	soundAlarm = "ms-winsoundevent:Notification.Looping.Alarm2"
+	soundNote  = "ms-winsoundevent:Notification.Default"
+)
+
+// powershellAppID is who a notification is from when ABA's own app ID isn't
+// registered (an install from before, not refreshed yet): Windows always
+// shows PowerShell's.
+const powershellAppID = `{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe`
+
+// toastAppID is ABA's own app ID ("ABA" and its gem, registered by the
+// install: see install.registerToast) when it's there, else PowerShell's.
+func toastAppID() string {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Classes\AppUserModelId\`+paths.ToastAppID, registry.QUERY_VALUE)
+	if err != nil {
+		return powershellAppID
+	}
+	defer k.Close()
+	if name, _, err := k.GetStringValue("DisplayName"); err != nil || name == "" {
+		return powershellAppID
+	}
+	return paths.ToastAppID
+}
+
+// Toast shows a Windows notification about a catch (best effort, non-blocking).
+func Toast(title, body string) { toast(title, body, soundAlarm) }
+
+// Note shows a Windows notification that's only news (Windows' usual sound).
+func Note(title, body string) { toast(title, body, soundNote) }
+
+func toast(title, body, sound string) {
+	cmd := toastCmd(title, body, sound)
 	// PowerShell may print progress records; only a failed run is an error.
 	if out, err := toastRun(cmd); err != nil {
 		lastToastErr = fmt.Sprintf("%v %s", err, out)
@@ -35,9 +71,10 @@ func Toast(title, body string) {
 }
 
 // toastCmd is the PowerShell run that shows one notification.
-func toastCmd(title, body string) *exec.Cmd {
+func toastCmd(title, body, sound string) *exec.Cmd {
 	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", toastScript)
-	cmd.Env = append(os.Environ(), "ABA_TOAST_TITLE="+oneLine(title), "ABA_TOAST_BODY="+oneLine(body))
+	cmd.Env = append(os.Environ(), "ABA_TOAST_TITLE="+oneLine(title), "ABA_TOAST_BODY="+oneLine(body),
+		"ABA_TOAST_APP="+toastAppID(), "ABA_TOAST_SOUND="+sound)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	return cmd
 }
