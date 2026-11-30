@@ -11,8 +11,8 @@ func TestTourWords(t *testing.T) {
 		left []string
 		want string
 	}{
-		{tour.Items, "phone alerts, the clipboard and miner traps, ransomware undo, NetShield and updates"},
-		{[]string{tour.Undo}, "ransomware undo"},
+		{tour.Items, "phone alerts, the clipboard and miner traps, NetShield and updates"},
+		{[]string{"undo"}, ""}, // (an old install's: never asked)
 		{[]string{tour.Phone}, "phone alerts"},
 		{[]string{tour.Miners, tour.NetShield}, "the miner trap and NetShield"},
 		{[]string{tour.Clipboard}, "the clipboard bait"},
@@ -31,8 +31,7 @@ func TestStayOff(t *testing.T) {
 		left []string
 		want string
 	}{
-		{tour.Items, "phone alerts, the clipboard and miner traps, ransomware undo and NetShield stay off (turn them on with `aba configure`)"},
-		{[]string{tour.Undo}, "ransomware undo stays off (turn it on with `aba configure`)"},
+		{tour.Items, "phone alerts, the clipboard and miner traps and NetShield stay off (turn them on with `aba configure`)"},
 		{[]string{tour.NetShield, tour.Updates}, "NetShield stays off (turn it on with `aba configure`)"},
 		{[]string{tour.Phone}, "phone alerts stay off (turn them on with `aba configure`)"},
 	} {

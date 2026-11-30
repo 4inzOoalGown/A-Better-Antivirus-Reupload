@@ -1,8 +1,9 @@
 // The welcome tour: the first time ABA opens after it's installed (and from
 // Settings › Upkeep any time). Steps over the bait web: what ABA does,
 // phone alerts (a quick ntfy setup, optional), the clipboard and miner
-// traps, ransomware undo (where it works), NetShield's lists (where it
-// works), automatic updates, then the safe test with its live freeze.
+// traps, NetShield's lists (where it works), automatic updates, then the
+// safe test with its live freeze. Ransomware undo isn't in it: it uses disk
+// space, so it's something you turn on yourself, in Settings › Undo.
 //
 // Setup asks nothing: it leaves the extras off and the tour asks
 // (app.tourLeft(): what the install left, package tour). Those steps come
@@ -20,11 +21,11 @@ import { button, toggle, toast, field, said, words } from '../ui.js';
 import { checks } from './settings.js';
 import { kindIcon } from './netshield.js';
 import { t, tx, num, language } from '../i18n.js';
-import { host } from '../os.js';
 import { listLabel, listShort, listSays, listCaveat, listWarn, listKind, list } from '../words.js';
 
-const ALL_STEPS = ['web', 'phone', 'traps', 'undo', 'shield', 'updates', 'test'];
-let STEPS = ALL_STEPS.filter(x => x !== 'shield' && x !== 'undo');
+// (No ransomware undo step: it's something you turn on yourself, in Settings › Undo.)
+const ALL_STEPS = ['web', 'phone', 'traps', 'shield', 'updates', 'test'];
+let STEPS = ALL_STEPS.filter(x => x !== 'shield');
 
 // A topic nobody will guess (the ntfy topic works like a password).
 function newTopic() {
@@ -57,17 +58,18 @@ export function createWelcome(app) {
     [st, sn] = await Promise.all([app.bridge.settings().catch(() => null), app.bridge.snapshot().catch(() => null)]);
     topic.value = newTopic();
     owed = app.tourLeft().slice(); asked = owed.slice();
-    stage = { clipboard: true, miners: true, shield: true, undo: true,
+    stage = { clipboard: true, miners: true, shield: true,
       lists: new Set(st && st.netshield ? st.netshield.lists.filter(l => l.recommended).map(l => l.id) : ['malware', 'ads']) };
-    const has = { shield: !!(st && st.netshield && st.netshield.supported), undo: !!(st && st.undo && st.undo.supported) };
+    const has = { shield: !!(st && st.netshield && st.netshield.supported) };
     if (owed.length) {
       const trapsLeft = (asks('clipboard') && st && st.clipboard.supported) || (asks('miners') && st && st.miners.supported);
-      STEPS = ALL_STEPS.filter(x => ({ phone: asks('phone'), traps: trapsLeft, undo: asks('undo') && has.undo, shield: asks('netshield') && has.shield,
+      STEPS = ALL_STEPS.filter(x => ({ phone: asks('phone'), traps: trapsLeft, shield: asks('netshield') && has.shield,
         updates: asks('updates') && !!(st && st.update && st.update.updatable) })[x] ?? true);
       // (what this system has no step for isn't owed: there's nothing to turn on)
-      const stepFor = { phone: 'phone', clipboard: 'traps', miners: 'traps', undo: 'undo', netshield: 'shield', updates: 'updates' };
+      // (an old install's "undo" has no step: never asked, never owed)
+      const stepFor = { phone: 'phone', clipboard: 'traps', miners: 'traps', netshield: 'shield', updates: 'updates' };
       owed = owed.filter(it => STEPS.includes(stepFor[it]) && (stepFor[it] !== 'traps' || (st && st[it].supported)));
-    } else STEPS = ALL_STEPS.filter(x => (x !== 'shield' || has.shield) && (x !== 'undo' || has.undo));
+    } else STEPS = ALL_STEPS.filter(x => x !== 'shield' || has.shield);
     skip.textContent = owed.length ? t('wl.skipNow') : t('wl.skipTour');
     fill(dots, STEPS.map(() => h('li', h('i'))));
     el.hidden = false; document.body.classList.add('touring');
@@ -118,15 +120,12 @@ export function createWelcome(app) {
         done(it);
       }
     }
-    if (step === 'undo' && asks('undo')) {
-      if (!stage.undo || fail(await app.bridge.act('undo', '', 'on'), t('setup.undo'))) done('undo');
-    }
     if (step === 'shield' && asks('netshield')) {
       let ok = true;
       if (stage.shield) for (const id of stage.lists) ok = fail(await app.bridge.act('netshield-list', id, 'on'), t('setup.netshield')) && ok;
       if (ok) done('netshield');
     }
-    if (step === 'traps' || step === 'shield' || step === 'undo') { st = await app.bridge.settings().catch(() => st); app.reload('settings', true); app.refresh(); }
+    if (step === 'traps' || step === 'shield') { st = await app.bridge.settings().catch(() => st); app.reload('settings', true); app.refresh(); }
   }
   // What Next does on this step: turn on what it shows chosen, or just go on.
   function nextWords() {
@@ -134,8 +133,7 @@ export function createWelcome(app) {
     if (i === 0) return t('wl.showAround');
     const step = STEPS[i];
     const turnsOn = (step === 'traps' && ['clipboard', 'miners'].some(it => asks(it) && stage[it] && st && st[it].supported))
-      || (step === 'shield' && asks('netshield') && stage.shield && stage.lists.size > 0)
-      || (step === 'undo' && asks('undo') && stage.undo);
+      || (step === 'shield' && asks('netshield') && stage.shield && stage.lists.size > 0);
     return turnsOn ? t('wl.turnOnContinue') : t('wl.next');
   }
   const setNext = () => { nextB.querySelector('span').textContent = nextWords(); };
@@ -158,7 +156,7 @@ export function createWelcome(app) {
     count.textContent = t('wl.count', { i: i + 1, n: STEPS.length });
     backB.hidden = i === 0;
     setNext();
-    const s = { web, phone, traps, undo, shield, updates, test }[step]();
+    const s = { web, phone, traps, shield, updates, test }[step]();
     fill(body, s.body); fill(hero, s.hero || null);
     if (anim) { for (const x of [body, hero]) { x.classList.remove('in'); void x.offsetWidth; x.classList.add('in'); } }
     const first = body.querySelector('h2'); if (first) { first.tabIndex = -1; first.focus({ preventScroll: true }); }
@@ -216,22 +214,7 @@ export function createWelcome(app) {
     };
   }
 
-  /* ---- 4: ransomware undo ---- */
-  function undo() {
-    const u = st.undo;
-    const says = host.os === 'darwin' ? t('ud.saysMac') : t('ud.copySays', { h: u.everyHours, d: u.keepDays, cap: t('ud.pct', { n: u.capPercent }) });
-    const sw3 = asks('undo') ? staged(stage.undo, t('ud.title'), v => { stage.undo = v; })
-      : toggle(u.on, t('ud.title'), async on => { const ok = await sw('undo', t('setup.undo'))(on); draw(false); return ok; });
-    return {
-      body: [h('p.wl-kick', t('wl.recOn')), h('h2', t('wl.undoTitle')),
-        h('p.wl-text', t('wl.undoText')),
-        h('div.wl-trap', tile('history', COLORS.ice, 't-xl', { live: true }), h('div', h('b', t('ud.keepMine')), h('p', says + ' ' + t('wl.undoNever'))), sw3),
-        h('p.wl-or.wl-note', t('wl.undoNote')), asks('undo') ? pending() : null],
-      hero: h('div.wl-orbs', tile('history', COLORS.ice, 't-xl o1', { live: true }), tile('doc', COLORS.teal, 't-xl o2', { live: true }), tile('virus', COLORS.red, 't-xl o3', { live: true })),
-    };
-  }
-
-  /* ---- 5: NetShield ---- */
+  /* ---- 4: NetShield ---- */
   function shield() {
     const n = st.netshield;
     const setList = id => async on => {
@@ -267,7 +250,7 @@ export function createWelcome(app) {
     };
   }
 
-  /* ---- 6: updates ---- */
+  /* ---- 5: updates ---- */
   function updates() {
     const u = st && st.update;
     return {
@@ -279,7 +262,7 @@ export function createWelcome(app) {
     };
   }
 
-  /* ---- 7: the safe test ---- */
+  /* ---- 6: the safe test ---- */
   function test() {
     const run = h('button.play.big', { type: 'button', 'aria-label': t('test.run'), on: { click: () => close(() => app.runTest()) } }, line('play'));
     return {
