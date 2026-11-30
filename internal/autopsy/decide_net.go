@@ -88,6 +88,13 @@ func netCheck(f facts, reads []alerts.StoreRead, certain bool) netAnswer {
 		}
 		if okA {
 			ns := conv(after, true)
+			// A burst already under way when it first opened your data counts
+			// as after (it went on after), but from then on: "sent after it
+			// opened your data, at" a time before it did reads as a
+			// contradiction (doxbin.cy stub, lab 2026-11-30).
+			if ns.First.Before(n.from) {
+				ns.First = n.from
+			}
 			n.all = append(n.all, ns)
 			if f.busy[s.PID] {
 				busy = true
