@@ -10,7 +10,13 @@ builds:
     goos: [windows]
     goarch: [amd64, arm64]
     flags: [-trimpath]
-    ldflags: ["-s -w -X main.version={{.Tag}}"]
+    # The app's digest for each architecture (scripts/apphash, run by the
+    # workflow before GoReleaser): aba.exe installs only the aba-app.exe of
+    # its own release, whatever else is put next to it. A release fails here
+    # without them (GoReleaser refuses an unset .Env), and installer/build
+    # checks GoReleaser's own app builds match.
+    ldflags:
+      - "-s -w -X main.version={{.Tag}} -X github.com/vulnix0x4/a-better-antivirus/internal/install.appSHA256=amd64:{{ .Env.ABA_APP_SHA256_AMD64 }},arm64:{{ .Env.ABA_APP_SHA256_ARM64 }}"
     # ABA-Setup.exe, the click-through installer, carries both aba.exe files
     # (and both aba-app.exe files, below).
     # Each build hands its finished binary to installer/build; the last of the

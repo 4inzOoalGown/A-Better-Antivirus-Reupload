@@ -40,10 +40,10 @@ func TestRecentLinux(t *testing.T) {
 	os.WriteFile(kdeMine, []byte("[Desktop Entry]\nType=Link\nURL[$e]=file://"+mine+"\n"), 0o600)
 
 	idx := map[string]string{bait: "desktop-passwords"}
-	if n, where := RecentHits(u, idx); n != 2 || where == "" {
-		t.Fatalf("RecentHits = %d, %q; want 2", n, where)
+	if hits := RecentToBaits(u, idx); len(hits) != 2 {
+		t.Fatalf("RecentToBaits = %q; want 2", hits)
 	}
-	removed := CleanRecentFor(u, idx)
+	removed := CleanRecent(u, idx)
 	if len(removed) != 2 {
 		t.Errorf("removed %v", removed)
 	}
@@ -60,15 +60,15 @@ func TestRecentLinux(t *testing.T) {
 	if _, err := os.Lstat(kdeMine); err != nil {
 		t.Error("the KDE entry for your own file went")
 	}
-	if n, _ := RecentHits(u, idx); n != 0 {
-		t.Errorf("after cleaning: %d", n)
+	if hits := RecentToBaits(u, idx); len(hits) != 0 {
+		t.Errorf("after cleaning: %q", hits)
 	}
 	// A link in the list's place isn't followed.
 	other := filepath.Join(t.TempDir(), "elsewhere.xbel")
 	os.WriteFile(other, []byte(xbel), 0o600)
 	os.Remove(filepath.Join(u.LocalAppData, "recently-used.xbel"))
 	os.Symlink(other, filepath.Join(u.LocalAppData, "recently-used.xbel"))
-	CleanRecentFor(u, idx)
+	CleanRecent(u, idx)
 	if b, _ := os.ReadFile(other); !strings.Contains(string(b), "passwords") {
 		t.Error("followed a link to rewrite another file")
 	}
@@ -129,8 +129,8 @@ func TestRecentDoesNotOpenDevices(t *testing.T) {
 	u := config.UserInfo{SID: strconv.Itoa(os.Getuid()), Profile: home, LocalAppData: share}
 	done := make(chan bool)
 	go func() {
-		RecentHits(u, map[string]string{"/x": "b"})
-		CleanRecentFor(u, map[string]string{"/x": "b"})
+		RecentToBaits(u, map[string]string{"/x": "b"})
+		CleanRecent(u, map[string]string{"/x": "b"})
 		close(done)
 	}()
 	select {

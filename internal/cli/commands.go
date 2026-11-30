@@ -27,6 +27,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/install"
 	"github.com/vulnix0x4/a-better-antivirus/internal/notify"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
+	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/report"
@@ -386,15 +387,7 @@ func runTest() error {
 	if err != nil {
 		return err
 	}
-	defer func() {
-		reader.Close()
-		for i := 0; i < 20; i++ { // the file can linger for a moment after the process ends
-			if _, err := os.Stat(reader.Path); err != nil || os.Remove(reader.Path) == nil {
-				return
-			}
-			time.Sleep(250 * time.Millisecond)
-		}
-	}()
+	defer reader.Close() // (deletes its file through its handle, never by name)
 	pid := reader.PID
 	tr, _ := json.Marshal(engine.TestRequest{PID: pid, Nonce: strconv.Itoa(int(pid)), Since: time.Now()})
 	if err := os.WriteFile(paths.TestFile(), tr, 0o644); err != nil {
@@ -435,6 +428,26 @@ func runTest() error {
 	}
 	fmt.Print(renderTestResult(found, phone))
 	return nil
+}
+
+// signedByMicrosoftCmd: `aba signed-by-microsoft <file>` exits 0 only if
+// file is code-signed by Microsoft, with a chain to one of Microsoft's own
+// roots and not revoked (provenance.VerifyMicrosoft). ABA-Setup.exe runs it
+// (with the aba.exe it has just installed) on the WebView2 installer it
+// downloads, before it starts that installer as administrator.
+func signedByMicrosoftCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:    "signed-by-microsoft <file>",
+		Hidden: true,
+		Args:   cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := provenance.VerifyMicrosoft(args[0]); err != nil {
+				return fmt.Errorf("%s isn't signed by Microsoft: %w", args[0], err)
+			}
+			fmt.Println("signed by Microsoft")
+			return nil
+		},
+	}
 }
 
 func testReaderCmd() *cobra.Command {

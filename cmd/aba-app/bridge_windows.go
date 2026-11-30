@@ -144,10 +144,17 @@ func (p *API) Act(kind, id, arg string) appapi.Result {
 			return appapi.Result{OK: false, Message: "Couldn't show it: " + err.Error()}
 		}
 	}
+	if kind == appapi.ActUninstall {
+		trace("uninstall: ok %v", res.OK)
+	}
 	if kind == appapi.ActUninstall && res.OK {
-		// ABA is gone: so is the app, once the page has said so.
+		// ABA is gone: so is the app, once the page has said so (the links
+		// were shown above: showPrivate waits for OK). The uninstall left
+		// this app open for that (--from-app) and its browser data to it.
+		p.a.uninstalled.Store(true)
 		go func() {
 			time.Sleep(8 * time.Second)
+			trace("uninstall: closing the app")
 			runtime.Quit(p.a.ctx)
 		}()
 	}

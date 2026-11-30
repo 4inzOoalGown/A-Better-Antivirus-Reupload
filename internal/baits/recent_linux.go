@@ -96,6 +96,18 @@ func xbelWithout(b []byte, want map[string]bool) ([]byte, int) {
 	return out, n
 }
 
+// xbelHits lists the files want has that the list b names.
+func xbelHits(b []byte, want map[string]bool) ([]string, int) {
+	var out []string
+	for _, m := range bookmarkRE.FindAllSubmatch(b, -1) {
+		href := strings.NewReplacer("&amp;", "&", "&quot;", `"`, "&apos;", "'", "&lt;", "<", "&gt;", ">").Replace(string(m[1]))
+		if p := fileURLPath(href); p != "" && want[paths.Key(p)] {
+			out = append(out, p)
+		}
+	}
+	return out, len(out)
+}
+
 // kdeTarget is the file a KDE RecentDocuments entry points at.
 func kdeTarget(b []byte) string {
 	sc := bufio.NewScanner(bytes.NewReader(b))
@@ -121,20 +133,20 @@ func wanted(baitPaths map[string]string) map[string]bool {
 	return want
 }
 
-// RecentHits counts the entries in the desktop's recent-files lists that
-// point at baits, and names where they are ("" when this system keeps no
-// such list).
-func RecentHits(u config.UserInfo, baitPaths map[string]string) (int, string) {
+// RecentToBaits lists the entries in the desktop's recent-files lists that
+// point at baits (an entry of recently-used.xbel is named by the list, with
+// the bait after it).
+func RecentToBaits(u config.UserInfo, baitPaths map[string]string) (hits []string) {
 	want := wanted(baitPaths)
-	n := 0
-	where := ""
 	// Read with the rights of whoever the lists belong to (see asOwner): ABA
 	// is root here, the folders are theirs to point anywhere.
 	if x := xbelFile(u); x != "" {
 		asOwner(x, func() {
 			if b, _, err := readPlain(x, 64<<20); err == nil {
-				where = x
-				_, n = xbelWithout(b, want)
+				out, _ := xbelHits(b, want)
+				for _, p := range out {
+					hits = append(hits, x+": "+p)
+				}
 			}
 		})
 	}
@@ -144,23 +156,21 @@ func RecentHits(u config.UserInfo, baitPaths map[string]string) (int, string) {
 			if err != nil {
 				return
 			}
-			if where == "" {
-				where = d
-			}
 			for _, e := range entries {
-				if b, _, err := readPlain(filepath.Join(d, e.Name()), 1<<20); err == nil && want[paths.Key(kdeTarget(b))] {
-					n++
+				p := filepath.Join(d, e.Name())
+				if b, _, err := readPlain(p, 1<<20); err == nil && want[paths.Key(kdeTarget(b))] {
+					hits = append(hits, p)
 				}
 			}
 		})
 	}
-	return n, where
+	return hits
 }
 
-// CleanRecentFor takes baits out of the desktop's recent-files lists, with
+// CleanRecent takes baits out of the desktop's recent-files lists, with
 // the person's own rights (the lists are theirs: see asPerson). It returns
 // what it changed.
-func CleanRecentFor(u config.UserInfo, baitPaths map[string]string) (removed []string) {
+func CleanRecent(u config.UserInfo, baitPaths map[string]string) (removed []string) {
 	want := wanted(baitPaths)
 	if x := xbelFile(u); x != "" {
 		asPerson(u, x, func() {
