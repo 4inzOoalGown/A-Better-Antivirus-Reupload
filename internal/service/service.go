@@ -738,3 +738,10 @@ func (s *server) safe(name string, fn func()) {
 	}()
 	fn()
 }
+
+// formerCopy is a file that was a bait, moved away (see formerCopies).
+type formerCopy struct {
+	id     string
+	where  string // its path now ("" if it's gone)
+	exists bool   // false: deleted for good
+}

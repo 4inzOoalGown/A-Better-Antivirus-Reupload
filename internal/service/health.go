@@ -11,6 +11,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/netguard"
+	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/people"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 )
@@ -56,6 +57,7 @@ func (s *server) healthCheck(startup bool) {
 	// 2. Baits.
 	var retire []string
 	var raised []func()
+	formerIDs := map[string]string{} // bait files moved away: file ID -> bait path
 	g := (*baits.Gen)(nil)
 	ok, total := 0, 0
 	// Work on a snapshot: checking and repairing ~40 files is slow (each open
@@ -196,17 +198,41 @@ func (s *server) healthCheck(startup bool) {
 			}
 			bs.Status, bs.StatusNote = "ok", "repaired "+time.Now().Format("Jan 2 15:04")
 			ok++
-			if kind == alerts.KindBaitMissing && s.eng.OwnDeleted(id) {
-				// You deleted or renamed it yourself, in the file manager: put
-				// back without a word (the delete is in the history).
-				s.log.Printf("bait %s: put back (its person deleted or renamed it in the file manager)", id)
-				bs.StatusNote = "put back " + time.Now().Format("Jan 2 15:04") + " after you deleted or renamed it"
+			// Where the files that disappeared went: a file moved away is
+			// still the bait to read (see FormerFileIDs).
+			var movedTo []string
+			followed := false
+			for _, p := range probs {
+				if p.Kind != "missing" {
+					continue
+				}
+				for _, c := range s.formerCopies(p.File) {
+					followed = true
+					formerIDs[c.id] = p.File
+					if c.exists && !paths.InRecycleBin(c.where) {
+						movedTo = append(movedTo, c.where)
+					}
+				}
+			}
+			own := kind == alerts.KindBaitMissing && s.eng.OwnDeleted(id)
+			if own && followed && len(movedTo) == 0 {
+				// You deleted it yourself, in Explorer, for good or to the
+				// Recycle Bin: put back without a word (the delete is in the
+				// history).
+				s.log.Printf("bait %s: put back (its person deleted it in Explorer)", id)
+				bs.StatusNote = "put back " + time.Now().Format("Jan 2 15:04") + " after you deleted it"
 				continue
 			}
+			summary := "ABA restored it. If you didn't delete or edit it, something else did."
+			if len(movedTo) > 0 && kind == alerts.KindBaitMissing {
+				title = "A bait was moved: " + bs.Name
+				summary = "ABA put a new one in its place. The moved file is now " + movedTo[0] + ": reading it there is still caught. If you didn't move it, something else did (a program can have Explorer move files for it)."
+				hits = append(hits, alerts.BaitHit{ID: id, Name: bs.Name, Path: movedTo[0], Access: "moved", Time: time.Now()})
+			}
 			if kind != "" && !startup {
-				k, t, h := kind, title, hits
+				k, t, h, sm := kind, title, hits, summary
 				raised = append(raised, func() {
-					s.eng.SystemAlert(k, config.TierWarn, t, "ABA restored it. If you didn't delete or edit it, something else did.", h)
+					s.eng.SystemAlert(k, config.TierWarn, t, sm, h)
 				})
 			}
 		}
@@ -219,6 +245,9 @@ func (s *server) healthCheck(startup bool) {
 	}
 	checked := st
 	config.UpdateState(func(st *config.State) error {
+		for fid, p := range formerIDs {
+			st.KeepFormerID(fid, p)
+		}
 		for id, bs := range checked.Baits {
 			// Skip baits added, removed or replaced while we were checking.
 			if cur := st.Baits[id]; cur != nil && cur.CreatedAt.Equal(bs.CreatedAt) {

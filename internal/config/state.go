@@ -38,6 +38,16 @@ type State struct {
 	// happens to the settings, every bait on record can still be put right
 	// or taken away through its own person's folders (see OwnerOf).
 	BaitOwners map[string]UserInfo `json:"baitOwners,omitempty"`
+	// FormerFileIDs are baits that were moved away (Windows file ID -> the
+	// bait's path): the moved file is still the bait as far as reading it
+	// goes, wherever it is now (the Recycle Bin, another folder), so reading
+	// it later is caught like reading the bait. Capped (see KeepFormerID).
+	FormerFileIDs map[string]string `json:"formerFileIds,omitempty"`
+	// Protected is whom this install protects (a SID; a user ID on Linux and
+	// macOS), set by setup: on a first install and when protection is moved
+	// to someone else on purpose. Empty on installs from before it was kept
+	// (see install.Person).
+	Protected string `json:"protected,omitempty"`
 }
 
 // UpdateStatus records what the auto-updater last did.
@@ -100,6 +110,23 @@ func (st *State) RecordOwner(u UserInfo) {
 			delete(st.BaitOwners, sid)
 		}
 	}
+}
+
+// maxFormerIDs is how many moved-away bait files are remembered.
+const maxFormerIDs = 256
+
+// KeepFormerID remembers a moved-away bait file (see FormerFileIDs).
+func (st *State) KeepFormerID(id, baitPath string) {
+	if st.FormerFileIDs == nil {
+		st.FormerFileIDs = map[string]string{}
+	}
+	for k := range st.FormerFileIDs {
+		if len(st.FormerFileIDs) < maxFormerIDs {
+			break
+		}
+		delete(st.FormerFileIDs, k)
+	}
+	st.FormerFileIDs[id] = baitPath
 }
 
 type BaitFile struct {
