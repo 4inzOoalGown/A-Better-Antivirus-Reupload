@@ -87,6 +87,7 @@ func newServer(echo bool) *server {
 	if _, err := os.Stat(s.cliExe); err != nil {
 		s.cliExe = exe // dev builds: one binary
 	}
+	s.undoKick = make(chan struct{}, 1)
 	s.eng = engine.New(s, uint32(os.Getpid()))
 	s.rec = recorder.New()
 	s.netRec = netrec.New()
@@ -137,11 +138,9 @@ func (s *server) reload() error {
 	s.netShield(cfg)
 	s.baitsChanged(st)
 	s.syncRecorder(st)
-	if s.undoKick != nil {
-		select {
-		case s.undoKick <- struct{}{}:
-		default:
-		}
+	select { // ransomware undo looks again (settings changed)
+	case s.undoKick <- struct{}{}:
+	default:
 	}
 	return nil
 }
