@@ -52,6 +52,13 @@ func NewScanner() *Scanner {
 // address kept.
 const overlap = 512
 
+// webhookTokenLen is how long a Discord webhook's token is.
+const webhookTokenLen = 68
+
+// maxRun is how far a run of address characters is read to find where the
+// address in it ends.
+const maxRun = 4096
+
 // maxURL is the longest web address kept.
 const maxURL = 300
 
@@ -161,9 +168,20 @@ func urlChar(c byte) bool {
 
 // urlAt reads a web address starting at b[at:] ("http…").
 func urlAt(b []byte, at int, wide bool) (kind, v string, end int) {
-	raw, end := narrow(b, at, wide, maxURL+1, urlChar)
+	clipped := false
+	raw, end := narrow(b, at, wide, maxRun, urlChar)
 	if len(raw) > maxURL {
-		return "", "", end
+		// Longer than any address: strings packed back to back with nothing
+		// between them (a Go program's are). The next address starts a new
+		// string; the first one ends there.
+		if j := strings.Index(raw[min(len(raw), 8):], "http"); j >= 0 {
+			raw = raw[:8+j]
+		}
+		if len(raw) > maxURL {
+			// Still: only a webhook or a bot at its start is taken (their
+			// tokens have a known shape and length), never a web address.
+			raw, clipped = raw[:maxURL], true
+		}
 	}
 	raw = strings.TrimRight(raw, ".,;:)]")
 	if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
@@ -177,8 +195,24 @@ func urlAt(b []byte, at int, wide bool) (kind, v string, end int) {
 	switch {
 	case (host == "discord.com" || host == "discordapp.com" || host == "canary.discord.com" || host == "ptb.discord.com") && strings.HasPrefix(u.Path, "/api/webhooks/"):
 		parts := strings.Split(strings.TrimPrefix(u.Path, "/api/webhooks/"), "/")
-		if len(parts) >= 2 && allDigits(parts[0]) && len(parts[1]) >= 20 {
-			return KindDiscord, "https://" + host + "/api/webhooks/" + parts[0] + "/" + parts[1], end
+		if len(parts) >= 2 && allDigits(parts[0]) {
+			// The token: its own characters only, and no more than a
+			// webhook token is long. A program's strings often sit back to
+			// back with nothing between them (Go's do): the next one would
+			// otherwise run on into the token.
+			tok := parts[1]
+			for i := 0; i < len(tok); i++ {
+				if c := tok[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+					tok = tok[:i]
+					break
+				}
+			}
+			if len(tok) > webhookTokenLen {
+				tok = tok[:webhookTokenLen]
+			}
+			if len(tok) >= 20 {
+				return KindDiscord, "https://" + host + "/api/webhooks/" + parts[0] + "/" + tok, end
+			}
 		}
 		return "", "", end
 	case host == "api.telegram.org" && strings.HasPrefix(u.Path, "/bot"):
@@ -188,7 +222,7 @@ func urlAt(b []byte, at int, wide bool) (kind, v string, end int) {
 		}
 		return "", "", end
 	}
-	if boilerplate(host) {
+	if clipped || boilerplate(host) {
 		return "", "", end
 	}
 	return KindURL, raw, end
