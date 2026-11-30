@@ -22,6 +22,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"regexp"
+
+	"github.com/vulnix0x4/a-better-antivirus/internal/whatsnew"
 )
 
 // The requests.
@@ -41,6 +43,8 @@ const (
 	OpShown       = "shown"   // the app showed alert ID
 	OpWelcomeDone = "welcome-done"
 	OpSetupLeft   = "setup-left" // Left
+	// OpWhatsNewSeen: the "What's new" card showed these items (IDs).
+	OpWhatsNewSeen = "whats-new-seen"
 )
 
 // Request is one request: its op and what that op takes.
@@ -51,6 +55,7 @@ type Request struct {
 	Kind   string   `json:"kind,omitempty"`
 	Arg    string   `json:"arg,omitempty"`
 	Left   []string `json:"left,omitempty"`
+	IDs    []string `json:"ids,omitempty"` // whats-new-seen
 	UID    *uint32  `json:"uid,omitempty"` // mint
 }
 
@@ -72,6 +77,9 @@ type Info struct {
 	Version string   `json:"version"`
 	Tour    []string `json:"tour"`
 	Welcome bool     `json:"welcome"` // the welcome tour comes up by itself now
+	// WhatsNew: the "What's new" card's items (package whatsnew), with a
+	// grant; never with the welcome tour.
+	WhatsNew []whatsnew.Item `json:"whatsNew"`
 }
 
 // Reveal is OpAct's result for phone-reveal: shown by the app in a window

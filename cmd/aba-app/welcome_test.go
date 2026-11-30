@@ -6,9 +6,6 @@ import (
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/vulnix0x4/a-better-antivirus/internal/appapi"
-	"github.com/vulnix0x4/a-better-antivirus/internal/whatsnew"
 )
 
 func TestWelcomeMarker(t *testing.T) {
@@ -50,26 +47,5 @@ func TestStillOwed(t *testing.T) {
 	}
 	if got := stillOwed(owed, nil); len(got) != 0 {
 		t.Fatalf("got %v", got)
-	}
-}
-
-// The welcome tour and "What's new" never come up together: while the tour
-// is owed, the card has nothing; NetShield's item follows Settings.
-func TestWhatsNewNeverWithTheTour(t *testing.T) {
-	ns := &appapi.NetShieldView{Supported: true, Lists: []appapi.NetShieldList{{ID: "malware", Label: "Malware"}, {ID: "ads", Label: "Ads"}}}
-	if show, pass := whatsNewFor("v0.11.0", true, whatsnew.State{}, ns); len(show) != 0 || len(pass) != 0 {
-		t.Fatalf("with the tour: %v %v", show, pass)
-	}
-	show, _ := whatsNewFor("v0.11.0", false, whatsnew.State{}, ns)
-	if len(show) != 2 || show[1].Action == nil || len(show[1].Action.Choices) != 2 {
-		t.Fatalf("updated, NetShield off: %+v", show)
-	}
-	ns.On = true
-	show, pass := whatsNewFor("v0.11.0", false, whatsnew.State{}, ns)
-	if len(show) != 1 || show[0].ID != "app" || !slices.Equal(pass, []string{"netshield"}) {
-		t.Fatalf("NetShield on already: %+v %v", show, pass)
-	}
-	if show, _ := whatsNewFor("v0.11.0", false, whatsnew.State{}, nil); len(show) != 1 {
-		t.Fatalf("settings unreadable: only what doesn't depend on them, got %d", len(show))
 	}
 }

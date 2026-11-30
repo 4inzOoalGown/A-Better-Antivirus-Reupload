@@ -102,6 +102,10 @@ func TestVersionGating(t *testing.T) {
 		{"v0.12.0", "v0.11.0", []string{}},
 		{"v0.12.0", "v0.10.2", []string{"app", "netshield"}}, // first installed before them
 		{"v0.12.0", "garbage", []string{"app", "netshield"}},
+		// first installed from a pre-release of the version they came in: still news
+		// (what the pre-release itself had is in its seen list)
+		{"v0.10.3", "v0.10.3-rc1", []string{"app", "netshield"}},
+		{"v0.10.4", "v0.10.4-rc1", []string{}},
 	} {
 		show, _ := Due(tc.version, State{Base: tc.base}, nsOff)
 		if got := ids(show); !slices.Equal(got, tc.want) {
@@ -110,6 +114,15 @@ func TestVersionGating(t *testing.T) {
 	}
 	if !reached("v1.0.0", "v0.99.99") || reached("v0.9.9", "v0.10.0") || !hadAtStart("v0.10.3", "v0.10.3") {
 		t.Error("compare")
+	}
+	if hadAtStart("v0.10.3-rc1", "v0.10.3") || !hadAtStart("v0.10.3-rc2", "v0.10.3-rc1") || hadAtStart("v0.10.3-rc1", "v0.10.3-rc2") || !hadAtStart("v0.10.3", "v0.10.3-rc1") || !hadAtStart("v0.10.3-rc10", "v0.10.3-rc2") {
+		t.Error("pre-release compare")
+	}
+	// A pre-release first install keeps its exact version.
+	p := filepath.Join(t.TempDir(), "w.json")
+	MarkFreshAt(p, "v0.11.0-rc1", time.Now())
+	if b := LoadAt(p).Base; b != "v0.11.0-rc1" {
+		t.Errorf("base %q", b)
 	}
 }
 
@@ -251,5 +264,28 @@ func TestPageFixture(t *testing.T) {
 	}
 	if !bytes.Equal(bytes.ReplaceAll(want, []byte("\r\n"), []byte("\n")), got) {
 		t.Errorf("%s is out of date: go test ./internal/whatsnew -update", file)
+	}
+}
+
+// The welcome tour and "What's new" never come up together; what doesn't
+// apply is remembered as seen.
+func TestCardNeverWithTheTour(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "whats-new.json")
+	ns := &NetShieldFacts{Supported: true, Lists: nsOff.NetShield.Lists}
+	if show := CardAt(p, "v0.11.0", true, ns, time.Now()); len(show) != 0 {
+		t.Fatalf("with the tour: %v", ids(show))
+	}
+	if _, err := os.Lstat(p); err == nil {
+		t.Fatal("the tour's turn wrote the seen list")
+	}
+	on := &NetShieldFacts{Supported: true, On: true}
+	if show := CardAt(p, "v0.11.0", false, on, time.Now()); !slices.Equal(ids(show), []string{"app"}) {
+		t.Fatalf("NetShield on: %v", ids(show))
+	}
+	if st := LoadAt(p); !slices.Equal(st.Seen, []string{"netshield"}) {
+		t.Fatalf("passed over, not remembered: %v", st.Seen)
+	}
+	if show := CardAt(p, "v0.11.0", false, nil, time.Now()); !slices.Equal(ids(show), []string{"app"}) {
+		t.Fatalf("settings unreadable: %v", ids(show))
 	}
 }

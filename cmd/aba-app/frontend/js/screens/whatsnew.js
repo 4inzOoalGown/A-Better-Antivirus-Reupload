@@ -11,6 +11,7 @@ import { h, $, fill } from '../dom.js';
 import { tile, line, COLORS } from '../icons.js';
 import { button, tick, toast } from '../ui.js';
 import { kindIcon, short } from './netshield.js';
+import { PC } from '../os.js';
 
 const color = c => COLORS[c] || COLORS.green;
 
@@ -73,13 +74,13 @@ export function createWhatsNew(app) {
 
   function item(it) {
     const c = color(it.color);
-    const parts = [h('p.wl-kick', it.kicker || 'New'), h('h2', it.title), h('p.wn-text', it.text)];
+    const parts = [h('p.wl-kick', it.kicker || 'New'), h('h2', PC(it.title)), h('p.wn-text', PC(it.text))];
     let foot;
     if (Array.isArray(it.points) && it.points.length) {
-      parts.push(h('ul.wn-points', it.points.map(p => h('li', tile(p.icon, COLORS.green, 't-lg', { live: true }), h('div', h('b', p.title), h('span', p.text))))));
+      parts.push(h('ul.wn-points', it.points.map(p => h('li', tile(p.icon, COLORS.green, 't-lg', { live: true }), h('div', h('b', p.title), h('span', PC(p.text)))))));
     }
     const a = it.action;
-    const note = it.note ? h('p.wn-fine', it.note) : null;
+    const note = it.note ? h('p.wn-fine', PC(it.note)) : null;
     if (a && typeof a.kind === 'string') {
       const choices = Array.isArray(a.choices) ? a.choices.map(ch => ({ ...ch, on: !!ch.on })) : [];
       const go = button(a.label || 'Turn on', { cls: 'sm primary', onClick: async () => {

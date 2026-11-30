@@ -1114,7 +1114,7 @@ func notifyCmd() *cobra.Command {
 				}
 			}
 			if env.AppArrived {
-				notify.Note(notify.AppArrivedTitle, notify.AppArrivedBody)
+				notify.Note(notify.AppArrivedTitle, notify.AppArrivedBody())
 				time.Sleep(3 * time.Second) // let the toast process start before we exit
 				return nil
 			}

@@ -176,3 +176,17 @@ test('whats-new: fits a small window', async () => {
   assert.ok(r[0] >= 0 && r[1] <= r[5] && r[2] >= 0 && r[3] <= r[4], 'card inside the window: ' + r);
   await o.done();
 });
+
+test('whats-new: on a Mac and on Linux, the same card in their words', async () => {
+  for (const [os, word] of [['darwin', 'Mac'], ['linux', 'computer']]) {
+    const o = await open('whatsnew=1&os=' + os);
+    await o.shown();
+    await o.click('Next');
+    const t = await o.card().innerText();
+    assert.match(t, new RegExp('every app on this ' + word));
+    assert.doesNotMatch(t, /\bPC\b/);
+    await o.click('Turn on');
+    assert.deepEqual(await o.calls(['Act']), ['Act netshield-list malware on', 'Act netshield-list ads on']);
+    await o.done();
+  }
+});

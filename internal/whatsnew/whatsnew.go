@@ -321,17 +321,60 @@ func reached(version, since string) bool {
 	return !ok || cmp(v, s) >= 0
 }
 
-// hadAtStart: the first install's version base had since already.
+// hadAtStart: the first install's version base had since already. A
+// pre-release comes before its release (v0.11.0-rc1 < v0.11.0): an item
+// added to v0.11.0 after that pre-release is still news to it. (What the
+// pre-release itself had is in the seen list.)
 func hadAtStart(base, since string) bool {
 	b, ok := parse(base)
 	if !ok {
 		return false
 	}
 	s, ok := parse(since)
-	return ok && cmp(b, s) >= 0
+	if !ok {
+		return false
+	}
+	if c := cmp(b, s); c != 0 {
+		return c > 0
+	}
+	return !prerelease(base) || prerelease(since) && preCmp(preTag(base), preTag(since)) >= 0
 }
 
-// parse reads vX.Y.Z (a pre-release such as v1.2.3-rc1 counts as v1.2.3).
+// preCmp compares pre-release tags, numbers as numbers (rc10 after rc2).
+func preCmp(a, b string) int {
+	split := func(t string) (string, int, bool) {
+		i := len(t)
+		for i > 0 && t[i-1] >= '0' && t[i-1] <= '9' {
+			i--
+		}
+		n, err := strconv.Atoi(t[i:])
+		return t[:i], n, err == nil
+	}
+	pa, na, oka := split(a)
+	pb, nb, okb := split(b)
+	if oka && okb && pa == pb {
+		return cmp([3]int{na}, [3]int{nb})
+	}
+	return strings.Compare(a, b)
+}
+
+func prerelease(v string) bool { return preTag(v) != "" }
+
+// preTag is v's pre-release part ("rc1" of v1.2.3-rc1), "" for a release.
+func preTag(v string) string {
+	v = strings.TrimSpace(v)
+	if i := strings.IndexByte(v, '+'); i >= 0 {
+		v = v[:i]
+	}
+	if i := strings.IndexByte(v, '-'); i >= 0 {
+		return v[i+1:]
+	}
+	return ""
+}
+
+// parse reads vX.Y.Z (a pre-release such as v1.2.3-rc1 counts as v1.2.3
+// here: running one shows that release's items; see hadAtStart for the
+// first install's version).
 func parse(v string) ([3]int, bool) {
 	var out [3]int
 	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
@@ -362,4 +405,23 @@ func cmp(a, b [3]int) int {
 		}
 	}
 	return 0
+}
+
+// Card is what the app's "What's new" card shows now, for running version
+// (the app's Info): nothing while the welcome tour is owed (it shows the app
+// as it is; once it's done, everything up to now counts as seen). What
+// doesn't apply here (NetShield is on already, or this system has none) is
+// remembered as seen without being shown, so it isn't news later either.
+func Card(version string, welcome bool, ns *NetShieldFacts) []Item {
+	return CardAt(paths.WhatsNewFile(), version, welcome, ns, time.Now())
+}
+
+// CardAt is Card with the seen list at path.
+func CardAt(path, version string, welcome bool, ns *NetShieldFacts, now time.Time) []Item {
+	if welcome {
+		return []Item{}
+	}
+	show, pass := Due(version, LoadAt(path), Facts{NetShield: ns})
+	MarkSeenAt(path, pass, now) // (best effort: if it fails, it's passed over again next time)
+	return show
 }

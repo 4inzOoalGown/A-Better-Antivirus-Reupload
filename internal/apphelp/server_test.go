@@ -10,12 +10,14 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/appapi"
+	"github.com/vulnix0x4/a-better-antivirus/internal/whatsnew"
 )
 
 const appExe = "/opt/aba/aba-app"
@@ -32,6 +34,7 @@ type rig struct {
 	output   string
 	left     []string
 	welcomed bool
+	news     []string // the "What's new" items not seen yet
 }
 
 func newRig(t *testing.T) *rig {
@@ -80,6 +83,24 @@ func newRig(t *testing.T) *rig {
 			Write:        func(l []string) error { r.mu.Lock(); defer r.mu.Unlock(); r.left = l; return nil },
 			Welcomed:     func() bool { r.mu.Lock(); defer r.mu.Unlock(); return r.welcomed },
 			MarkWelcomed: func() error { r.mu.Lock(); defer r.mu.Unlock(); r.welcomed = true; return nil },
+		},
+		WhatsNew: func(version string, welcome bool) []whatsnew.Item {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			out := []whatsnew.Item{}
+			if welcome {
+				return out
+			}
+			for _, id := range r.news {
+				out = append(out, whatsnew.Item{ID: id, Title: id})
+			}
+			return out
+		},
+		WhatsNewSeen: func(ids []string) error {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.news = slices.DeleteFunc(r.news, func(id string) bool { return slices.Contains(ids, id) })
+			return nil
 		},
 	}
 	ln, err := r.s.Listen()
@@ -142,13 +163,13 @@ func TestNoTicketOnlyLocked(t *testing.T) {
 	r.as(app)
 	c := r.client("")
 	in, err := c.Info()
-	if err != nil || in.Full {
+	if err != nil || in.Full || len(in.WhatsNew) != 0 {
 		t.Fatalf("info without a ticket: %+v %v", in, err)
 	}
 	if _, err := c.Raw(Request{Op: OpLocked}); err != nil {
 		t.Errorf("locked: %v", err)
 	}
-	for _, op := range []string{OpSnapshot, OpAlert, OpHistory, OpBaits, OpSettings, OpCatalog, OpTrusted, OpPending, OpWelcomeDone, OpSetupLeft} {
+	for _, op := range []string{OpSnapshot, OpAlert, OpHistory, OpBaits, OpSettings, OpCatalog, OpTrusted, OpPending, OpWelcomeDone, OpSetupLeft, OpWhatsNewSeen} {
 		if _, err := c.Raw(Request{Op: op}); err == nil || !strings.Contains(err.Error(), "administrator") {
 			t.Errorf("%s without a ticket: %v", op, err)
 		}
@@ -499,5 +520,48 @@ func TestSlowRequestDropped(t *testing.T) {
 	nc.Read(buf) // nothing sent: the service gives up on it
 	if d := time.Since(start); d > 4*time.Second {
 		t.Errorf("a silent connection was held %v", d)
+	}
+}
+
+// "What's new" on macOS and Linux: with a grant only, never with the tour;
+// seen is remembered by the service.
+func TestWhatsNew(t *testing.T) {
+	r := newRig(t)
+	r.mu.Lock()
+	r.news = []string{"app", "netshield"}
+	r.left = []string{"phone"}
+	r.mu.Unlock()
+	tk := r.mint(501)
+	r.as(app)
+	c := r.client(tk)
+	if in, _ := c.Info(); !in.Welcome || len(in.WhatsNew) != 0 {
+		t.Fatalf("with the tour: %+v", in)
+	}
+	// The tour seen: everything up to now counts as seen as well.
+	if err := c.Get(Request{Op: OpWelcomeDone}, nil); err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	news := slices.Clone(r.news)
+	r.mu.Unlock()
+	if len(news) != 0 {
+		t.Fatalf("after the tour: %v", news)
+	}
+	r.mu.Lock()
+	r.news, r.left = []string{"app", "netshield"}, nil
+	r.mu.Unlock()
+	in, _ := c.Info()
+	if len(in.WhatsNew) != 2 || in.WhatsNew[0].ID != "app" {
+		t.Fatalf("updated: %+v", in.WhatsNew)
+	}
+	var ok bool
+	if err := c.Get(Request{Op: OpWhatsNewSeen, IDs: []string{"app"}}, &ok); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if in, _ := c.Info(); len(in.WhatsNew) != 1 || in.WhatsNew[0].ID != "netshield" {
+		t.Fatalf("after seen: %+v", in.WhatsNew)
+	}
+	if _, err := c.Raw(Request{Op: OpWhatsNewSeen, IDs: make([]string, 65)}); err == nil {
+		t.Error("a huge list was taken")
 	}
 }

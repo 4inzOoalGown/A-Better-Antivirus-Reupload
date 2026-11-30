@@ -55,7 +55,6 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"golang.org/x/sys/windows"
 
-	"github.com/vulnix0x4/a-better-antivirus/internal/appapi"
 	"github.com/vulnix0x4/a-better-antivirus/internal/appsec"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/sysenv"
@@ -413,19 +412,13 @@ func (p *API) Info() Info {
 		if left := tour.Left(); len(left) > 0 {
 			in.Tour, in.Welcome = left, !welcomed()
 		}
-		var ns *appapi.NetShieldView
+		var ns *whatsnew.NetShieldFacts
 		if s, err := p.source(); err == nil {
 			if st := s.Settings(); st != nil {
-				ns = &st.NetShield
+				ns = st.NetShield.WhatsNewFacts()
 			}
 		}
-		var pass []string
-		in.WhatsNew, pass = whatsNewFor(a.version, in.Welcome, whatsnew.Load(), ns)
-		// (what doesn't apply here, such as NetShield when it's on already,
-		// isn't news later either)
-		if err := whatsnew.MarkSeen(pass); err != nil {
-			trace("what's new: %v", err)
-		}
+		in.WhatsNew = whatsnew.Card(a.version, in.Welcome, ns)
 	}
 	return in
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/appapi"
 	"github.com/vulnix0x4/a-better-antivirus/internal/apphelp"
+	"github.com/vulnix0x4/a-better-antivirus/internal/whatsnew"
 )
 
 // The bridge on macOS and Linux: the same methods as on Windows
@@ -39,6 +40,9 @@ type Info struct {
 	Probe    bool        `json:"probe"`
 	Welcome  bool        `json:"welcome"`
 	Tour     []string    `json:"tour"`
+	// WhatsNew is the "What's new" card's items (package whatsnew, from
+	// ABA's service); WhatsNewSeen says they were shown.
+	WhatsNew []whatsnew.Item `json:"whatsNew"`
 	// OS is "darwin" or "linux": the page's wording and paths follow it.
 	OS string `json:"os"`
 	// Service: why ABA's service didn't answer ("" when it did).
@@ -56,7 +60,7 @@ func (p *API) Info() Info {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	in := Info{Mode: a.mode, Elevated: a.mode == "full", Version: a.version, Alert: a.alert, Runtime: engineName(),
-		Guard: a.guard.status(), Selftest: a.selftest, Tour: []string{}, OS: goruntime.GOOS}
+		Guard: a.guard.status(), Selftest: a.selftest, Tour: []string{}, WhatsNew: []whatsnew.Item{}, OS: goruntime.GOOS}
 	if a.serviceErr != nil {
 		in.Service = a.serviceErr.Error()
 	}
@@ -65,6 +69,9 @@ func (p *API) Info() Info {
 		in.Tour, in.Welcome = a.info.Tour, a.info.Welcome
 		if in.Tour == nil {
 			in.Tour = []string{}
+		}
+		if a.info.WhatsNew != nil && !in.Welcome {
+			in.WhatsNew = a.info.WhatsNew
 		}
 	}
 	return in
@@ -232,6 +239,16 @@ func (p *API) WelcomeDone() bool {
 	}
 	var ok bool
 	return p.a.client.Get(apphelp.Request{Op: apphelp.OpWelcomeDone}, &ok) == nil && ok
+}
+
+// WhatsNewSeen: the "What's new" card showed these items; they don't come
+// up again (ABA's service keeps the list, admin-only).
+func (p *API) WhatsNewSeen(ids []string) bool {
+	if !p.a.full() || p.a.selftest || len(ids) > 64 {
+		return false
+	}
+	var ok bool
+	return p.a.client.Get(apphelp.Request{Op: apphelp.OpWhatsNewSeen, IDs: ids}, &ok) == nil && ok
 }
 
 // SetupLeft: the welcome tour was gone through; left is what it still owes.
