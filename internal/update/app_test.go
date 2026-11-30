@@ -227,3 +227,26 @@ func TestEnsureAppChecksAgainBeforeInstalling(t *testing.T) {
 		t.Error("installed an app this PC left out meanwhile")
 	}
 }
+
+// AppArrives: the "ABA has an app now" notification is owed only when an
+// update brings the app to a PC that should have it and doesn't.
+func TestAppArrives(t *testing.T) {
+	target, _ := fakeApp(t, true)
+	if !AppArrives() {
+		t.Error("no app yet, wanted: it arrives")
+	}
+	os.WriteFile(target, []byte("app"), 0o755)
+	if AppArrives() {
+		t.Error("the app is there already")
+	}
+	os.Remove(target)
+	appWanted = func() bool { return false }
+	if AppArrives() {
+		t.Error("left out (aba-app.off): nothing arrives")
+	}
+	appWanted = func() bool { return true }
+	hasApp = false
+	if AppArrives() {
+		t.Error("no app on this system")
+	}
+}

@@ -1109,9 +1109,14 @@ func notifyCmd() *cobra.Command {
 				env.Alert = a
 			} else {
 				b, err := io.ReadAll(io.LimitReader(os.Stdin, 4<<20))
-				if err != nil || json.Unmarshal(b, &env) != nil || (env.Alert == nil && !env.LearningEnded) {
+				if err != nil || json.Unmarshal(b, &env) != nil || (env.Alert == nil && !env.LearningEnded && !env.AppArrived) {
 					return exitf("usage: aba notify <alert-id>")
 				}
+			}
+			if env.AppArrived {
+				notify.Note(notify.AppArrivedTitle, notify.AppArrivedBody())
+				time.Sleep(3 * time.Second) // let the toast process start before we exit
+				return nil
 			}
 			if env.LearningEnded {
 				body := "From now on suspicious programs get the full response, not just critical ones."

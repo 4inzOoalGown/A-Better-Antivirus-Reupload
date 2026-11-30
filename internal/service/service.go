@@ -254,6 +254,7 @@ func (s *server) run(ctx context.Context, ctl <-chan svcctl.Signal) error {
 		case <-health.C:
 			s.safe("health check", func() { s.healthCheck(false) })
 			s.safe("learning check", s.learningCheck)
+			s.safe("app news", s.appNewsCheck)
 		case <-beat.C:
 			s.saveProgress()
 			s.safe("holds", s.reconcileHolds)

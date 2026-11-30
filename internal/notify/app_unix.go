@@ -10,7 +10,8 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 )
 
-func appAvailable() bool {
+// AppAvailable reports whether the desktop app is installed.
+func AppAvailable() bool {
 	fi, err := os.Stat(paths.InstalledApp())
 	return err == nil && fi.Mode().IsRegular()
 }
@@ -19,7 +20,7 @@ func appAvailable() bool {
 // for an administrator's password itself (--elevate), as on Windows. It
 // reports whether that's taken care of.
 func openAppFor(a *alerts.Alert) (bool, error) {
-	if !appAvailable() {
+	if !AppAvailable() {
 		return false, nil
 	}
 	cmd := appCommand(paths.InstalledApp(), "--elevate", "--alert", a.ID)

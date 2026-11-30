@@ -24,6 +24,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/tour"
+	"github.com/vulnix0x4/a-better-antivirus/internal/whatsnew"
 )
 
 // ticketLife is how long a ticket waits for the app it was made for.
@@ -49,6 +50,10 @@ type Server struct {
 	Reveal      func() appapi.Result
 	Now         func() time.Time
 	Tour        *TourFiles
+	// WhatsNew is the "What's new" card's items for this version (the welcome
+	// tour owed or not) and WhatsNewSeen remembers what the card showed.
+	WhatsNew     func(version string, welcome bool) []whatsnew.Item
+	WhatsNewSeen func(ids []string) error
 
 	slotMu                           sync.Mutex
 	rootOpen, grantedOpen, otherOpen int
@@ -312,10 +317,17 @@ func (s *Server) answer(c *net.UnixConn, p Peer, r Request) {
 		result(c, Minted{Ticket: s.Mint(*r.UID)}, nil)
 		return
 	case OpInfo:
-		in := Info{Full: full, Version: s.Version, Tour: []string{}}
+		in := Info{Full: full, Version: s.Version, Tour: []string{}, WhatsNew: []whatsnew.Item{}}
 		if full {
 			if left := s.tour().Left(); len(left) > 0 {
 				in.Tour, in.Welcome = left, !s.tour().Welcomed()
+			}
+			news := s.WhatsNew
+			if news == nil {
+				news = realWhatsNew
+			}
+			if items := news(s.Version, in.Welcome); items != nil {
+				in.WhatsNew = items
 			}
 		}
 		result(c, in, nil)
@@ -355,8 +367,16 @@ func (s *Server) answer(c *net.UnixConn, p Peer, r Request) {
 		}
 		result(c, true, nil)
 	case OpWelcomeDone:
+		s.seenAll()
 		result(c, s.tour().MarkWelcomed() == nil, nil)
+	case OpWhatsNewSeen:
+		if len(r.IDs) > 64 {
+			reply(c, Response{Error: "too many", Refused: true})
+			return
+		}
+		result(c, s.whatsNewSeen(r.IDs) == nil, nil)
 	case OpSetupLeft:
+		s.seenAll()
 		if s.tour().MarkWelcomed() != nil {
 			result(c, false, nil)
 			return
@@ -697,6 +717,30 @@ var realTour = &TourFiles{
 		return os.WriteFile(paths.AppWelcomedFile(), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600)
 	},
 }
+
+// realWhatsNew is the card's items, with NetShield as Settings sees it.
+func realWhatsNew(version string, welcome bool) []whatsnew.Item {
+	var ns *whatsnew.NetShieldFacts
+	if !welcome {
+		if src, err := appapi.Load(version); err == nil {
+			if st := src.Settings(); st != nil {
+				ns = st.NetShield.WhatsNewFacts()
+			}
+		}
+	}
+	return whatsnew.Card(version, welcome, ns)
+}
+
+func (s *Server) whatsNewSeen(ids []string) error {
+	if s.WhatsNewSeen != nil {
+		return s.WhatsNewSeen(ids)
+	}
+	return whatsnew.MarkSeen(ids) // (only known IDs count)
+}
+
+// seenAll: the welcome tour shows the app as it is now: no "What's new"
+// about any of it later.
+func (s *Server) seenAll() { s.whatsNewSeen(whatsnew.IDs()) }
 
 func (s *Server) tour() *TourFiles {
 	if s.Tour != nil {

@@ -73,6 +73,17 @@ func AppWelcomedFile() string { return filepath.Join(AppDir(), "welcomed") }
 // admin-only data folder, like the settings it stands for.
 func TourFile() string { return filepath.Join(DataDir(), "welcome-tour.json") }
 
+// WhatsNewFile remembers which of the app's "What's new" items (package
+// whatsnew) this PC was shown. In the admin-only data folder, like the
+// welcome tour's file: nothing running as the person can bring the card
+// back, or keep it away.
+func WhatsNewFile() string { return filepath.Join(DataDir(), "whats-new.json") }
+
+// ToastAppID is the name Windows shows ABA's notifications under (with its
+// icon): registered by the install (package install), used by package
+// notify.
+const ToastAppID = "ABA.ABetterAntivirus"
+
 // AppOpenRequestFile is where a second start of the app in a session leaves
 // its alert for the copy already open there.
 func AppOpenRequestFile(session uint32) string {
