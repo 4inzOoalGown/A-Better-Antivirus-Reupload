@@ -105,38 +105,16 @@ func Take(sys System, cfg *config.Config, now time.Time) (made []Copy, skipped [
 			skipped = append(skipped, why)
 			continue
 		}
-		// The shadow storage limit (Windows): at least the cap. There may be
-		// no shadow storage yet: Windows makes it at the first copy, and
-		// it's raised after that.
+		// The shadow storage limit (Windows): see FitLimit. There may be no
+		// shadow storage yet: Windows makes it at the first copy, and it's
+		// fitted right after.
 		want := sp.Total / 100 * int64(p.CapPercent)
 		noStorage := sp.Known && sp.Max == 0
-		limit := func(created bool) bool {
-			if want <= 0 {
-				return true
-			}
-			ch, err := sys.Limit(v, want)
-			if err != nil {
+		if !noStorage {
+			if err := fitLimit(sys, v, sp, want, false); err != nil {
 				errs = append(errs, "setting the space limit: "+err.Error())
-				return false
+				continue
 			}
-			update(func(u *config.UndoState) {
-				for _, s := range u.Storage {
-					if strings.EqualFold(s.Volume, v) {
-						return // the first one is what it was before ABA
-					}
-				}
-				switch {
-				case ch != nil:
-					ch.Created = ch.Created || created
-					u.Storage = append(u.Storage, *ch)
-				case created:
-					u.Storage = append(u.Storage, config.UndoStorage{Volume: v, Created: true})
-				}
-			})
-			return true
-		}
-		if !noStorage && !limit(false) {
-			continue
 		}
 		c, err := sys.Create(v)
 		if err != nil {
@@ -144,9 +122,12 @@ func Take(sys System, cfg *config.Config, now time.Time) (made []Copy, skipped [
 			continue
 		}
 		if noStorage {
-			limit(true)
+			if sp2, err := sys.Space(v); err == nil {
+				fitLimit(sys, v, sp2, want, true)
+			}
 		}
 		c.Ours, c.Kind = true, "ABA"
+		Logf("ransomware undo: made %s (%s)", c.ID, c.Created.Local().Format(time.DateTime))
 		if err := update(func(u *config.UndoState) {
 			u.Copies = append(u.Copies, config.UndoCopy{ID: c.ID, Volume: c.Volume, Device: c.Device, Created: c.Created})
 		}); err != nil {
@@ -185,6 +166,91 @@ func NoteDisks(sys System, cfg *config.Config) {
 		disks = append(disks, config.UndoDisk{Volume: v, Total: sp.Total, Free: sp.Free, Known: sp.Known, Used: sp.Used, Max: sp.Max, At: time.Now()})
 	}
 	update(func(u *config.UndoState) { u.Disks = disks })
+}
+
+// FitLimit is what Windows' shadow storage maximum should become for ABA's
+// cap (want bytes), given the space now and what ABA set before (rec, nil:
+// ABA hasn't changed it). It never goes below what the person had before
+// ABA, never below what the copies hold now (Windows would delete copies to
+// fit, System Restore's too), and an unlimited maximum is left alone. A
+// maximum someone changed since ABA set it is theirs: ABA leaves it be
+// unless it's below the cap. change false: leave it.
+func FitLimit(rec *config.UndoStorage, sp Space, want int64) (target int64, change bool, newRec *config.UndoStorage) {
+	if !sp.Known || sp.Max == 0 || sp.Max == Unlimited || want <= 0 {
+		return 0, false, rec
+	}
+	if rec != nil && rec.Set != sp.Max {
+		rec = nil // changed by someone since: theirs now
+	}
+	if rec == nil {
+		if sp.Max >= want {
+			return 0, false, nil
+		}
+		return want, true, &config.UndoStorage{Before: sp.Max, Set: want}
+	}
+	target = want
+	if !rec.Created && (rec.Before == Unlimited || rec.Before > target) {
+		target = rec.Before
+	}
+	if target < sp.Used {
+		target = sp.Max // would delete copies: as it is
+	}
+	if target == sp.Max {
+		return 0, false, rec
+	}
+	nr := *rec
+	nr.Set = target
+	return target, true, &nr
+}
+
+// LimitBack says whether a maximum ABA changed can go back to what it was
+// (ok), and if not, why (ErrStorageGrew: it would delete copies; nil:
+// someone changed it since, or there was none before ABA).
+func LimitBack(rec config.UndoStorage, sp Space) (ok bool, why error) {
+	switch {
+	case rec.Created || !sp.Known || sp.Max != rec.Set:
+		return false, nil
+	case rec.Before != Unlimited && sp.Used > rec.Before:
+		return false, ErrStorageGrew
+	}
+	return true, nil
+}
+
+// fitLimit applies FitLimit to volume and records it. created: there was
+// no shadow storage before ABA's first copy.
+func fitLimit(sys System, v string, sp Space, want int64, created bool) error {
+	var rec *config.UndoStorage
+	if st, err := config.LoadState(); err == nil && st.Undo != nil {
+		for i := range st.Undo.Storage {
+			if strings.EqualFold(st.Undo.Storage[i].Volume, v) {
+				r := st.Undo.Storage[i]
+				rec = &r
+			}
+		}
+	}
+	if created && rec == nil {
+		rec = &config.UndoStorage{Volume: v, Created: true, Set: sp.Max}
+	}
+	target, change, nr := FitLimit(rec, sp, want)
+	if change {
+		if err := sys.Resize(v, target); err != nil {
+			return err
+		}
+		Logf("ransomware undo: shadow storage of %s: at most %s (was %s)", v, Size(target), Size(sp.Max))
+	}
+	return update(func(u *config.UndoState) {
+		var keep []config.UndoStorage
+		for _, s := range u.Storage {
+			if !strings.EqualFold(s.Volume, v) {
+				keep = append(keep, s)
+			}
+		}
+		if nr != nil {
+			nr.Volume = v
+			keep = append(keep, *nr)
+		}
+		u.Storage = keep
+	})
 }
 
 // Due reports whether a scheduled copy is due on any of the person's disks.
@@ -235,7 +301,11 @@ func copyOf(c config.UndoCopy) Copy {
 	return Copy{ID: c.ID, Volume: c.Volume, Device: c.Device, Created: c.Created, Ours: true, Kind: "ABA"}
 }
 
+// Logf, when set, hears what happens to ABA's copies (the service's log).
+var Logf = func(format string, args ...any) {}
+
 func forget(ids ...string) error {
+	Logf("ransomware undo: off ABA's record: %s", strings.Join(ids, ", "))
 	return update(func(u *config.UndoState) {
 		var keep []config.UndoCopy
 		for _, c := range u.Copies {
@@ -316,6 +386,7 @@ func Vanished(sys System, cfg *config.Config) (gone []config.UndoCopy, evicted b
 	for i, g := range gone {
 		ids[i] = g.ID
 	}
+	Logf("ransomware undo: gone from the system: %s", strings.Join(ids, ", "))
 	// Forgotten and noted in one write; each is told about once.
 	var news []config.UndoCopy
 	update(func(u *config.UndoState) {
@@ -367,6 +438,7 @@ func TurnOff(sys System) ([]string, error) {
 	// Off ABA's record first, then deleted: the service's tripwire must
 	// never see one of them go while it's still on record as ABA's.
 	copies := st.Undo.Copies
+	Logf("ransomware undo: turning off, deleting ABA's %d copies", len(copies))
 	update(func(u *config.UndoState) { u.Copies = nil })
 	n := 0
 	var failed []config.UndoCopy
@@ -386,14 +458,21 @@ func TurnOff(sys System) ([]string, error) {
 	}
 	var keep []config.UndoStorage
 	for _, s := range st.Undo.Storage {
-		err := sys.Unlimit(s)
-		switch {
-		case errors.Is(err, ErrStorageGrew):
-			lines = append(lines, "Windows' shadow storage limit "+err.Error())
+		sp, err := sys.Space(s.Volume)
+		switch ok, why := LimitBack(s, sp); {
 		case err != nil:
 			errs = append(errs, err.Error())
 			keep = append(keep, s)
-		case !s.Created:
+		case !ok:
+			if why != nil {
+				lines = append(lines, "Windows' shadow storage limit "+why.Error())
+			}
+		default:
+			if err := sys.Resize(s.Volume, s.Before); err != nil {
+				errs = append(errs, err.Error())
+				keep = append(keep, s)
+				continue
+			}
 			lines = append(lines, "put Windows' shadow storage limit back as it was")
 		}
 	}
