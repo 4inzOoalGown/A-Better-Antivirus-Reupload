@@ -1419,7 +1419,7 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 			}
 			a.Verdict.Reasons = append(a.Verdict.Reasons, in.image+" holds a handle that can write into this "+alerts.BrowserName(image)+"'s memory and start threads in it, so it's what put its code there"+why)
 			if also != "" {
-				injectedBy = append(injectedBy, fmt.Sprintf("%s (pid %d), which started it", filepath.Base(also), in.copy.inst.Starter))
+				injectedBy = append(injectedBy, fmt.Sprintf("%s (pid %d) that started it", filepath.Base(also), in.copy.inst.Starter))
 				if config.Has(acts, config.ActionBlockProgram) && cls.UserWritable(also) && !e.Ops.Verify(also).Valid && e.Ops.BlockProgram(also) == nil {
 					alsoBlocked = append(alsoBlocked, also)
 					cutOff = append(cutOff, also)
