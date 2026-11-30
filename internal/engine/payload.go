@@ -32,9 +32,9 @@ const (
 	// size (once the alert is out); cheapProgram for a warning or a note.
 	maxProgram   = 512 << 20
 	cheapProgram = 64 << 20
-	detailsWait = 10 * time.Second // all of it
-	stepWait    = 3 * time.Second  // one file
-	maxChecks   = 64               // files looked at for the add-on list
+	detailsWait  = 10 * time.Second // all of it
+	stepWait     = 3 * time.Second  // one file
+	maxChecks    = 64               // files looked at for the add-on list
 )
 
 // toHosted is t as an alert keeps it.
