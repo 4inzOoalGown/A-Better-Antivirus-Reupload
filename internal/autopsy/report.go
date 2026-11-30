@@ -76,7 +76,11 @@ func Render(a *alerts.Alert) []Section {
 	if len(ap.Steps) > 0 {
 		var steps []string
 		for i, s := range ap.Steps {
-			steps = append(steps, fmt.Sprintf("%d. %s", i+1, s))
+			done := ""
+			if a.Ticked(alerts.StepKey(s)) {
+				done = "(done) "
+			}
+			steps = append(steps, fmt.Sprintf("%d. %s%s", i+1, done, s))
 		}
 		title := "Do this now, from another device"
 		if ap.Answer != alerts.AnswerRead {
@@ -192,6 +196,9 @@ func Render(a *alerts.Alert) []Section {
 	unsure, after := 0, -1
 	for _, ad := range ap.Addresses {
 		l := fmt.Sprintf("%-16s %s  (seen in its %s)", kindWord(ad.Kind), ad.Value, ad.Where)
+		if t := a.TakedownOf(ad.Value); t != nil {
+			l += "  [" + takedownWord(t) + "]"
+		}
 		if ad.Kind == KindURL && !Shareable(ad.Kind, ad.Value, ad.Where) {
 			// Only in its memory: as likely the text of its own libraries or
 			// your data it collected as where it sends. Only the first few.
@@ -221,7 +228,7 @@ func Render(a *alerts.Alert) []Section {
 	if ap.MemoryScanned > 0 {
 		addrs = append(addrs, fmt.Sprintf("(%s of its memory looked through.)", size(ap.MemoryScanned)))
 	}
-	addrs = append(addrs, reportHints(ap)...)
+	addrs = append(addrs, reportHints(a)...)
 	add(SecAddresses, "Where it was sending", addrs...)
 	add(SecProgram, "The program", programLines(a)...)
 	add(SecDid, "What ABA did", didLines(a)...)
@@ -357,23 +364,45 @@ func kindWord(kind string) string {
 	return kind
 }
 
-// reportHints say who can shut down the stealer's own mailbox, when it
-// sends to a Discord webhook or a Telegram bot: both take them down once
-// they're reported.
-func reportHints(ap *alerts.Autopsy) []string {
-	var discord, telegram bool
-	for _, ad := range ap.Addresses {
-		discord = discord || ad.Kind == KindDiscord
-		telegram = telegram || ad.Kind == KindTelegram
-	}
+// reportHints say how the stealer's own mailbox can be shut down, when it
+// was sending to a Discord webhook or a Telegram bot: by the person, from
+// here (`aba ioc`), or by the company that runs it.
+func reportHints(a *alerts.Alert) []string {
+	ap := a.Autopsy
 	var out []string
-	if discord {
-		out = append(out, "The Discord webhook is the stealer's own mailbox, not yours. You can report it to Discord (Trust & Safety, at dis.gd/request): Discord deletes webhooks used for stealing, and then nothing more reaches the thief through it.")
-	}
-	if telegram {
-		out = append(out, "The Telegram bot is the stealer's own, not yours. You can report it to Telegram (abuse@telegram.org, with the bot's token): Telegram shuts such bots down.")
+	id := alerts.ShortID(a.ID)
+	for i, ad := range ap.Addresses {
+		switch ad.Kind {
+		case KindDiscord:
+			if t := a.TakedownOf(ad.Value); t != nil && t.Done() {
+				continue
+			}
+			if len(out) >= 4 {
+				continue
+			}
+			out = append(out, fmt.Sprintf("The Discord webhook is the stealer's own mailbox, not yours. Shut it down (Discord lets whoever has its address delete it; nothing of yours is sent): aba ioc webhook-delete %s %d. Or report it to Discord's Trust & Safety (dis.gd/request).", id, i+1))
+		case KindTelegram:
+			if len(out) >= 4 {
+				continue
+			}
+			out = append(out, fmt.Sprintf("The Telegram bot is the stealer's own, not yours. Only Telegram can shut it down: aba ioc bot-report %s %d writes the report to send to %s.", id, i+1, "abuse@telegram.org"))
+		}
 	}
 	return out
+}
+
+// takedownWord is what came of shutting an address down, in a few words.
+func takedownWord(t *alerts.Takedown) string {
+	when := t.Time.Local().Format("Jan 2 15:04")
+	switch t.State {
+	case alerts.TakedownDeleted:
+		return "shut down by you, " + when
+	case alerts.TakedownGone:
+		return "already gone, " + when
+	case alerts.TakedownLimited:
+		return "Discord asked to wait, " + when
+	}
+	return "shutting it down didn't work, " + when
 }
 
 // programLines are the caught program's details.

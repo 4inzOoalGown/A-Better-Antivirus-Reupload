@@ -178,7 +178,8 @@
       "server": "https://ntfy.sh",
       "topic": "********wd",
       "hasToken": true
-    }
+    },
+    "weekly": false
   },
   "update": {
     "version": "v0.10.2",

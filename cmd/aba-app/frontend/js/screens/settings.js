@@ -236,8 +236,9 @@ export function createSettings(app) {
   const formBox = h('div.pf-form'), pfStatus = h('div.pf-status', { role: 'status' });
   const saveBtn = button('Save and send a test', { icon: 'bell', cls: 'primary sm', onClick: savePhone });
   const offBtn = button('Turn phone alerts off', { cls: 'sm ghost', onClick: phoneOff });
+  const weeklyBox = h('div.pf-weekly');
   const pform = enter(h('div.panel.s-pform', h('div.ph', h('h3', 'How alerts reach your phone'), h('span.hint', 'Pick one. Nothing is sent until you save.')), chan.el, formBox,
-    h('div.pf-tier', h('h4', 'Which alerts reach your phone'), tier.el), h('div.pf-foot', pfStatus, offBtn, saveBtn)), 'up', .2);
+    h('div.pf-tier', h('h4', 'Which alerts reach your phone'), tier.el), weeklyBox, h('div.pf-foot', pfStatus, offBtn, saveBtn)), 'up', .2);
   const phonePanel = enter(h('div.panel.s-phone'), 'right', .3);
   panes.phone.append(pform, phonePanel);
   const row = (...kids) => h('div.pf-row', kids);
@@ -317,6 +318,19 @@ export function createSettings(app) {
       on && ph.problem ? h('p.sp-problem', { role: 'alert' }, 'Not sent: ' + ph.problem.replace(/^alerts aren.t sent: /, '').replace(/([^.])$/, '$1.') + ' Change it on the left and save.') : null,
       h('div.sp-foot', h('div', h('b', on ? (ph.describe || VIA[ph.via]) : 'Nothing is sent yet.'), on ? h('span', tierWords) : h('span', 'Pick a way on the left and save.')),
         on ? button('Send a test', { icon: 'bell', cls: 'sm', onClick: async () => { const r = await app.bridge.act('phone-test'); toast(r.message || (r.ok ? 'Sent. Check your phone.' : "Couldn't send it."), r.ok ? 'ok' : 'bad'); } }) : null));
+    fill(weeklyBox, weeklyRow(ph));
+    if (on && ph.weekly) $('.phone', phonePanel).append(h('div.push.p3', { data: { via: v } }, tile(app_[1], v === 'discord' ? COLORS.ice : COLORS.green, 't-sm'),
+      h('div', h('em', app_[0].toUpperCase() + ' · Sunday 18:00'), h('b', 'ABA weekly summary'), h('p', 'All quiet this week: every bait armed, 0 catches.'))));
+  }
+  // The weekly summary (Act weekly-summary): off unless switched on, and only with phone alerts.
+  function weeklyRow(ph) {
+    const sw = toggle(!!(ph.on && ph.weekly), 'Weekly summary on your phone', ph.on ? async v => {
+      const r = await app.bridge.act('weekly-summary', '', v ? 'on' : 'off');
+      if (!said(r, v ? 'Your phone gets a short summary once a week.' : 'No weekly summary.', "Couldn't change it.")) return false;
+      app.reload('settings', true); return true;
+    } : null);
+    return h('div.sp-weekly', { class: ph.on ? '' : 'off' }, tile('pulse', COLORS.teal, 't-sm'),
+      h('div', h('b', 'Weekly summary'), h('span', ph.on ? 'Once a week, on Sunday evening: baits armed, catches, what NetShield blocked. Counts only: never a file, a program or a site. It comes whichever alerts you picked.' : 'Set up phone alerts first.')), sw);
   }
 
   /* ================ Updates ================ */

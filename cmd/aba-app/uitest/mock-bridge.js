@@ -40,7 +40,7 @@
   }
   // what a person typed as a secret reaches only phone-set / canary-on (the tests look)
   const secretsSent = [];
-  if (Q.has('empty')) { snap.baits.tags = []; snap.baits.total = snap.baits.healthy = 0; snap.traps.baits = 0; snap.recentQuiet = []; history.items = []; history.counts = { total: 0, caught: 0, frozen: 0, killed: 0, trusted: 0, quiet: 0, tests: 0 }; baits.items = []; baits.total = baits.healthy = 0; }
+  if (Q.has('empty')) { snap.baits.tags = []; snap.baits.total = snap.baits.healthy = 0; snap.traps.baits = 0; snap.recentQuiet = []; history.items = []; history.counts = { total: 0, caught: 0, frozen: 0, killed: 0, trusted: 0, quiet: 0, tests: 0 }; baits.items = []; baits.total = baits.healthy = 0; if (snap.touches) { snap.touches.days.forEach(d => { d.quiet = d.alerts = 0; }); snap.touches.catches = []; snap.touches.total = snap.touches.quiet = 0; snap.touches.from = snap.touches.days[27].date; } }
   // macOS and Linux have neither trap (yet)
   if (Q.get('os') === 'darwin' || Q.get('os') === 'linux') for (const o of [snap.traps, settings]) { o.clipboard.supported = false; o.miners.supported = false; }
   if (Q.has('nosupport')) { for (const o of [snap.traps, settings]) { o.clipboard.supported = false; o.miners.supported = false; } settings.netshield.supported = snap.traps.netshield.supported = false; }
@@ -63,6 +63,11 @@
     t.lists = NS.lists.filter(l => l.on).length; t.byCategory = NS.lists.filter(l => l.blockedToday).map(l => ({ id: l.id, label: l.label, count: l.blockedToday })).sort((a, b) => b.count - a.count);
   }
   nsSync();
+  // a Telegram bot among the addresses (its token's shape is real; the token is made up)
+  if (Q.has('bot')) for (const a of Object.values(alerts)) if (a.report) a.report.addresses.push({ kind: 'telegram-bot', label: 'Telegram bot', value: '7012345678:AAHfake-token-for-tests-0123456789ab', where: 'file', shareable: true, n: a.report.addresses.length + 1, action: 'report' });
+  // an older service: no 30-day chart yet (Home lists the last harmless touches instead)
+  if (Q.has('notouch')) { delete snap.touches; snap.absent = [...snap.absent, 'touchChart']; }
+  if (Q.has('noreplant')) for (const b of baits.items.slice(0, 3)) { b.replant = false; b.replantWhy = b.files[0].path + ' changed after ABA made it (something else may use it now): ABA leaves it as it is'; }
   if (Q.has('update')) { for (const o of [snap.update, settings.update]) { o.latest = 'v0.10.3'; o.available = true; } }
   const pending = [];
   let progress = { running: false, kind: '', events: [] };
@@ -176,6 +181,44 @@
       case 'netshield-forget': await wait(300); NS.recent = []; return { ok: true, message: 'The list of recently blocked sites is cleared.' };
       case 'miners-test': await wait(2500); return { ok: true, message: 'ABA caught the fake miner at its fake pool.' };
       case 'clipboard-key': await wait(300); if (!/^(bc1|[13]|0x|T)[A-Za-z0-9]{20,}$/.test(id)) return { ok: false, message: `${id} isn't an address ABA put out as a bait.` }; return { ok: true, message: 'Shown in a window of its own.' };
+      // ---- the extras: shut a webhook down, report a bot, ticks, replant, weekly summary ----
+      // ?takedown=deleted|already-gone|failed|rate-limited picks what Discord says (default: deleted).
+      case 'webhook-delete': case 'bot-report': {
+        await wait(kind === 'webhook-delete' ? 1100 : 300); if (!a || !a.report || !/^[1-9][0-9]{0,2}$/.test(arg)) break;
+        const ad = a.report.addresses.find(x => x.n === +arg); if (!ad) break;
+        if (kind === 'bot-report') {
+          if (ad.action !== 'report') return { ok: false, message: `address ${arg} isn't a Telegram bot` };
+          const bot = ad.value.split(':')[0];
+          return { ok: true, message: '', details: { n: +arg, report: { to: 'abuse@telegram.org', subject: 'Malware is sending stolen data to Telegram bot ' + bot, botId: bot,
+            body: 'Hello,\n\nA malicious program (an information stealer) that ran on my computer was set up to send what it steals to a Telegram bot.\n\nBot ID: ' + bot + '\nBot token, as found in the program: ' + ad.value + '\n\nPlease shut this bot down.\n\nThank you.\n',
+            notes: ["Send it from your own email, from any device. ABA doesn't send it for you.", "It holds the bot's ID and key, and the program's fingerprint: nothing of yours."] } } };
+        }
+        if (ad.action !== 'shutdown') return { ok: false, message: `address ${arg} isn't a Discord webhook: ABA only deletes those` };
+        const state = Q.get('takedown') || 'deleted', t = new Date(Date.parse(snap.now) + 60000).toISOString();
+        const words = { deleted: "Deleted. Discord took the webhook down: the thief's program can't send anything there any more, from any computer.",
+          'already-gone': "It was already gone: Discord says this webhook doesn't exist any more (someone deleted it, maybe Discord itself).",
+          failed: "ABA couldn't reach Discord (no such host). The webhook may still work: try again once this computer is online.",
+          'rate-limited': 'Discord asked to wait before trying again (30 seconds). Nothing was deleted yet.' }[state];
+        ad.takedown = { state, words, time: t }; if (state === 'rate-limited') ad.takedown.retryAt = new Date(Date.parse(snap.now) + 30000).toISOString();
+        return state === 'deleted' || state === 'already-gone' ? { ok: true, message: words, details: { n: +arg, takedown: ad.takedown } } : { ok: false, message: words };
+      }
+      case 'step-done': case 'step-undo': {
+        await wait(250); if (!a || !a.todo || !/^[0-9a-f]{12}$/.test(arg)) break;
+        const st = a.todo.steps.find(x => x.id === arg); if (!st) return { ok: false, message: 'alert has no such step (the list may have changed: look again)' };
+        st.done = kind === 'step-done'; a.todo.done = a.todo.steps.filter(x => x.done).length;
+        return { ok: true, message: `${st.done ? 'Done' : 'Not done'}: ${st.text}`, details: { step: arg, done: st.done, doneCount: a.todo.done, total: a.todo.steps.length } };
+      }
+      case 'bait-replant': {
+        await wait(1200); const b = baits.items.find(x => x.id === id); if (!b) break;
+        if (!b.replant) return { ok: false, message: `${id} wasn't replanted: ${b.replantWhy || 'it can’t be'}` };
+        b.createdAt = new Date(Date.parse(snap.now)).toISOString(); b.health = 'ok'; delete b.healthNote;
+        return { ok: true, message: 'planted again with fresh fake content: ' + b.name };
+      }
+      case 'weekly-summary': {
+        await wait(350); if (arg !== 'on' && arg !== 'off') break;
+        if (arg === 'on' && !settings.phone.on) return { ok: false, message: 'phone alerts aren’t set up: set them up first, then switch the weekly summary on' };
+        settings.phone.weekly = arg === 'on'; return { ok: true, message: arg === 'on' ? 'Your phone gets a short summary once a week, on Sunday evening.' : 'No weekly summary.' };
+      }
       case 'uninstall': await wait(2500); uninstalled = true; return { ok: true, message: arg === 'purge' ? 'ABA is removed, and its history with it.' : 'ABA is removed. Your alert history is kept.' };
     }
     return { ok: false, message: `no such thing: ${kind} ${id}` };

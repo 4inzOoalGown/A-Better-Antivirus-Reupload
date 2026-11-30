@@ -2,9 +2,9 @@
 // left the PC, the files it packed, the program, and the evidence. Where ABA
 // doesn't know, it says so. All of it is the caught program's own strings:
 // text only.
-import { h, s, $, fill, bytes, offset, span, clock, dayTime, baseName, cap, clamp, plural } from '../dom.js';
+import { h, s, $, fill, bytes, offset, span, clock, dayTime, baseName, cap, clamp, plural, now } from '../dom.js';
 import { tile, line, COLORS, alertIcon } from '../icons.js';
-import { button, spinner, copyButton, toast, dialog } from '../ui.js';
+import { button, spinner, copyButton, toast, dialog, confirmDialog } from '../ui.js';
 import { reduced } from '../gfx.js';
 import { didWhat } from './caught.js';
 import { PC } from '../os.js';
@@ -75,19 +75,90 @@ export function createReport(app) {
   }
 
   /* ---- what to do ---- */
+  // a.todo: the steps with their ticks (Act step-done / step-undo, kept by
+  // ABA: they're there after a restart, and in `aba alerts show`).
   function todo(a, r) {
-    const steps = r && r.steps.length ? r.steps : a.checklist; if (!steps.length) return null;
-    const urgent = r && r.steps.length ? r.stepsUrgent : a.tier === 'critical';
-    const items = steps.map((t, i) => {
-      const [title, rest] = splitStep(t); const ic = stepIcon(title || rest);
+    const T = a.todo && a.todo.steps.length ? a.todo : null;
+    const steps = T ? T.steps : (r && r.steps.length ? r.steps : a.checklist).map(t => ({ id: '', text: t, done: false }));
+    if (!steps.length) return null;
+    const urgent = T ? T.urgent : r && r.steps.length ? r.stepsUrgent : a.tier === 'critical';
+    const count = h('span.hint.td-count', { 'aria-live': 'polite' });
+    const tally = () => { const n = steps.filter(x => x.done).length; count.textContent = `${n} of ${steps.length} done`; count.classList.toggle('all', n === steps.length); };
+    const items = steps.map((st, i) => {
+      const [title, rest] = splitStep(st.text); const ic = stepIcon(title || rest);
       const kill = /^kill /i.test(title) && a.buttons.includes('kill') ? button('Kill it', { icon: 'x', cls: 'kill sm', onClick: async () => { const res = await app.answer(a, 'kill'); toast(res.message || (res.ok ? 'Killed.' : "That didn't work."), res.ok ? 'ok' : 'bad'); } }) : null;
-      return h('li', h('span.num', String(i + 1)), h('div', title ? h('b', title) : null, rest ? h('p', { class: title ? '' : 'solo' }, rest) : null), kill || (ic ? tile(ic[0], ic[1]) : null));
+      const li = h('li', { class: st.done ? 'done' : '' });
+      // The number is the tick: click it (or Space on it) when the step is done.
+      const num = st.id ? h('button.num.tickn', { type: 'button', role: 'checkbox', 'aria-checked': String(st.done), 'aria-label': `Done: ${title || rest}` }, h('span', String(i + 1)), line('check'))
+        : h('span.num', String(i + 1));
+      if (st.id) num.addEventListener('click', async () => {
+        if (num.disabled) return;
+        const want = !st.done; num.disabled = true;
+        const set = v => { st.done = v; li.classList.toggle('done', v); num.setAttribute('aria-checked', String(v)); tally(); };
+        set(want); // at once; back if ABA says no
+        const res = await app.bridge.act(want ? 'step-done' : 'step-undo', a.id, st.id);
+        num.disabled = false;
+        if (!res.ok) { set(!want); toast(res.message || "Couldn't save that.", 'bad'); return; }
+        app.refreshAlert(a.id);
+      });
+      fill(li, num, h('div', title ? h('b', title) : null, rest ? h('p', { class: title ? '' : 'solo' }, rest) : null), kill || (ic ? tile(ic[0], ic[1]) : null));
+      return li;
     });
-    // "0 of 3 done" and the ticks have no data yet (absent: checklistTicks)
-    return panel('r-todo', urgent ? 'Do these now' : 'To be safe', null, h('ol', items));
+    if (T) tally();
+    return panel('r-todo', urgent ? 'Do these now' : 'To be safe', T ? count : null, h('ol', items));
   }
 
   /* ---- where it was sending ---- */
+  // A Discord webhook can be shut down from here (Act webhook-delete with
+  // the address's number: the page never sends the address); a Telegram bot
+  // can only be reported (Act bot-report writes the report to send).
+  const TD = {
+    deleted: ['check', 'good', 'Shut down'],
+    'already-gone': ['check', 'good', 'Already gone'],
+    failed: ['warn', 'bad', "Couldn't shut it down"],
+    'rate-limited': ['history', 'warn', 'Discord asked to wait'],
+  };
+  const doneTD = t => t && (t.state === 'deleted' || t.state === 'already-gone');
+  async function shutDown(a, x) {
+    const res = await confirmDialog('Shut down this webhook?', [
+      'ABA asks Discord to delete it. Discord lets whoever has a webhook’s address do that, and this program carried it.',
+      'Only that request goes out: nothing of yours. Once it’s gone, this thief’s program can’t send anything there again, from any computer.'],
+    { yes: 'Shut it down', icon: 'discord', color: COLORS.red, doIt: () => app.bridge.act('webhook-delete', a.id, String(x.n)).then(r => ({ ...r, ok: true, said: r })) });
+    if (!res) return;
+    const r = res.said || res;
+    toast(r.message || (r.ok ? 'Shut down.' : "Couldn't shut it down."), r.ok ? 'ok' : 'bad');
+    await app.refreshAlert(a.id);
+  }
+  async function reportBot(a, x) {
+    const r = await app.bridge.act('bot-report', a.id, String(x.n));
+    const rep = r.ok && r.details && r.details.report;
+    if (!rep || typeof rep.body !== 'string') { toast(r.message || "Couldn't write the report.", 'bad'); return; }
+    const row = (label, text) => h('div.br-row', h('span.br-l', label), h('span.br-v.sel', text), copyButton(app.bridge, () => text, 'Copy', 'sm ghost'));
+    dialog('Report this bot to Telegram', [
+      h('p.dlg-note', 'Only Telegram can shut a bot down. Send this from your own email, on any device: it holds the bot’s ID and key and this program’s fingerprint, nothing of yours.'),
+      row('To', String(rep.to || '')), row('Subject', String(rep.subject || '')),
+      h('div.bf', h('div.bf-h', h('b', 'Message'), copyButton(app.bridge, () => rep.body, 'Copy it', 'sm ghost')), h('pre.well.sel', { tabindex: '0' }, rep.body)),
+      h('ul.r-list.br-notes', (Array.isArray(rep.notes) ? rep.notes : []).map(t => h('li', String(t))),
+        h('li', 'ABA doesn’t use the bot’s key itself: an outsider can’t delete a bot, and logging it out only keeps it away for ten minutes.')),
+    ], { wide: true });
+  }
+  function takedownLine(x) {
+    const t = x.takedown; if (!t) return null;
+    const [ic, tone, word] = TD[t.state] || TD.failed;
+    const wait = t.state === 'rate-limited' && t.retryAt ? ` Try again after ${clock(t.retryAt)}.` : '';
+    return h('div.td-state', { class: tone, role: 'status' }, line(ic), h('div', h('b', word), h('p', t.words + wait), h('small', dayTime(t.time))));
+  }
+  function hookButtons(a, x, small) {
+    if (x.action === 'shutdown' && !doneTD(x.takedown)) {
+      const again = x.takedown && x.takedown.state !== 'deleted';
+      const early = x.takedown && x.takedown.state === 'rate-limited' && x.takedown.retryAt && new Date(x.takedown.retryAt) > now();
+      const b = button(again ? 'Try again' : small ? 'Shut down' : 'Shut down this webhook', { icon: 'power', cls: (small ? 'sm ghost ' : 'sm ') + 'shut', onClick: () => { shutDown(a, x); } }); // (the question shows it working, not the button)
+      if (early) { b.disabled = true; b.title = 'Discord asked to wait'; }
+      return b;
+    }
+    if (x.action === 'report') return button(small ? 'Report' : 'Report this bot', { icon: 'megaphone', cls: (small ? 'sm ghost ' : 'sm ') + 'shut', onClick: () => reportBot(a, x) });
+    return null;
+  }
   function sending(a, r) {
     const rows = [];
     if (a.mine) {
@@ -96,22 +167,28 @@ export function createReport(app) {
     }
     const w = (a.clipper && a.clipper.wallet) || (r && r.attackerWallet);
     if (w) rows.push({ icon: 'wallet', color: COLORS.red, title: "The attacker's address", sub: cap((a.clipper && a.clipper.note) || (r && r.walletNote) || 'what it swapped in for yours') + '.', value: w });
-    const rank = { 'discord-webhook': 0, 'telegram-bot': 0, connection: 1 };
-    const ads = (r ? r.addresses : []).map((ad, i) => [ad, i]).sort((x, y) => ((rank[x[0].kind] ?? 2) - (rank[y[0].kind] ?? 2)) || (x[1] - y[1])).map(x => x[0]);
+    // A webhook first (it can be shut down from here), then a bot, connections, the rest.
+    const rank = { 'discord-webhook': 0, 'telegram-bot': 1, connection: 2 };
+    const ads = (r ? r.addresses : []).map((ad, i) => [ad, i]).sort((x, y) => ((rank[x[0].kind] ?? 3) - (rank[y[0].kind] ?? 3)) || (x[1] - y[1])).map(x => x[0]);
     for (const ad of ads) {
       const [icon, title, sub] = ADDR[ad.kind] || ADDR.url;
-      rows.push({ kind: ad.kind, icon, color: ad.kind === 'url' || ad.kind === 'connection' ? COLORS.amber : COLORS.red, title: ADDR[ad.kind] ? title : (ad.label || title), sub: sub || (ad.shareable ? '' : 'It may be from your own data it collected.'), value: ad.value, hint: WHERE[ad.where] || '' });
+      rows.push({ kind: ad.kind, icon, color: ad.kind === 'url' || ad.kind === 'connection' ? COLORS.amber : COLORS.red, title: ADDR[ad.kind] ? title : (ad.label || title), sub: sub || (ad.shareable ? '' : 'It may be from your own data it collected.'), value: ad.value, hint: WHERE[ad.where] || '',
+        n: ad.n, action: ad.action || '', takedown: ad.takedown || null });
     }
     if (!rows.length) return null;
     const [first, ...rest] = rows;
     // Only web addresses found in it: that's a lead, not where it sent.
     const sure = a.mine || w || first.kind !== 'url';
-    // "Shut down this webhook" isn't there yet (absent: webhookShutdown); Copy is.
+    const gone = doneTD(first.takedown);
+    const why = first.action === 'shutdown' && !gone ? h('p.fine.hook-why', 'Shutting it down stops it for everyone this thief is stealing from.')
+      : first.action === 'report' ? h('p.fine.hook-why', 'Only Telegram can shut a bot down: ABA writes the report for you to send.') : null;
     return panel('r-hook', a.mine ? 'Where it was mining' : sure ? 'Where it was sending' : 'Addresses found in it', sure ? first.hint : 'Leads, not proof it sent there',
-      h('div.hook-row', tile(first.icon, first.color, 't-lg', { live: true }), h('div', h('b', first.title), first.sub ? h('p', first.sub) : null)),
-      h('div.well.url.sel', first.value),
-      h('div.hook-btns', copyButton(app.bridge, () => first.value)),
-      rest.length ? h('div.hook-more', rest.slice(0, 3).map(x => h('div.hm', tile(x.icon, x.color, 't-sm'), h('div', h('b', x.title), h('p.mono.sel', x.value)), copyButton(app.bridge, () => x.value, 'Copy', 'sm ghost')))) : null,
+      h('div.hook-row', { class: gone ? 'gone' : '' }, tile(first.icon, gone ? COLORS.dim : first.color, 't-lg', { live: !gone }), h('div', h('b', first.title), first.sub ? h('p', first.sub) : null)),
+      h('div.well.url.sel', { class: gone ? 'struck' : '' }, first.value),
+      h('div.hook-btns', copyButton(app.bridge, () => first.value), hookButtons(a, first, false)),
+      takedownLine(first), why,
+      rest.length ? h('div.hook-more', rest.slice(0, 3).map(x => h('div.hm', { class: doneTD(x.takedown) ? 'gone' : '' }, tile(x.icon, x.color, 't-sm'),
+        h('div', h('b', x.title + (doneTD(x.takedown) ? ' (shut down)' : '')), h('p.mono.sel', x.value)), hookButtons(a, x, true), copyButton(app.bridge, () => x.value, 'Copy', 'sm ghost')))) : null,
       rows.length > 4 ? h('p.fine', `${rows.length - 4} more in the text at the end.`) : null);
   }
 

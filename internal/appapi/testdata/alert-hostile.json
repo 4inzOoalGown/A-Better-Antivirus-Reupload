@@ -79,6 +79,27 @@
     "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.",
     "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/9f2c41d077ab03e5c1b6f28e4d9a0c73b5e18d2f6a4c90b7e3d1f5a8c2b6e41b"
   ],
+  "todo": {
+    "urgent": true,
+    "steps": [
+      {
+        "id": "157cd76a1cd8",
+        "text": "Kill NitroGen-Free.exe: it's still frozen. Killing it ends it for good and keeps the evidence.",
+        "done": false
+      },
+      {
+        "id": "2452d4b7fd29",
+        "text": "Sign out of every site in Chrome: stolen cookies let someone be you without a password. Signing out makes them useless.",
+        "done": false
+      },
+      {
+        "id": "e431cc78a3b7",
+        "text": "Change your Discord password, then log out all other sessions in Discord's settings.",
+        "done": false
+      }
+    ],
+    "done": 0
+  },
   "report": {
     "pending": false,
     "started": "2026-11-27T14:02:07.32Z",
@@ -216,14 +237,21 @@
         "label": "Discord webhook",
         "value": "https://discord.com/api/webhooks/1/\"\u003e\u003cimg src=x onerror=alert(4)\u003e",
         "where": "memory+file",
-        "shareable": true
+        "shareable": true,
+        "n": 1,
+        "takedown": {
+          "state": "failed",
+          "words": "Discord refused (403 Forbidden: \u003cimg src=x onerror=alert(7)\u003e). The webhook may still work.",
+          "time": "2026-11-27T14:02:00Z"
+        }
       },
       {
         "kind": "telegram-bot",
         "label": "Telegram bot",
         "value": "bot123456:AA\u003cscript\u003ealert(5)\u003c/script\u003e",
         "where": "file",
-        "shareable": true
+        "shareable": true,
+        "n": 2
       }
     ],
     "staged": [
@@ -375,11 +403,11 @@
         "key": "addresses",
         "title": "Where it was sending",
         "lines": [
-          "Discord webhook  https://discord.com/api/webhooks/1/\"\u003e\u003cimg src=x onerror=alert(4)\u003e  (seen in its memory+file)",
+          "Discord webhook  https://discord.com/api/webhooks/1/\"\u003e\u003cimg src=x onerror=alert(4)\u003e  (seen in its memory+file)  [shutting it down didn't work, Nov 27 14:02]",
           "Telegram bot     bot123456:AA\u003cscript\u003ealert(5)\u003c/script\u003e  (seen in its file)",
           "(48.0 MB of its memory looked through.)",
-          "The Discord webhook is the stealer's own mailbox, not yours. You can report it to Discord (Trust \u0026 Safety, at dis.gd/request): Discord deletes webhooks used for stealing, and then nothing more reaches the thief through it.",
-          "The Telegram bot is the stealer's own, not yours. You can report it to Telegram (abuse@telegram.org, with the bot's token): Telegram shuts such bots down."
+          "The Discord webhook is the stealer's own mailbox, not yours. Shut it down (Discord lets whoever has its address delete it; nothing of yours is sent): aba ioc webhook-delete dead 1. Or report it to Discord's Trust \u0026 Safety (dis.gd/request).",
+          "The Telegram bot is the stealer's own, not yours. Only Telegram can shut it down: aba ioc bot-report dead 2 writes the report to send to abuse@telegram.org."
         ]
       },
       {
@@ -421,8 +449,6 @@
     ]
   },
   "absent": [
-    "checklistTicks",
-    "webhookShutdown",
     "blockedSends",
     "programSize"
   ]

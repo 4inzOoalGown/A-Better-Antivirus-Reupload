@@ -231,7 +231,184 @@
       "test": false
     }
   ],
-  "absent": [
-    "touchChart"
-  ]
+  "touches": {
+    "days": [
+      {
+        "date": "2026-10-29",
+        "quiet": 1,
+        "alerts": 1
+      },
+      {
+        "date": "2026-10-30",
+        "quiet": 0,
+        "alerts": 0
+      },
+      {
+        "date": "2026-10-31",
+        "quiet": 1,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-01",
+        "quiet": 2,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-02",
+        "quiet": 0,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-03",
+        "quiet": 0,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-04",
+        "quiet": 1,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-05",
+        "quiet": 3,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-06",
+        "quiet": 0,
+        "alerts": 1
+      },
+      {
+        "date": "2026-11-07",
+        "quiet": 1,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-08",
+        "quiet": 0,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-09",
+        "quiet": 2,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-10",
+        "quiet": 1,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-11",
+        "quiet": 0,
+        "alerts": 1
+      },
+      {
+        "date": "2026-11-12",
+        "quiet": 0,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-13",
+        "quiet": 1,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-14",
+        "quiet": 4,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-15",
+        "quiet": 0,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-16",
+        "quiet": 1,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-17",
+        "quiet": 2,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-18",
+        "quiet": 0,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-19",
+        "quiet": 0,
+        "alerts": 1
+      },
+      {
+        "date": "2026-11-20",
+        "quiet": 1,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-21",
+        "quiet": 3,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-22",
+        "quiet": 2,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-23",
+        "quiet": 0,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-24",
+        "quiet": 0,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-25",
+        "quiet": 3,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-26",
+        "quiet": 0,
+        "alerts": 0
+      },
+      {
+        "date": "2026-11-27",
+        "quiet": 1,
+        "alerts": 0
+      }
+    ],
+    "catches": [
+      {
+        "alertId": "20261029-195510-aa07",
+        "date": "2026-10-29",
+        "time": "2026-10-29T19:55:10Z",
+        "label": "Stealer killed",
+        "icon": "stealer"
+      },
+      {
+        "alertId": "20261111-164002-5e21",
+        "date": "2026-11-11",
+        "time": "2026-11-11T16:40:02Z",
+        "label": "Clipper killed",
+        "icon": "clipper"
+      },
+      {
+        "alertId": "20261119-031244-0b9d",
+        "date": "2026-11-19",
+        "time": "2026-11-19T03:12:44Z",
+        "label": "Hidden miner killed",
+        "icon": "miner"
+      }
+    ],
+    "total": 34,
+    "quiet": 30
+  },
+  "absent": []
 }

@@ -34,3 +34,54 @@ func TestMergeKeepsTheCLIsAnswer(t *testing.T) {
 		t.Fatalf("plain: %+v", got)
 	}
 }
+
+// Ticks and takedowns are written by the CLI only: the service's later
+// copy of the alert (an autopsy finishing) never takes them away.
+func TestMergeKeepsTicksAndTakedowns(t *testing.T) {
+	disk := &Alert{ID: "x", Status: "open", Ticks: []string{StepKey("Kill it")},
+		Takedowns: []Takedown{{Kind: "discord-webhook", Value: "v", State: TakedownDeleted}}}
+	svc := &Alert{ID: "x", Status: "open", Autopsy: &Autopsy{Answer: AnswerRead}}
+	got := Merge(disk, svc)
+	if len(got.Ticks) != 1 || !got.Ticked(StepKey(" Kill it ")) || got.TakedownOf("v") == nil || !got.TakedownOf("v").Done() {
+		t.Fatalf("lost: %+v", got)
+	}
+}
+
+func TestTicksAndTakedowns(t *testing.T) {
+	a := &Alert{}
+	k1, k2 := StepKey("one"), StepKey("two")
+	if len(k1) != 12 || k1 == k2 {
+		t.Fatalf("keys %q %q", k1, k2)
+	}
+	a.SetTick(k1, true)
+	a.SetTick(k1, true)
+	a.SetTick(k2, true)
+	a.SetTick(k1, false)
+	if a.Ticked(k1) || !a.Ticked(k2) || len(a.Ticks) != 1 {
+		t.Fatalf("ticks %v", a.Ticks)
+	}
+	a.SetTakedown(Takedown{Value: "v", State: TakedownFailed})
+	a.SetTakedown(Takedown{Value: "v", State: TakedownGone})
+	a.SetTakedown(Takedown{Value: "w", State: TakedownLimited})
+	if len(a.Takedowns) != 2 || a.TakedownOf("v").State != TakedownGone || a.TakedownOf("w").Done() || a.TakedownOf("z") != nil {
+		t.Fatalf("takedowns %+v", a.Takedowns)
+	}
+}
+
+func TestTodo(t *testing.T) {
+	a := &Alert{Tier: config.TierCritical, Process: &Process{Image: "x.exe"}}
+	if s, urgent := Todo(a); len(s) == 0 || !urgent {
+		t.Fatal("a critical catch has the checklist")
+	}
+	a.Autopsy = &Autopsy{Steps: []string{"a"}, Answer: AnswerNoSign}
+	if s, _ := Todo(a); len(s) < 2 {
+		t.Fatal("an autopsy still running doesn't replace the checklist")
+	}
+	a.Autopsy.Finished = time.Now()
+	if s, urgent := Todo(a); len(s) != 1 || urgent {
+		t.Fatalf("finished autopsy: %v %v", s, urgent)
+	}
+	if s, _ := Todo(&Alert{Tier: config.TierCritical, Test: true, Process: &Process{}}); s != nil {
+		t.Fatal("a test has nothing to do")
+	}
+}

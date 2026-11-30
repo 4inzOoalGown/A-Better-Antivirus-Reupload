@@ -79,6 +79,14 @@ const (
 	ActNetShieldPause   = "netshield-pause"   // arg: minutes (1-1440) or off
 	ActNetShieldUpdate  = "netshield-update"  // fetch the lists now
 	ActNetShieldForget  = "netshield-forget"  // clear the recent blocks
+
+	// The app's extras.
+	ActWebhookDelete = "webhook-delete" // id: alert, arg: the address's number (Address.N)
+	ActBotReport     = "bot-report"     // id: alert, arg: the address's number
+	ActStepDone      = "step-done"      // id: alert, arg: a step's ID (TodoStep.ID)
+	ActStepUndo      = "step-undo"      // id: alert, arg: a step's ID
+	ActBaitReplant   = "bait-replant"   // id: bait
+	ActWeeklySummary = "weekly-summary" // arg on/off
 )
 
 var (
@@ -237,7 +245,7 @@ func timeout(kind string) time.Duration {
 		return 16 * time.Minute
 	case ActTest, ActClipboardTest, ActMinersTest:
 		return 90 * time.Second
-	case ActDoctorFix, ActAutopsyNow, ActUninstall, ActBaitRename:
+	case ActDoctorFix, ActAutopsyNow, ActUninstall, ActBaitRename, ActBaitReplant:
 		return 5 * time.Minute
 	case ActNetShieldUpdate:
 		return 11 * time.Minute

@@ -34,7 +34,11 @@ type fixture struct {
 func fixtures() []fixture {
 	frozen, nitro := frozenSource(alerts.SentSome)
 	nothingSrc, nothing := frozenSource(alerts.SentNothing)
+	// Its webhook shut down from the report already.
+	nothing.Takedowns = []alerts.Takedown{{Kind: "discord-webhook", Value: nothing.Autopsy.Addresses[0].Value, State: alerts.TakedownDeleted,
+		Words: "Deleted. Discord took the webhook down: the thief's program can't send anything there any more, from any computer.", Time: now.Add(-time.Minute)}}
 	ct := cannotTell()
+	ct.Ticks = []string{alerts.StepKey(ct.Autopsy.Steps[0])} // "1 of 2 done"
 	ctSrc := source(baseState(), ct)
 	ctSrc.State.Frozen = []config.FrozenProcess{{PID: 9120, Image: ct.Process.Image, AlertID: ct.ID, Since: ct.Time}}
 	hostileSrc, _ := frozenSource(alerts.SentSome)
@@ -72,7 +76,7 @@ func fixtures() []fixture {
 }
 
 // osWords are the fields whose words depend on the system the test runs on.
-var osWords = map[string]bool{"sections": true, "checklist": true, "actions": true}
+var osWords = map[string]bool{"sections": true, "checklist": true, "actions": true, "todo": true}
 
 func strip(v any) any {
 	switch x := v.(type) {

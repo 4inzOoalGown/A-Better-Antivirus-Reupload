@@ -36,6 +36,34 @@
   your data: it says it went on sending past that moment, instead of "after it opened your data … at" an earlier
   time.
 
+**The app's extras: shut the thief's webhook down, a 30-day chart, ticks that stay, Replant, a weekly summary**
+
+- **Shut down this webhook.** When a caught stealer was sending to a Discord webhook (found in its memory or its file),
+  the report's "Where it was sending" has **Shut down this webhook**. After you confirm, ABA sends one request to
+  that webhook's own address, which Discord allows anyone holding it to make, and the thief's program can't send
+  anything there again, from any computer it runs on. Nothing of yours is sent. The card says what happened (shut
+  down, already gone, couldn't, or Discord asked to wait, with **Try again**), and the alert keeps it. Not while the
+  PC is cut off from the internet. Terminal: `aba ioc list <id>`, `aba ioc webhook-delete <id> <n>`.
+- **Report this bot.** A Telegram bot can't be deleted by outsiders, so ABA writes the report for Telegram's abuse
+  desk (abuse@telegram.org: the bot's ID and token, the program's fingerprint, nothing of yours) for you to copy and
+  send. ABA never uses the bot's token itself (logging a bot out only keeps it away ten minutes). Terminal:
+  `aba ioc bot-report <id> <n>`.
+- **Home: "Bait touches, last 30 days".** A line of every day's bait touches, harmless ones included (Defender,
+  Windows Search, programs you trust: until now only in ABA's log), with each catch as a diamond that opens its
+  report, and the day under the pointer in a tooltip. The service keeps the counts (counts only, five weeks, a few
+  KB, administrators only); an update starts them from the alert history. The weekly summary uses them too.
+- **"Do these now" ticks that stay.** Tick the steps off in the report ("1 of 3 done"); ABA keeps the ticks in the
+  alert, so they're there after a restart and in `aba alerts show` and `aba autopsy`. Terminal:
+  `aba alerts done <id> <n>` (`--undo`).
+- **Replant.** Baits › a bait › **Replant**: the same bait again, under the same name, with new fake passwords, keys
+  and tokens (the thief has the old ones after a catch). Through the same guard as planting: a file of yours, or one
+  something rewrote since, is never written over. Terminal: `aba bait replant <id>`.
+- **The autopsy finds webhooks and bots in Go-built stealers again.** Their strings sit back to back in the program:
+  the next one ran on into a webhook's token, and a long run of them hid every webhook in it. Tokens now end at their
+  own length, and a long run is split where the next address starts.
+- **Weekly phone summary, off unless you switch it on** (Settings › Phone alerts, `aba phone weekly on`): one short
+  message on Sunday evening (or when the computer is next on, by Wednesday, between 9:00 and 21:00), counts only.
+
 **The ABA app on macOS and Linux**
 
 - **The same app as on Windows, now on a Mac and on Linux** (GNOME, KDE and others; Wayland and X11): Home, the

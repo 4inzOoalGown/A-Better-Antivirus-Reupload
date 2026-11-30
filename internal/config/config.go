@@ -252,6 +252,10 @@ type Config struct {
 	// NoMemoryImage leaves the copy of a caught program's memory out of its
 	// evidence folder (see package autopsy). It's taken unless switched off.
 	NoMemoryImage bool `json:"noMemoryImage,omitempty"`
+	// WeeklySummary sends one short summary a week to the phone alerts set
+	// up (package weekly), since WeeklySince. Off unless switched on.
+	WeeklySummary bool      `json:"weeklySummary,omitempty"`
+	WeeklySince   time.Time `json:"weeklySince,omitzero"`
 }
 
 // CurrentConfigVersion 2 added AutoUpdate. Configs written by v1 have no

@@ -63,6 +63,16 @@ type State struct {
 	// WhatsNewBase: a first install of this version couldn't write the
 	// "What's new" list (whatsnew.MarkFresh); the service tries again.
 	WhatsNewBase string `json:"whatsNewBase,omitempty"`
+	// Weekly is what the service keeps about the weekly phone summary
+	// (package weekly).
+	Weekly WeeklyState `json:"weekly,omitzero"`
+}
+
+// WeeklyState: when the weekly phone summary last went out, and was tried.
+type WeeklyState struct {
+	Sent  time.Time `json:"sent,omitzero"`
+	Tried time.Time `json:"tried,omitzero"`
+	Tries int       `json:"tries,omitempty"`
 }
 
 // State.AppNews.
@@ -218,6 +228,13 @@ func LoadState() (*State, error) {
 // SlowLock, if set, is told whenever the state lock is held for more than 2 s
 // (the service logs it). Long holds block `aba release` and friends.
 var SlowLock func(held time.Duration, caller string)
+
+// LockAlerts holds the lock on the alert files, between the service (which
+// adds to an alert: alerts.SaveFromService) and the CLI (which answers one,
+// ticks its steps, keeps what came of a takedown: alerts.Update), so neither
+// writes over what the other wrote in between. Call the function it returns
+// to let go. Never take the state lock while holding it.
+func LockAlerts() (func(), error) { return lockAlerts() }
 
 func UpdateState(fn func(*State) error) error {
 	unlock, err := lockState()

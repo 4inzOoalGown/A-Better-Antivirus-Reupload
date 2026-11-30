@@ -103,6 +103,7 @@ func alertsCmd() *cobra.Command {
 			return nil
 		},
 	})
+	c.AddCommand(alertsDoneCmd())
 	return c
 }
 
@@ -981,6 +982,32 @@ func baitCmd() *cobra.Command {
 		},
 	})
 	c.AddCommand(&cobra.Command{
+		Use: "replant <id>", Short: "Plant a bait again with fresh fake content",
+		Long: "Takes the bait away and plants it again under the same name, with new fake passwords, keys and tokens (for\n" +
+			"the same fake person). After a catch, the thief has the old ones. Only a bait whose files are all ABA's, as\n" +
+			"ABA left them: a file of yours, or one something rewrote since, is never written over.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := requireAdmin(); err != nil {
+				return err
+			}
+			cfg, err := mustConfig()
+			if err != nil {
+				return err
+			}
+			d, err := install.ReplantBait(cfg, args[0])
+			if rerr := install.Reload(); err == nil {
+				err = rerr
+			}
+			if err != nil {
+				return err
+			}
+			setDetails(map[string]any{"id": args[0]})
+			fmt.Println(ui.Good.Render(ui.IconOK) + " " + d)
+			return nil
+		},
+	})
+	c.AddCommand(&cobra.Command{
 		Use: "remove <id>", Short: "Remove a bait", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireAdmin(); err != nil {
@@ -1050,7 +1077,7 @@ func baitCmd() *cobra.Command {
 
 func phoneCmd() *cobra.Command {
 	c := &cobra.Command{Use: "phone", Short: "Phone alerts: test, set up, switch off"}
-	c.AddCommand(phoneSetCmd(), phoneOffCmd(), phoneTierCmd())
+	c.AddCommand(phoneSetCmd(), phoneOffCmd(), phoneTierCmd(), phoneWeeklyCmd())
 	c.AddCommand(&cobra.Command{
 		Use: "test", Short: "Send a test alert to your phone",
 		RunE: func(cmd *cobra.Command, args []string) error {
