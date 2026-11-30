@@ -32,7 +32,7 @@ an error.
 
 | method | returns | notes |
 |---|---|---|
-| `Info()` | `{mode, elevated, version, alert, runtime, guard, selftest, probe, welcome, tour, whatsNew, os?, service?, softwareGL?, gl?}` | `mode` "full" or "locked"; `alert` is the alert the app was opened for (`--alert`), or ""; `tour` is what a first install left for the welcome tour to ask (`internal/tour` items), `welcome` whether the tour comes up by itself now; `whatsNew` is the "What's new" card's items (`internal/whatsnew`, fixture `whatsnew.json`): what an update brought that this PC wasn't shown, never with the tour. macOS and Linux only (docs/app-unix.md): `os` (`darwin`, `linux`; absent: Windows) for the page's words and paths ("Mac", "computer", `/…`), `service` why ABA's service didn't answer, `softwareGL` the machine draws without a GPU (WebKit hides the renderer's name: the page draws its light scene), `gl` the renderer |
+| `Info()` | `{mode, elevated, version, alert, runtime, guard, selftest, probe, welcome, tour, whatsNew, os?, service?, softwareGL?, gl?}` | `mode` "full" or "locked"; `alert` is the alert the app was opened for (`--alert`), or ""; `tour` is what a first install left for the welcome tour to ask (`internal/tour` items), `welcome` whether the tour comes up by itself now; `whatsNew` is the "What's new" card's items (`internal/whatsnew`, fixture `whatsnew.json`): what an update brought that this PC wasn't shown, never with the tour; an item has an `action` (Act kind and argument: its "Turn on") or an `open` {screen, tab?, label} (its button only goes there: ransomware undo's opens Settings › Undo, nothing is turned on from the card). Ransomware undo is never a `tour` item (an old install's "undo" is dropped). macOS and Linux only (docs/app-unix.md): `os` (`darwin`, `linux`; absent: Windows) for the page's words and paths ("Mac", "computer", `/…`), `service` why ABA's service didn't answer, `softwareGL` the machine draws without a GPU (WebKit hides the renderer's name: the page draws its light scene), `gl` the renderer |
 | `Snapshot()` | Snapshot | Home + the frame (title bar state, version) |
 | `Alert(id)` | Alert | Caught screen + Full report |
 | `History()` | History | |
@@ -242,8 +242,10 @@ count} newest first (names come from lookups programs made: text only),
 
 `undo` (`settings-undo.json`; docs/ransomware-undo.md): `supported` (`why`
 when not: hide the tab), `on`, `everyHours`, `keepDays`, `capPercent`
-(`choices` {everyHours, keepDays, capPercent} lists the values each takes; on
-a Mac "keep" is a day whatever it says: macOS's limit, and there's no cap),
+(`choices` {everyHours, keepDays, capPercent} lists the values each takes,
+the default first: 3 % of the disk since 2026-12-01; a cap chosen before
+that, 10/15/20, is kept and shown though no longer a choice; on a Mac "keep"
+is a day whatever it says: macOS's limit, and there's no cap),
 `copies` (ABA's), `held` (kept longer for a catch), `newest`, `oldest`,
 `disks[]` {volume, total, free, known, used, max (-1 unlimited, 0 none),
 at} (`known`: Windows' shadow storage figures), `lastTry`, `lastError`,
@@ -359,9 +361,9 @@ string holding a JSON object (unknown fields are refused, 8 KB at most).
 | `netshield-pause` | | `1`–`1440` (minutes) or `off` | block nothing until then | |
 | `netshield-update` | | | fetch the lists now (up to ~10 min) | |
 | `netshield-forget` | | | clear the recent blocks | |
-| `undo` | | `on`/`off` | ransomware undo on (takes the first copy, a few seconds) or off (deletes ABA's copies) | |
+| `undo` | | `on`/`off` | ransomware undo on (takes the first copy, a few seconds) or off (no new copies; ABA's age out). Only from Settings › Undo: the tour and the What's new card never turn it on | |
 | `undo-now` | | | take a copy now | |
-| `undo-every` `undo-keep` `undo-cap` | | hours `2`/`4`/`8`/`24`; days `1`/`3`/`7`; percent `5`/`10`/`15`/`20` | how often, how long, how much of the disk | |
+| `undo-every` `undo-keep` `undo-cap` | | hours `2`/`4`/`8`/`24`; days `1`/`3`/`7`; percent `2`/`3`/`5` | how often, how long, how much of the disk (ABA's own copies, Windows) | |
 | `undo-preview` | alert | | the dry run: what a restore would put back (up to a minute or two) | the plan: `{alert, program, from, to, stopped, manual?, copies: [{id, volume, created, ours, kind}], roots: [{path, id, moved?}], digest, restore, unsure, kept, new, skipped: [{path, kind, size?, was?, now?, nowSize?, copy, why}], counts: {restore, bytes, unsure, kept, new, skipped}, notes: [sentences], truncated?, incomplete?, scanned}` (each list at most 2000; counts complete) |
 | `undo-restore` | alert | the preview's `digest`, then `,unsure` to also restore the files that changed without looking encrypted | restore, only if a fresh look finds exactly what the preview did (else it says to look again); progress via `Progress()` | `{alert, at, restored: [{path, as?, kept?}], failed: [{path, error}], bytes, record}` |
 | `webhook-delete` | alert | the address's number (`n`, 1–999) | delete that Discord webhook (`aba ioc webhook-delete`): one DELETE to the webhook's own address, nothing of yours in it; refused while the PC is cut off; what came of it is kept in the alert (`takedown`). `ok` false when it wasn't deleted (the message says why) | `{"n", "takedown"}` |

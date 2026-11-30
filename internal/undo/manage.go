@@ -207,24 +207,42 @@ func NoteDisks(sys System, cfg *config.Config) {
 }
 
 // FitLimit is what Windows' shadow storage maximum should become for ABA's
-// cap (want bytes), given the space now and ABA's record of it (rec, nil:
-// the first look). The first look raises a maximum below the cap (System
-// Restore's own) and remembers what it was; one at or above the cap, or
-// unlimited, is left alone and remembered as it is. After that the
-// maximum follows the cap, never below what it was before ABA nor below
-// what the copies hold (Windows would delete copies to fit, System
-// Restore's too). A maximum someone changed since (an administrator in
-// System Protection) is theirs: ABA marks it so and never changes it again.
+// cap (want bytes: ABA's own share), given the space now and ABA's record of
+// it (rec, nil: the first look). All shadow copies of a disk, System
+// Restore's too, share that one maximum, and when it's full Windows deletes
+// the oldest, whoever's they are. So ABA never makes it smaller than what
+// the person, System Restore or Windows had set:
+//
+//   - first look, a maximum there already (System Restore's, or one an
+//     administrator set): raised by ABA's cap, so ABA's copies get their
+//     own room on top and never push System Restore's points out; what it
+//     was is remembered (put back when undo is off and ABA's copies are
+//     gone, or at uninstall);
+//   - unlimited (or half the disk or more): left alone, and remembered as
+//     it is. ABA's own share is still kept under its cap by ABA letting go
+//     of its oldest copies (Prune);
+//   - none before ABA's first copy (Windows makes one then, with its own
+//     default: rec.Created): ABA's, so it's set to the cap;
+//   - after that it follows the cap (Before plus the cap, or the cap where
+//     ABA created it), up at once, down only while what the copies hold
+//     now is well under the new maximum (a resize below the used space
+//     makes Windows delete copies at once, System Restore's too); until
+//     then it stays as it is and the next check tries again;
+//   - one someone changed since ABA set it or looked (an administrator in
+//     System Protection) is theirs: ABA marks it so and never changes it
+//     again.
+//
 // change false: leave it; newRec is the record to keep.
 func FitLimit(rec *config.UndoStorage, sp Space, want int64) (target int64, change bool, newRec *config.UndoStorage) {
 	if !sp.Known || sp.Max == 0 || want <= 0 {
 		return 0, false, rec
 	}
 	if rec == nil {
-		if sp.Max == Unlimited || sp.Max >= want {
+		if huge(sp.Max, sp.Total) {
 			return 0, false, &config.UndoStorage{Before: sp.Max, Set: sp.Max}
 		}
-		return want, true, &config.UndoStorage{Before: sp.Max, Set: want}
+		target = sp.Max + want
+		return target, true, &config.UndoStorage{Before: sp.Max, Set: target}
 	}
 	if rec.Theirs {
 		return 0, false, rec
@@ -234,15 +252,15 @@ func FitLimit(rec *config.UndoStorage, sp Space, want int64) (target int64, chan
 		nr.Theirs, nr.Set = true, sp.Max
 		return 0, false, &nr
 	}
-	if rec.Before == Unlimited {
+	if !rec.Created && huge(rec.Before, sp.Total) {
 		return 0, false, rec
 	}
 	target = want
-	if !rec.Created && rec.Before > target {
-		target = rec.Before
+	if !rec.Created {
+		target = rec.Before + want
 	}
-	if target < sp.Used {
-		target = sp.Max // would delete copies: as it is
+	if target < sp.Max && sp.Used+shrinkMargin(sp.Total) > target {
+		return 0, false, rec // would (nearly) delete copies: as it is, for now
 	}
 	if target == sp.Max {
 		return 0, false, rec
@@ -251,6 +269,17 @@ func FitLimit(rec *config.UndoStorage, sp Space, want int64) (target int64, chan
 	nr.Set = target
 	return target, true, &nr
 }
+
+// huge: a maximum ABA leaves alone, unlimited or half the disk or more
+// (there's room for ABA's copies, and raising it further means nothing).
+func huge(max, total int64) bool {
+	return max == Unlimited || (total > 0 && max >= total/2)
+}
+
+// shrinkMargin is how far under a lowered maximum what the copies hold must
+// be (half a percent of the disk): they grow as files change, and Windows
+// deletes copies the moment they don't fit.
+func shrinkMargin(total int64) int64 { return total / 200 }
 
 // LimitBack says whether a maximum ABA changed can go back to what it was
 // (ok), and if not, why (ErrStorageGrew: it would delete copies; nil:

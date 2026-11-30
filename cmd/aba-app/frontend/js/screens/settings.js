@@ -237,14 +237,15 @@ export function createSettings(app) {
   const pct = n => t('ud.pct', { n });
   const EVERY = [2, 4, 8, 24].map(n => ({ id: String(n), label: n === 24 ? t('ud.daily') : t('ud.hours', { n }) }));
   const KEEP = [1, 3, 7].map(n => ({ id: String(n), label: t('ud.days', { n }) }));
-  const CAP = [5, 10, 15, 20].map(n => ({ id: String(n), label: pct(n) }));
+  // (Windows only: a Mac has no cap of ABA's. A cap chosen before 2026-12-01, 10% or more, is kept but no longer offered.)
+  const CAP = [2, 3, 5].map(n => ({ id: String(n), label: pct(n) }));
   const undoSet = (kind, key) => async v => {
     const r = await app.bridge.act(kind, '', v);
     if (!said(r, t(key), t('ns.cantChangeIt'))) drawUndo(); else app.reload('settings', true);
   };
   const uEvery = segmented(t('ud.every'), EVERY, '4', undoSet('undo-every', 'ud.chEvery'), { cls: 'sm' });
   const uKeep = segmented(t('ud.keep'), KEEP, '3', undoSet('undo-keep', 'ud.chKeep'), { cls: 'sm' });
-  const uCap = segmented(t('ud.cap'), CAP, '10', undoSet('undo-cap', 'ud.chCap'), { cls: 'sm' });
+  const uCap = segmented(t('ud.cap'), CAP, '3', undoSet('undo-cap', 'ud.chCap'), { cls: 'sm' });
   let undoBusy = false;
   // (one decimal for GB, as `aba undo status` writes it)
   const size = n => n >= 1 << 30 ? t('size.GB', { v: num(n / (1 << 30), 1, 1) }) : n >= 1 << 20 ? t('size.MB', { v: num(Math.round(n / (1 << 20))) }) : t('size.KB', { v: num(Math.max(0, Math.round(n / 1024))) });

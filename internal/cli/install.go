@@ -177,7 +177,7 @@ func runInstall(reconfigure bool, f installFlags) error {
 		} else {
 			// A first install: what no flag decided, the app's welcome tour
 			// asks the first time it opens (ABA-Setup.exe asks nothing).
-			left := tourLeft(f, support{install.ClipboardBaitSupported(), minertrap.Supported(), netshield.Supported(), undo.Sys().Supported() == nil})
+			left := tourLeft(f, support{install.ClipboardBaitSupported(), minertrap.Supported(), netshield.Supported()})
 			o.Tour = &left
 		}
 	} else {
@@ -228,10 +228,12 @@ func runInstall(reconfigure bool, f installFlags) error {
 }
 
 // support is which optional extras this system has.
-type support struct{ clipboard, miners, netshield, undo bool }
+type support struct{ clipboard, miners, netshield bool }
 
 // tourLeft is what a first `aba install --yes` leaves for the app's welcome
 // tour: each extra this system has that no flag decided (package tour).
+// Ransomware undo is never in it: it's turned on in Settings › Undo (or
+// --undo, /UNDO=1), never offered.
 func tourLeft(f installFlags, has support) []string {
 	var left []string
 	if f.ntfyTopic == "" {
@@ -242,9 +244,6 @@ func tourLeft(f installFlags, has support) []string {
 	}
 	if has.miners && !f.setMiners {
 		left = append(left, tour.Miners)
-	}
-	if has.undo && !f.setUndo {
-		left = append(left, tour.Undo)
 	}
 	if has.netshield && f.netshield == "" {
 		left = append(left, tour.NetShield)

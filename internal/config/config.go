@@ -12,6 +12,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -270,12 +271,10 @@ type Config struct {
 // Version 5 added the miner trap, and setup started asking about it and the
 // clipboard bait: a re-run of setup asks installs from before once.
 // Version 6 added NetShield, which setup asks about the same way.
-// Version 7 added ransomware undo, which setup asks about the same way.
+// Version 7 added ransomware undo, which setup asked about the same way
+// until 2026-12-01; since then nothing asks (it's turned on in Settings ›
+// Undo or with `aba undo on`), and the version stays 7.
 const CurrentConfigVersion = 7
-
-// UndoAskedSince is the config version from which setup has asked about
-// ransomware undo.
-const UndoAskedSince = 7
 
 // NetShieldAskedSince is the config version from which setup has asked
 // about NetShield.
@@ -299,7 +298,7 @@ type Undo struct {
 	On         bool `json:"on,omitempty"`
 	EveryHours int  `json:"everyHours,omitempty"` // a copy every (UndoEvery)
 	KeepDays   int  `json:"keepDays,omitempty"`   // copies kept for (UndoKeep)
-	CapPercent int  `json:"capPercent,omitempty"` // shadow storage at most this % of the disk (UndoCap)
+	CapPercent int  `json:"capPercent,omitempty"` // ABA's copies at most this % of the disk, Windows (UndoCap)
 	// OnSince: when it was last turned on.
 	OnSince time.Time `json:"onSince,omitzero"`
 }
@@ -311,8 +310,14 @@ func (u Undo) Since() time.Time { return u.OnSince }
 var (
 	UndoEvery = []int{4, 2, 8, 24}
 	UndoKeep  = []int{3, 1, 7}
-	UndoCap   = []int{10, 5, 15, 20}
+	UndoCap   = []int{3, 2, 5}
 )
+
+// undoCapEarlier is the caps offered before 2026-12-01 (10 % was the
+// default; the owner found it far too much): no longer offered, but a
+// config that chose one keeps it. A config that chose none (0) has the
+// default, 3 %, from then on.
+var undoCapEarlier = []int{10, 15, 20}
 
 func pick(v int, choices []int) int {
 	for _, c := range choices {
@@ -331,8 +336,14 @@ func (u Undo) Keep() time.Duration {
 	return time.Duration(pick(u.KeepDays, UndoKeep)) * 24 * time.Hour
 }
 
-// Cap is the most of a disk the copies may take, in percent.
-func (u Undo) Cap() int { return pick(u.CapPercent, UndoCap) }
+// Cap is the most of a disk ABA's copies may take, in percent (Windows: a
+// Mac has no cap of ABA's, macOS thins its snapshots itself).
+func (u Undo) Cap() int {
+	if slices.Contains(undoCapEarlier, u.CapPercent) {
+		return u.CapPercent
+	}
+	return pick(u.CapPercent, UndoCap)
+}
 
 // MaxAllow is the most sites NetShield's allowlist holds.
 const MaxAllow = 500

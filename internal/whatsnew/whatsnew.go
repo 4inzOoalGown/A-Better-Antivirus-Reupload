@@ -6,7 +6,8 @@
 // Adding an item for a release: append it to Items with a new ID, the
 // version it ships in (Since), its words, and if it offers something to
 // turn on, an Action (one of the app's existing Act kinds, with a fixed
-// argument). When, if set, is a condition from this file (add one to
+// argument), or for something people should decide about in Settings
+// themselves, an Open (the place in the app its button opens). When, if set, is a condition from this file (add one to
 // Facts and applies when nothing fits). IDs are forever: never reuse or
 // rename one (a PC that saw it remembers it by its ID).
 //
@@ -48,6 +49,10 @@ type Item struct {
 	// Action: what "Turn on" does, optional (nothing turns on unless it's
 	// clicked).
 	Action *Action `json:"action,omitempty"`
+	// Open: what its button opens instead, optional: for something people
+	// should decide about themselves in the app, never turned on from the
+	// card (ransomware undo uses disk space). Not with an Action.
+	Open *Place `json:"open,omitempty"`
 	// When: only show it if this holds (a When* condition); "" always.
 	When string `json:"-"`
 }
@@ -58,6 +63,13 @@ type Point struct {
 	Title  string `json:"title"`
 	Text   string `json:"text"`
 	Screen string `json:"screen"` // the screen it is (the page opens it when clicked)
+}
+
+// Place is a place in the app, for an item's button.
+type Place struct {
+	Screen string `json:"screen"`        // the screen (the page's names: settings, ...)
+	Tab    string `json:"tab,omitempty"` // its tab (Settings' tab names: undo, ...)
+	Label  string `json:"label"`         // the button ("Open Settings › Undo")
 }
 
 // Action is one of the app's Act kinds (appapi.Act*) with a fixed argument,
@@ -133,11 +145,13 @@ var Items = []Item{
 			choose: []string{"malware", "ads"}},
 	},
 	{
+		// Only told about, never turned on from here: it uses disk space, so
+		// it's for each person to decide in Settings (owner, 2026-12-01).
 		ID: "undo", Since: "v0.10.3", Icon: "history", Color: "ice", When: WhenUndoOff,
 		Kicker: "New: ransomware undo", Title: "Get your files back after ransomware",
-		Text:   "Every few hours, ABA has the system keep a copy of your disk. If ABA ever stops ransomware, it shows which of your files the attack changed and puts them back as they were. It uses disk space, so it stays off unless you turn it on.",
-		Note:   "At most 10% of the disk, copies kept a few days; change it in Settings › Undo.",
-		Action: &Action{Kind: "undo", Arg: "on", Label: "Turn on", Done: "Ransomware undo is on: the first copy is being taken."},
+		Text: "If you turn it on, ABA has the system keep a copy of your disk every few hours. If ABA ever stops ransomware, it shows which of your files the attack changed and puts them back as they were. It's off: it uses disk space, so turn it on in Settings › Undo if you want it.",
+		Note: "Windows: at most 3% of the disk; Mac: copies kept a day.",
+		Open: &Place{Screen: "settings", Tab: "undo", Label: "Open Settings › Undo"},
 	},
 }
 

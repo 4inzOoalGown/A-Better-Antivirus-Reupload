@@ -85,7 +85,7 @@ const (
 	ActUndoNow     = "undo-now"     // take a copy now
 	ActUndoEvery   = "undo-every"   // arg: hours (2, 4, 8, 24)
 	ActUndoKeep    = "undo-keep"    // arg: days (1, 3, 7)
-	ActUndoCap     = "undo-cap"     // arg: percent of the disk (5, 10, 15, 20)
+	ActUndoCap     = "undo-cap"     // arg: percent of the disk (2, 3, 5)
 	ActUndoPreview = "undo-preview" // id: an alert; the dry run (details: undo.Plan)
 	ActUndoRestore = "undo-restore" // id: an alert; arg "" or "unsure" (also the files that don't look encrypted)
 	// The app's extras.
