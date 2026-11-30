@@ -56,7 +56,9 @@ type fakeOps struct {
 	visible   map[uint32]bool // by main pid
 	onVisible func()
 	asked     int // window checks
-	logf      func(format string, a ...any)
+	// holders: who holds a handle that could put code into each process
+	holders map[uint32][]procinfo.Holder
+	logf    func(format string, a ...any)
 }
 
 func newFake() *fakeOps {
@@ -148,6 +150,8 @@ func (f *fakeOps) Browser(pid uint32, image string) (*procinfo.BrowserInstance, 
 	}
 	return nil, procinfo.ErrGone
 }
+
+func (f *fakeOps) HandleHolders(pid uint32) []procinfo.Holder { return f.holders[pid] }
 
 func (f *fakeOps) VisibleWindow(pids []uint32) (bool, bool) {
 	f.asked++

@@ -93,6 +93,10 @@ type Ops interface {
 	// the person using it. known is false when that couldn't be found out
 	// (which never means "hidden").
 	VisibleWindow(pids []uint32) (visible, known bool)
+	// HandleHolders lists the other processes holding a handle that could
+	// put code into pid: write its memory, or start a thread in it (see
+	// procinfo.HandleHolders). None where the system doesn't say.
+	HandleHolders(pid uint32) []procinfo.Holder
 }
 
 // TestRequest marks a reader process started by `aba test`.
@@ -1152,6 +1156,34 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		}
 		delete(blockToo, image)
 	}
+	// The browser you're using is left running; the program that put its
+	// code into it isn't (see injectors).
+	var injectedBy []string
+	if host != nil && v.KeepRunning && wouldStop && !test && canTouch {
+		for _, in := range e.injectors(cls, *host, oa.PID) {
+			name := fmt.Sprintf("%s (pid %d)", filepath.Base(in.image), in.pid)
+			if !in.stop {
+				why := ""
+				if in.why != "" {
+					why = " (" + in.why + ")"
+				}
+				v.Reasons = append(v.Reasons, name+" also holds a handle that could put code into this "+alerts.BrowserName(image)+why+": not stopped, since ABA wouldn't stop it for reading a bait either")
+				continue
+			}
+			more := e.Ops.SuspendMore(in.pid, frozen)
+			if len(more) == 0 {
+				continue
+			}
+			frozen = append(frozen, more...)
+			injectedBy = append(injectedBy, name)
+			blockToo[in.image] = true
+			why := ""
+			if in.why != "" {
+				why = ": " + in.why
+			}
+			v.Reasons = append(v.Reasons, in.image+" holds a handle that can write into this "+alerts.BrowserName(image)+"'s memory and start threads in it, so it's what put its code there"+why)
+		}
+	}
 
 	a := &alerts.Alert{
 		ID: alerts.NewID(now), Time: now, Kind: alerts.KindRead, Tier: v.Tier, Verdict: v,
@@ -1208,6 +1240,9 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	}
 	if goneFreeze {
 		a.AddAction(config.ActionFreeze, fmt.Errorf("it had already exited"), "")
+	}
+	if len(injectedBy) > 0 {
+		a.AddAction(config.ActionFreeze, nil, config.InjectorFrozen+strings.Join(injectedBy, ", ")+fmt.Sprintf("; %d process(es) frozen, the %s itself keeps running", len(frozen), alerts.BrowserName(image)))
 	}
 	if latency > 0 {
 		a.LatencyMS = latency.Milliseconds()
@@ -1311,6 +1346,9 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 			a.Summary += ". ABA left it running, since it's the browser you're using, and cut the internet of every " + name + " window instead"
 		} else {
 			a.Summary += ". ABA left it running: it's the browser you're using"
+		}
+		if len(injectedBy) > 0 {
+			a.Summary += ". It froze " + strings.Join(injectedBy, ", ") + ", the program that put its code in"
 		}
 	}
 

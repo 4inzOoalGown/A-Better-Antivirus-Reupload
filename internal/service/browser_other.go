@@ -2,6 +2,11 @@
 
 package service
 
+import "github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
+
 // VisibleWindow: the browser host policy is Windows only for now (see
 // engine's host.go), so this is never needed elsewhere.
 func (s *server) VisibleWindow(pids []uint32) (visible, known bool) { return false, false }
+
+// HandleHolders: Windows only.
+func (s *server) HandleHolders(pid uint32) []procinfo.Holder { return nil }

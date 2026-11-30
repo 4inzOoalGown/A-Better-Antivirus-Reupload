@@ -64,6 +64,11 @@ const ActionLeftRunning Action = "left-running"
 // what started a browser a stealer ran its code in, not the browser itself.
 const StarterBlocked = "what started it: "
 
+// InjectorFrozen starts the detail of a freeze action that froze the program
+// holding its hands in the browser you're using (the browser itself keeps
+// running).
+const InjectorFrozen = "the program that put its code in: "
+
 func (a Action) Describe() string {
 	switch a {
 	case ActionFreeze:
@@ -454,6 +459,13 @@ func (a Action) Verb() string {
 func (a Action) Done(detail string) string {
 	switch a {
 	case ActionFreeze:
+		if rest, ok := strings.CutPrefix(detail, InjectorFrozen); ok {
+			names, more, _ := strings.Cut(rest, "; ")
+			if more != "" {
+				return "Froze the program that put its code in: " + names + " (" + more + ")"
+			}
+			return "Froze the program that put its code in: " + names
+		}
 		if i := strings.Index(detail, " frozen: "); i >= 0 {
 			return "Froze " + detail[i+len(" frozen: "):] // what exactly, in the engine's words
 		}

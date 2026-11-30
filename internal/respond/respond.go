@@ -126,7 +126,11 @@ func Kill(alertID string) (*Report, error) {
 		return rep, err
 	}
 	Preserve(a, rep)
+	stillCut := false
 	err = config.UpdateState(func(st *config.State) error {
+		for _, b := range st.Blocked {
+			stillCut = stillCut || b.AlertID == a.ID
+		}
 		var keep []config.FrozenProcess
 		for _, f := range st.Frozen {
 			if f.AlertID != a.ID {
@@ -153,6 +157,13 @@ func Kill(alertID string) (*Report, error) {
 	alerts.Update(a.ID, func(x *alerts.Alert) {
 		x.AddAction(config.ActionKill, nil, "by you")
 		x.Status, x.Note = "resolved", "killed"
+		if x.Verdict.KeepRunning && stillCut {
+			// The browser you're using: what was killed is the program that
+			// put its code into it. The browser stays cut off until you
+			// give it its internet back, so the alert still waits for that.
+			b := alerts.BrowserName(x.ExeName())
+			x.Status, x.Note = "open", "killed the program that put its code into "+b+"; "+b+"'s internet stays cut until you give it back"
+		}
 	})
 	return rep, err
 }
@@ -222,6 +233,9 @@ func Resume(alertID string) (*Report, error) {
 	note := "let run again by you (nothing trusted)"
 	if a.Verdict.KeepRunning {
 		note = "you gave " + alerts.BrowserName(a.ExeName()) + " its internet back (nothing trusted)"
+		if inj := alerts.InjectorNames(a); len(inj) > 0 && !a.Did(config.ActionKill) {
+			note += ", and let " + strings.Join(inj, ", ") + " run again"
+		}
 	}
 	alerts.Update(a.ID, func(x *alerts.Alert) { x.Status, x.Note = "resolved", note })
 	return rep, err
