@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -737,6 +738,10 @@ func UninstallSteps(purge bool) []Step {
 		{Name: "Taking NetShield out", Run: func() (string, error) {
 			removed, err := netshield.Disengage()
 			netshield.RemoveLists()
+			// macOS: ABA's address on the loopback interface, for its listener.
+			if err2 := netshield.ReleaseAddr(netip.MustParseAddr(netshield.Addr)); err == nil {
+				err = err2
+			}
 			if !removed && err == nil {
 				return "it wasn't on", nil
 			}

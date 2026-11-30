@@ -42,6 +42,10 @@ func (s *Server) Start() error {
 	if s.running {
 		return nil
 	}
+	// macOS: ABA's address isn't on the loopback interface by itself.
+	if err := PrepareAddr(s.Addr); err != nil {
+		return err
+	}
 	host := s.Addr.String()
 	pc, err := net.ListenPacket("udp", net.JoinHostPort(host, strconv.Itoa(s.Port)))
 	if err != nil {
