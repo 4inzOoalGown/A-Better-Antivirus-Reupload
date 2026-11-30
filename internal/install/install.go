@@ -40,6 +40,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/respond"
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
 	"github.com/vulnix0x4/a-better-antivirus/internal/sysenv"
+	"github.com/vulnix0x4/a-better-antivirus/internal/undo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/watchdog"
 	"github.com/vulnix0x4/a-better-antivirus/internal/whatsnew"
 )
@@ -837,6 +838,13 @@ func UninstallSteps(purge bool) []Step {
 				return "it wasn't on", nil
 			}
 			return "name lookups go straight to your DNS servers again", err
+		}},
+		{Name: "Deleting ABA's ransomware-undo copies", Soft: true, Run: func() (string, error) {
+			if undo.Sys().Supported() != nil {
+				return "", nil
+			}
+			lines, err := undo.TurnOff(undo.Sys())
+			return strings.Join(lines, "; "), err
 		}},
 		{Name: "Releasing frozen processes and network blocks", Soft: true, Run: func() (string, error) {
 			rep, err := respond.Release("")

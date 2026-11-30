@@ -21,6 +21,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
+	"github.com/vulnix0x4/a-better-antivirus/internal/undo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/watchdog"
 )
 
@@ -192,6 +193,7 @@ func Run() []Result {
 	}
 	checkTraps(cfg, add)
 	checkNetShield(cfg, add)
+	checkUndo(cfg, st, add)
 	if admin {
 		if sec, err := config.LoadSecrets(); err == nil {
 			if why := sec.Phone.SendProblem(); sec.Phone.Enabled() && why != "" {
@@ -266,6 +268,29 @@ func checkNetShield(cfg *config.Config, add func(l Level, name, detail, fix stri
 	}
 }
 
+// checkUndo: ransomware undo on, with a recent copy and room for the next.
+func checkUndo(cfg *config.Config, st *config.State, add func(l Level, name, detail, fix string)) {
+	us := undo.StatusOf(undo.Sys(), cfg, st, time.Now())
+	switch {
+	case !us.Supported:
+		return
+	case !us.On && us.Copies > 0:
+		add(Note, "Ransomware undo", fmt.Sprintf("off; ABA still has %d copies", us.Copies), "aba undo off")
+	case !us.On:
+		add(Note, "Ransomware undo", "off", "aba undo on")
+	case undo.ServiceProblem() != "":
+		add(Problem, "Ransomware undo", "on, but "+undo.ServiceProblem(), "")
+	case us.Problem != "":
+		add(Warning, "Ransomware undo", "on, but "+us.Problem, "aba doctor --fix")
+	case us.Warn != "":
+		add(Warning, "Ransomware undo", "on, but "+us.Warn, "")
+	case us.Copies == 0:
+		add(Note, "Ransomware undo", "on; the first copy is being taken", "aba undo now")
+	default:
+		add(OK, "Ransomware undo", fmt.Sprintf("on: %d copies, the newest from %s", us.Copies, us.Newest.Local().Format("Mon 15:04")), "")
+	}
+}
+
 // Until is duplicated from ui to keep this package UI-free.
 func Until(t time.Time) string {
 	d := time.Until(t)
@@ -299,6 +324,17 @@ func Fix() []string {
 			}
 		} else if n, _ := minertrap.Remove(); n > 0 {
 			did = append(did, fmt.Sprintf("removed %d redirect rule(s) the miner trap left", n))
+		}
+	}
+	// Ransomware undo on with no recent copy: one now.
+	if cfg.Undo.On && undo.Sys().Supported() == nil {
+		st, _ := config.LoadState()
+		if us := undo.StatusOf(undo.Sys(), cfg, st, time.Now()); us.Problem != "" && undo.ServiceProblem() == "" {
+			if made, _, err := undo.Take(undo.Sys(), cfg, time.Now()); err != nil {
+				did = append(did, "could not take a copy for ransomware undo: "+err.Error())
+			} else if len(made) > 0 {
+				did = append(did, "took a copy for ransomware undo")
+			}
 		}
 	}
 	// The "ABA isn't running" warning: only for an installed service (after

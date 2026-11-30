@@ -287,7 +287,12 @@ type Undo struct {
 	EveryHours int  `json:"everyHours,omitempty"` // a copy every (UndoEvery)
 	KeepDays   int  `json:"keepDays,omitempty"`   // copies kept for (UndoKeep)
 	CapPercent int  `json:"capPercent,omitempty"` // shadow storage at most this % of the disk (UndoCap)
+	// OnSince: when it was last turned on.
+	OnSince time.Time `json:"onSince,omitzero"`
 }
+
+// Since is when it was turned on.
+func (u Undo) Since() time.Time { return u.OnSince }
 
 // The choices for each undo setting; the first is the default.
 var (

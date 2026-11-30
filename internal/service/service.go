@@ -75,6 +75,7 @@ type server struct {
 
 	watchers // this operating system's way of noticing bait opens: service_<os>.go
 	recorderState
+	undoState
 }
 
 func newServer(echo bool) *server {
@@ -136,6 +137,12 @@ func (s *server) reload() error {
 	s.netShield(cfg)
 	s.baitsChanged(st)
 	s.syncRecorder(st)
+	if s.undoKick != nil {
+		select {
+		case s.undoKick <- struct{}{}:
+		default:
+		}
+	}
 	return nil
 }
 
@@ -212,6 +219,7 @@ func (s *server) run(ctx context.Context, ctl <-chan svcctl.Signal) error {
 	defer dialRefresh.Stop()
 	s.refreshDial(ctx)
 	go s.updateLoop(ctx)
+	go s.undoLoop(ctx)
 
 	for {
 		select {
@@ -450,6 +458,7 @@ func (s *server) SaveAlert(a *alerts.Alert) error {
 	// answered through the CLI meanwhile (see alerts.Merge).
 	err := alerts.SaveFromService(a)
 	s.publishSoon()
+	s.undoOnAlert(a)
 	return err
 }
 
