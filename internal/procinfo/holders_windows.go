@@ -22,7 +22,10 @@ type Holder struct {
 // have put code into it). The process itself isn't listed. Windows keeps one
 // kernel object per process, so ABA finds it by opening a handle of its own
 // and looks for every other handle to the same object.
-func HandleHolders(pid uint32, mask uint32) ([]Holder, error) {
+func HandleHolders(pid uint32, mask uint32) ([]Holder, error) { return holders(pid, mask, true) }
+
+// holders is HandleHolders; skipSelf leaves this process's own handles out.
+func holders(pid uint32, mask uint32, skipSelf bool) ([]Holder, error) {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
 		return nil, err
@@ -35,7 +38,7 @@ func HandleHolders(pid uint32, mask uint32) ([]Holder, error) {
 	}
 	var obj uintptr
 	for i := range all {
-		if uint32(all[i].UniqueProcessID) == self && all[i].HandleValue == uintptr(h) {
+		if uint32(all[i].UniqueProcessID) == self && all[i].HandleValue == uintptr(h) { // (only rights to look: never a match below)
 			obj = all[i].Object
 			break
 		}
@@ -48,7 +51,7 @@ func HandleHolders(pid uint32, mask uint32) ([]Holder, error) {
 	for i := range all {
 		e := &all[i]
 		holder := uint32(e.UniqueProcessID)
-		if e.Object != obj || holder == self || holder == pid || e.GrantedAccess&mask == 0 {
+		if e.Object != obj || (skipSelf && holder == self) || holder == pid || e.GrantedAccess&mask == 0 {
 			continue
 		}
 		if j, ok := at[holder]; ok {
