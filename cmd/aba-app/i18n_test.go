@@ -39,74 +39,78 @@ func loadCatalog(t *testing.T, lang string) map[string]string {
 // select, the branches it has.
 func msgArgs(msg string) (args []string, branches map[string][]string, err string) {
 	branches = map[string][]string{}
-	depth := 0
-	re := regexp.MustCompile(`^\{\s*([\w-]+)\s*(?:,\s*(plural|select)\s*,)?`)
-	for i := 0; i < len(msg); i++ {
-		switch msg[i] {
-		case '{':
-			m := re.FindStringSubmatch(msg[i:])
-			if m == nil {
-				// a branch's own text: "{# baits}"
-				depth++
-				continue
-			}
-			if !slices.Contains(args, m[1]) {
-				args = append(args, m[1])
-			}
-			depth++
-			if m[2] != "" {
-				// its branches: key {…} key {…} }
-				j := i + len(m[0])
+	head := regexp.MustCompile(`^\{\s*([\w-]+)\s*(?:\}|,\s*(plural|select)\s*,)`)
+	add := func(a string) {
+		if !slices.Contains(args, a) {
+			args = append(args, a)
+		}
+	}
+	// text parses msg[i:] up to an unmatched } (or the end); it returns where it stopped.
+	var text func(i int) int
+	text = func(i int) int {
+		for i < len(msg) {
+			switch msg[i] {
+			case '}':
+				return i
+			case '{':
+				m := head.FindStringSubmatch(msg[i:])
+				if m == nil {
+					err = "a { that isn't a value: " + msg[i:]
+					return len(msg)
+				}
+				add(m[1])
+				i += len(m[0])
+				if m[2] == "" {
+					continue
+				}
 				var keys []string
-				for j < len(msg) {
-					for j < len(msg) && msg[j] == ' ' {
-						j++
+				for {
+					for i < len(msg) && msg[i] == ' ' {
+						i++
 					}
-					if j < len(msg) && msg[j] == '}' {
+					if i >= len(msg) {
+						err = "unclosed " + m[1]
+						return i
+					}
+					if msg[i] == '}' {
+						i++
 						break
 					}
-					k := j
-					for j < len(msg) && msg[j] != '{' && msg[j] != ' ' {
-						j++
+					k := i
+					for i < len(msg) && msg[i] != '{' && msg[i] != ' ' {
+						i++
 					}
-					keys = append(keys, msg[k:j])
-					for j < len(msg) && msg[j] == ' ' {
-						j++
+					keys = append(keys, msg[k:i])
+					for i < len(msg) && msg[i] == ' ' {
+						i++
 					}
-					if j >= len(msg) || msg[j] != '{' {
-						return nil, nil, "branch without text"
+					if i >= len(msg) || msg[i] != '{' {
+						err = "branch without text in " + m[1]
+						return len(msg)
 					}
-					d := 0
-					for ; j < len(msg); j++ {
-						if msg[j] == '{' {
-							d++
-						} else if msg[j] == '}' {
-							d--
-							if d == 0 {
-								j++
-								break
-							}
-						}
+					i = text(i + 1)
+					if i >= len(msg) || msg[i] != '}' {
+						err = "unclosed branch in " + m[1]
+						return len(msg)
 					}
+					i++
 				}
 				sort.Strings(keys)
 				branches[m[1]] = append(branches[m[1]], strings.Join(keys, " "))
 				if !slices.Contains(keys, "other") {
-					return nil, nil, m[1] + " has no `other` branch"
+					err = m[1] + " has no `other` branch"
 				}
-			}
-		case '}':
-			depth--
-			if depth < 0 {
-				return nil, nil, "unbalanced }"
+			default:
+				i++
 			}
 		}
+		return i
 	}
-	if depth != 0 {
-		return nil, nil, "unbalanced {"
+	if i := text(0); i < len(msg) && err == "" {
+		err = "unbalanced }"
 	}
 	sort.Strings(args)
-	return args, branches, ""
+	return args, branches, err
 }
 
 func TestCatalogsHaveEveryMessageInEveryLanguage(t *testing.T) {

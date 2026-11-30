@@ -19,7 +19,7 @@ import { tile, line, COLORS } from '../icons.js';
 import { button, toggle, toast, field, said, words } from '../ui.js';
 import { checks } from './settings.js';
 import { kindIcon } from './netshield.js';
-import { t, tx, num } from '../i18n.js';
+import { t, tx, num, language } from '../i18n.js';
 import { listLabel, listShort, listSays, listCaveat, listWarn, listKind, list } from '../words.js';
 
 const ALL_STEPS = ['web', 'phone', 'traps', 'shield', 'updates', 'test'];
@@ -187,7 +187,7 @@ export function createWelcome(app) {
           h('div.wl-done', line('check'), t('wl.allSet'))]
           : [h('p.wl-text', t('wl.phoneText')),
             h('ol.wl-how', h('li', h('b', '1'), t('wl.step1')), h('li', h('b', '2'), t('wl.step2'))),
-            topic.el, h('div.wl-btns', setUp, h('span.wl-or', t('wl.otherWays')))]],
+            topic.el, h('div.wl-btns', setUp, h('span.wl-or', t('wl.otherWays'))), language() === 'en' ? null : h('p.wl-or.wl-note', t('pf.english'))]],
       hero: h('div.wl-phone', h('div.phone', h('div.ph-notch'), h('div.ph-time', '14:02'),
         h('div.push', tile('bell', COLORS.green, 't-sm'), h('div', h('em', t('pf.pushNow', { app: 'NTFY' })), h('b', t('push.froze')), h('p', t('wl.pushText')))),
         h('div.push.p2', tile('bell', COLORS.green, 't-sm'), h('div', h('em', t('pf.pushNow', { app: 'NTFY' })), h('b', t('wl.pushCut')), h('p', t('wl.pushCutText')))))),

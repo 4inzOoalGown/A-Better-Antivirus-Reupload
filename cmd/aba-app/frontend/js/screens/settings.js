@@ -14,7 +14,7 @@ import { tile, line, COLORS } from '../icons.js';
 import { enter, knob, toggle, button, toast, spinner, confirmDialog, field, segmented, tick, said, words } from '../ui.js';
 import { createShield } from './netshield.js';
 import { ex } from '../os.js';
-import { t, tx, goT, goN, LANGS, NATIVE, longDay } from '../i18n.js';
+import { t, tx, goT, goN, LANGS, NATIVE, longDay, language } from '../i18n.js';
 import { presetName, presetCard } from '../words.js';
 
 const DOES = { alert: ['bell', COLORS.amber], freeze: ['snow', COLORS.ice], cut: ['netoff', COLORS.red], offline: ['pc', COLORS.red] };
@@ -239,7 +239,7 @@ export function createSettings(app) {
   const offBtn = button(t('pf.off'), { cls: 'sm ghost', onClick: phoneOff });
   const weeklyBox = h('div.pf-weekly');
   const pform = enter(h('div.panel.s-pform', h('div.ph', h('h3', t('pf.how')), h('span.hint', t('pf.pickOne'))), chan.el, formBox,
-    h('div.pf-tier', h('h4', t('pf.which')), tier.el), weeklyBox, h('div.pf-foot', pfStatus, offBtn, saveBtn)), 'up', .2);
+    h('div.pf-tier', h('h4', t('pf.which')), tier.el), weeklyBox, language() === 'en' ? null : h('p.fine.pf-en', t('pf.english')), h('div.pf-foot', pfStatus, offBtn, saveBtn)), 'up', .2);
   const phonePanel = enter(h('div.panel.s-phone'), 'right', .3);
   panes.phone.append(pform, phonePanel);
   const row = (...kids) => h('div.pf-row', kids);

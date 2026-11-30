@@ -42,3 +42,11 @@ export function list(items) {
 // A list's kind inside a sentence ("412 ads", "blocks malware, ads"): its own word, never a
 // lower-cased label (German nouns keep their capital).
 export const listKind = (id, label) => has('ns.kind.' + id) ? t('ns.kind.' + id) : goT(label).toLowerCase();
+
+// A catch in a few words (Snapshot.touches.catches[].label: "Hidden miner frozen", "setup.exe killed").
+export function catchLabel(label) {
+  const m = /^(Stealer|Hidden miner|Clipper|Program|.+?) (frozen|killed|cut off|stopped|let go|caught)$/.exec(label || '');
+  if (!m) return goT(label);
+  const what = { Stealer: 'stealer', 'Hidden miner': 'miner', Clipper: 'clipper', Program: 'program' }[m[1]];
+  return t('catch.' + m[2].replace(' ', ''), { what: what ? t('catch.' + what) : m[1] });
+}
