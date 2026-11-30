@@ -33,4 +33,3 @@ func openAppFor(a *alerts.Alert) (bool, error) {
 	go cmd.Wait()
 	return true, nil
 }
-

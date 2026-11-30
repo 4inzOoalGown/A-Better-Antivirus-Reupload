@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,12 @@ func TestAppCommandsParse(t *testing.T) {
 		Catalog: func(string) bool { return true }, Rule: func(string) bool { return true },
 	}
 	const id = "20261127-140207-7f3a"
+	// This system's paths (appapi checks Windows' or macOS's and Linux's).
+	program, bait := `C:\Program Files\Backblaze\bztransmit64.exe`, `C:\Users\sam\-x.txt`
+	if runtime.GOOS != "windows" {
+		program, bait = "/opt/backblaze/bztransmit", "/home/sam/-x.txt"
+	}
+	programJSON, _ := json.Marshal(program)
 	cases := []struct{ kind, id, arg, wantArg string }{
 		{"kill", id, "", id}, {"resume", id, "", id}, {"trust", id, "", id}, {"release", "", "", ""}, {"release", id, "", id},
 		{"instant", "", "on", "on"}, {"clipboard", "", "off", "off"}, {"miners", "", "on", "on"}, {"recorder", "", "off", "off"},
@@ -31,9 +38,9 @@ func TestAppCommandsParse(t *testing.T) {
 		{"test", "", "", ""}, {"update-check", "", "", ""}, {"update", "", "", ""}, {"phone-test", "", "", ""},
 		{"alert-json", id, "", id}, {"autopsy-now", id, "", id}, {"export-ioc", id, "", id},
 		{"doctor", "", "", ""}, {"doctor-fix", "", "", ""}, {"learn-days", "", "3", ""}, {"learn-trust", "", "f51542e2a22a,07ff9b44dcbe", ""},
-		{"ignore-add", "", `{"path":"C:\\Program Files\\Backblaze\\bztransmit64.exe","signer":"--allow-tricks","note":"-n x","allowTricks":true}`, `C:\Program Files\Backblaze\bztransmit64.exe`},
+		{"ignore-add", "", `{"path":` + string(programJSON) + `,"signer":"--allow-tricks","note":"-n x","allowTricks":true}`, program},
 		{"ignore-remove", "3ca2e312d73e", "", "3ca2e312d73e"},
-		{"bait-add", "chrome-profile", "", "chrome-profile"}, {"bait-add-file", "", `C:\Users\sam\-x.txt`, `C:\Users\sam\-x.txt`},
+		{"bait-add", "chrome-profile", "", "chrome-profile"}, {"bait-add-file", "", bait, bait},
 		{"bait-remove", "discord", "", "discord"}, {"bait-rename", "", "", ""},
 		{"responses", "", `{"warn":[],"critical":["freeze","kill"]}`, "custom"}, {"recent", "", "on", "on"},
 		{"phone-set", "", `{"kind":"ntfy","ntfy":{"topic":"abc"}}`, ""}, {"phone-off", "", "", ""}, {"phone-tier", "", "warn", "warn"},
