@@ -164,24 +164,28 @@ func (s *server) initWatchers() {
 // still paused, so they wait for that decision without getting the file.
 // (Once the oplock is let go, the thread has the file and holding back the
 // decision about it would stop nothing.)
+//
+// Whatever it names is reported while its open is still paused: marked so
+// (markHeld), so decideOpenOp may make it wait.
 func (s *server) suspect(path string, pids []uint32) uint32 {
-	if p := s.eng.SweepSuspect(path, pids); p != 0 {
-		return p
+	p := s.eng.SweepSuspect(path, pids)
+	if p == 0 {
+		p = s.eng.HostSuspect(path, pids)
 	}
-	if p := s.eng.HostSuspect(path, pids); p != 0 {
-		return p
-	}
-	var deciding []holdKey
-	for _, p := range pids {
-		if k := holdKeyOf(p); s.holds.pending(k) {
-			deciding = append(deciding, k)
+	if p == 0 {
+		var deciding []holdKey
+		for _, q := range pids {
+			if k := holdKeyOf(q); s.holds.pending(k) {
+				deciding = append(deciding, k)
+			}
 		}
+		if len(deciding) != 1 {
+			return 0 // none, or more than one at once: don't guess
+		}
+		p = deciding[0].pid
 	}
-	if len(deciding) != 1 {
-		return 0 // none, or more than one at once: don't guess
-	}
-	s.holds.markHeld(deciding[0])
-	return deciding[0].pid
+	s.holds.markHeld(holdKeyOf(p))
+	return p
 }
 
 // holdOtherOpens is how long a program's other bait open waits, still

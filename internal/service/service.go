@@ -684,6 +684,7 @@ func (s *server) decideOpenOp(path string, op detect.Op, at time.Time, pid uint3
 		// any others, not queued behind them.
 		return s.decideOpenAlone(path, op, at, pid)
 	}
+	s.holds.takeHeld(k) // it's the first after all: its mark, if any, isn't needed
 	frozen := false
 	defer func() { done(frozen) }()
 	frozen = s.decideOpenAlone(path, op, at, pid)
