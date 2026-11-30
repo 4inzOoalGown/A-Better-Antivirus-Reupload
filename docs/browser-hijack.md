@@ -102,33 +102,91 @@ Measured with three browsers open: only System, `csrss`, `lsass`, two
 `svchost` (all session 0 or protected) and the browser itself.
 
 So on this branch, when the browser you're using opens its fake profile, ABA
-reads the system handle table (`procinfo.HandleHolders`, the same list the
-autopsy already reads) for processes holding such a handle to the process
-that opened the profile or to the browser's main process. It leaves out the
-browser's own processes, ABA, what ABA never touches, and anything outside a
-person's session. A holder ABA's trust rules would stop for reading a bait
-(unsigned in your folders, a script host) is frozen with its children and
-cut off, as part of the alert. A signed one is only named. Nothing is done in
-Alert only.
+first cuts the browser's internet, then reads the system handle table once
+(`procinfo.HandleHolders`, the same list the autopsy already reads). It looks
+for processes holding a handle to the process that opened the profile, or to
+the browser's main process, that can write into its memory, map a section
+into it or change its memory (`PROCESS_VM_OPERATION`), or start a thread in
+it.
+
+- **Left out:** the browser's own processes and anything running the
+  browser's program, ABA, what ABA never touches (Windows' core processes),
+  and anything outside a person's session (services hold such handles to
+  every process).
+- **Frozen:** a holder ABA's trust rules would stop for reading a bait
+  (unsigned in your folders, a script host), elevated or not (stealers
+  elevate, so the instant path judges admins too). It's frozen with what it
+  started, but **the browser is always spared**, even when that program
+  started it. A launcher keeps a full handle to what it starts, so a stealer
+  that starts the visible browser and then injects into it has the browser in
+  its process tree. Its creation time is checked first, so a reused PID isn't
+  frozen.
+- **Cut off:** its file loses its internet only when it's unsigned in your
+  folders. A frozen `cmd.exe` or PowerShell, or anything signed, never loses
+  its internet for everyone because of one process; it's frozen, and kill
+  ends it. Each extra cut gets its own line in the alert ("Also cut the
+  internet of …").
+- **Only named, neutrally:** a signed holder ("also has access to this
+  Chrome: X, signed by Y (usually normal: left alone)"), and anything at all
+  in Alert only.
+- **Autopsy:** the frozen program gets one, the browser never does. It covers
+  where it was sending, what it staged, and its memory (webhooks, bot
+  tokens). What its code read inside the browser can't be told from the
+  browser's own reads, so that browser's data is "can't tell", and so is
+  "did anything leave": the code could have sent through the browser before
+  its internet was cut.
+
+What the person sees:
 
 - The popup: "ABA froze X: it holds a way into Chrome's memory, so it's the
   program that put its code there. Kill it? Yes = Kill it (recommended), then
   close Chrome and open it again; No = unfreeze it and give Chrome its
   internet back".
-- `aba kill` ends only that program. The alert stays open while the browser
-  is still cut off, so its internet can be given back later.
-- `aba resume` lets it go and gives the browser its internet back.
+- `aba kill` saves the evidence, then ends only that program. Chrome keeps
+  running, and the alert stays open while Chrome is cut off so its internet
+  can be given back later. Then `aba resume` gives only Chrome its internet
+  back: the killed program's file stays cut off, as for any program you
+  killed.
+- `aba resume` before a kill lets it go and gives Chrome its internet back.
 
-Found and fixed on the way: `aba kill` ran the CLI's evidence-saving autopsy
-for this alert, whose program is the browser. That autopsy checksums baits to
-recognise staged copies, and from the CLI that read raised a critical alert
-against ABA's own `aba.exe` (alert 6499 in the Arm run). Now the CLI doesn't
-run an autopsy for the browser you're using, and an autopsy run by the CLI
-(the fallback when the service didn't run one) never opens a bait.
+Found and fixed on the way:
 
-What it still can't do: take the injected code out of the browser (close and
-reopen it), or stop an injector that has already exited (its code inside the
-browser is then cut off with the browser).
+- `aba kill` ran the CLI's evidence-saving autopsy of the alert's program,
+  which is the browser here. That autopsy checksums baits to recognise staged
+  copies, and from the CLI that read raised a critical alert against ABA's own
+  `aba.exe` (alert 6499 in the Arm run). Now the CLI's autopsy of such an
+  alert is about the frozen injector.
+- An autopsy run by the CLI (the fallback when the service didn't run one)
+  never opens a bait: it doesn't checksum baits, and a staged file that is a
+  hard link to a bait (same size, same file identity, checked without
+  reading) is left out before anything opens it.
+
+### Best effort: what it can't see
+
+- **An injector that already closed its handle**, or exited. Its code in the
+  browser is then cut off with the browser, and nothing outside is frozen.
+- **Handles to the browser's threads only.** Hijacking a thread
+  (`SetThreadContext`) or queueing an APC needs only a thread handle, and
+  those aren't checked: every browser has dozens of threads, each its own
+  object.
+- **A handle duplicated into an innocent signed process.** That process is
+  only named.
+- **Remote debugging.** A browser driven through its debugging port isn't
+  injected into; Chrome 136+ refuses that on your real profile anyway.
+- **Taking the injected code out of the browser.** Close it and open it
+  again.
+
+### Abuse
+
+Something already running as you can make this trap fire: inject into your
+browser, or start `chrome.exe` with a bait path. It can also put a handle to
+the browser into another program of yours. The worst it gets out of that:
+
+- **Freezing that program** (the browser is never frozen), which it could do
+  anyway as you.
+- **Cutting the internet of that program's file**, but only if the file is
+  unsigned and in your folders. ABA's own programs, Windows' tools (`cmd`,
+  PowerShell, `ssh`, `wsl`) and anything signed can't be cut off this way.
 
 ## VirusTotal
 
