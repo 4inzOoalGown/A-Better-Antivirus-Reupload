@@ -18,7 +18,7 @@ itself; only `app/` is built (see below).
 
 ## What's on the page
 
-1. **Hero.** "Detect all infostealers.", the Windows download, and a picture
+1. **Hero.** "Detect and freeze all infostealers.", the Windows download, and a picture
    of the app after a catch. "Keep Windows Defender on" stays here. Don't remove it.
 2. **How it works.** Three plain steps (fake data where stealers look, a stealer reads one, ABA freezes it),
    then one line on NetShield.
