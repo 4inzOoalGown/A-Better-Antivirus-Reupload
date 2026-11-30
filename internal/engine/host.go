@@ -622,3 +622,60 @@ func (e *Engine) ownApps(cls *classify.Classifier, pids []uint32) map[uint32]str
 func sameImage(a, b string) bool {
 	return a != "" && b != "" && (paths.Same(a, b) || strings.EqualFold(filepath.Clean(a), filepath.Clean(b)))
 }
+
+// An injector is a program outside the browser you're using that holds a
+// handle able to put code into it (see Ops.HandleHolders), judged as if it
+// had read the bait itself.
+type injector struct {
+	pid   uint32
+	image string
+	why   string // its own verdict, in words
+	stop  bool   // ABA would stop it for reading a bait: it's frozen with the alert
+}
+
+// injectors finds who has their hands in the browser you're using, once it
+// went through a fake profile: the processes outside it that hold a handle
+// able to write into the memory of the process that opened the profile (or
+// of the browser's main process), or to start a thread in it. Code put into
+// a browser hands what it reads back to the program that put it there, which
+// waits for it, handle in hand, and sends it on itself: cutting the browser's
+// internet doesn't stop that program. Left out: the browser's own processes,
+// ABA, what ABA never touches (Windows' core processes), and programs in no
+// person's session (services, which hold such handles to every process).
+// One ABA would stop for reading a bait is the program that put the code
+// there; a signed one is only named; Windows' own programs not at all,
+// unless they'd be stopped (a script host doing the injecting).
+func (e *Engine) injectors(cls *classify.Classifier, p hostPlan, opener uint32) []injector {
+	targets := []uint32{opener}
+	if p.inst != nil && p.inst.Main != opener {
+		targets = append(targets, p.inst.Main)
+	}
+	seen := map[uint32]bool{}
+	var out []injector
+	for _, t := range targets {
+		for _, h := range e.Ops.HandleHolders(t) {
+			if seen[h.PID] || (p.inst != nil && hasPID(p.inst.PIDs, h.PID)) {
+				continue
+			}
+			seen[h.PID] = true
+			img, err := e.Ops.ImagePath(h.PID)
+			if err != nil || !strings.ContainsAny(img, `\/`) || (p.inst != nil && sameImage(img, p.inst.Image)) {
+				continue
+			}
+			if !e.touchable(h.PID, img) || !e.Ops.UserSession(h.PID) || e.Ops.IsSelf(img) {
+				continue
+			}
+			v := cls.Final(img, h.PID, classify.Bait{}, e.Ops.Verify(img))
+			stop := v.Tier == config.TierCritical && !v.Ignored
+			if !stop && (v.Ignored || v.Tier == config.TierInfo || cls.SystemBinary(img)) {
+				continue
+			}
+			why := ""
+			if len(v.Reasons) > 0 {
+				why = v.Reasons[0]
+			}
+			out = append(out, injector{pid: h.PID, image: img, why: why, stop: stop})
+		}
+	}
+	return out
+}

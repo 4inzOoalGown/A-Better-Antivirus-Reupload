@@ -7,8 +7,19 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/session"
 )
+
+// HandleHolders lists who could have put code into pid (see
+// procinfo.HandleHolders); nothing when the handle list can't be read.
+func (s *server) HandleHolders(pid uint32) []procinfo.Holder {
+	hs, err := procinfo.HandleHolders(pid, procinfo.InjectAccess)
+	if err != nil {
+		s.log.Printf("who holds a handle into pid %d: %v", pid, err)
+	}
+	return hs
+}
 
 // windowCheckTimeout is how long the service waits for `aba window-check`
 // before it takes the answer as unknown (which never counts as "hidden").

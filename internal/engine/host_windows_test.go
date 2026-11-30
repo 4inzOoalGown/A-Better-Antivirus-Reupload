@@ -192,6 +192,58 @@ func TestTheBrowserYoureUsingKeepsRunning(t *testing.T) {
 	}
 }
 
+// Code put into the browser you're using hands what it reads to the program
+// that put it there, which sends it on itself: cutting the browser's
+// internet doesn't stop that. The program holding a handle able to write into
+// the browser is frozen and cut off (the browser keeps running); a signed one
+// is only named; Windows' own core processes and the browser's own are left
+// out; nothing at all in Alert only.
+func TestTheBrowserYoureUsingFreezesWhatPutItsCodeIn(t *testing.T) {
+	const discordExe = `C:\Users\bob\AppData\Local\Discord\app-1.0\Discord.exe`
+	const csrssExe = `C:\Windows\System32\csrss.exe`
+	for _, preset := range []string{"balanced", "alert"} {
+		e, f, bait, _ := browserUser(t, preset, 4410, explorerExe, nil)
+		f.visible[1000] = true
+		f.images[900], f.images[3000], f.images[688] = ghostExe, discordExe, csrssExe
+		signed(f, discordExe, "Discord Inc.")
+		signed(f, csrssExe, "Microsoft Windows")
+		f.holders = map[uint32][]procinfo.Holder{1000: {{PID: 688, Access: 0x1fffff}, {PID: 1001, Access: 0x1fffff}, {PID: 900, Access: 0x1fffff}, {PID: 3000, Access: 0x28}}}
+		e.HandleAccess(ev(1000, chromeExe, bait, 1))
+		a := only(f)
+		if a == nil || a.Tier != config.TierCritical || !a.Verdict.KeepRunning {
+			t.Fatalf("%s: alert %+v", preset, a)
+		}
+		if preset == "alert" {
+			if len(f.suspended) != 0 || len(a.Actions) != 0 {
+				t.Fatalf("alert only: suspended %v, actions %+v", f.suspended, a.Actions)
+			}
+			continue
+		}
+		if len(f.suspended) != 1 || f.suspended[0] != 900 || hasP(frozenPIDs(f), 1000) || !hasP(frozenPIDs(f), 900) {
+			t.Fatalf("suspended %v, frozen %v", f.suspended, frozenPIDs(f))
+		}
+		if !strings.Contains(strings.Join(f.blocked, "|"), chromeExe) || !strings.Contains(strings.Join(f.blocked, "|"), ghostExe) {
+			t.Fatalf("blocked %v", f.blocked)
+		}
+		if inj := alerts.InjectorNames(a); len(inj) != 1 || inj[0] != "ghost.exe (pid 900)" {
+			t.Fatalf("injectors %q, actions %+v", inj, a.Actions)
+		}
+		why := strings.Join(a.Verdict.Reasons, "\n")
+		if !strings.Contains(why, ghostExe+" holds a handle") || !strings.Contains(why, "Discord.exe (pid 3000) also holds") || strings.Contains(why, "csrss") {
+			t.Fatalf("reasons:\n%s", why)
+		}
+		if !strings.Contains(a.Summary, "It froze ghost.exe (pid 900), the program that put its code in") || !a.Did(config.ActionLeftRunning) {
+			t.Fatalf("summary %q, actions %+v", a.Summary, a.Actions)
+		}
+		if got := alerts.Answers(a, f.state); strings.Join(got, ",") != "kill,resume" {
+			t.Fatalf("answers %v", got)
+		}
+		if steps := alerts.NextSteps(a); len(steps) != 2 || !strings.HasPrefix(steps[0][0], "aba kill") || !strings.Contains(steps[0][1], "Chrome keeps running") {
+			t.Fatalf("next steps %v", steps)
+		}
+	}
+}
+
 // Visibility unknown (the check failed): treated as yours, never as hidden.
 func TestUnknownVisibilityIsNeverHidden(t *testing.T) {
 	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, nil)

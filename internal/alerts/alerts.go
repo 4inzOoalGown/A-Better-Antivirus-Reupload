@@ -527,6 +527,11 @@ func Answers(a *Alert, st *config.State) []string {
 	isolated := st.Isolation != nil && st.Isolation.AlertID == a.ID
 	switch {
 	case a.Verdict.KeepRunning:
+		// The browser itself is never killed; the program that put its
+		// code in it, frozen, can be (see InjectorNames).
+		if st.IsFrozen(a.ID) {
+			out = append(out, "kill")
+		}
 		if held {
 			out = append(out, "resume")
 		}
@@ -629,10 +634,18 @@ func NextSteps(a *Alert) [][2]string {
 	var rows [][2]string
 	switch {
 	case a.Verdict.KeepRunning:
-		// The browser you're using: nothing to kill, and it's never
-		// trusted for a fake profile.
-		if a.Did(config.ActionBlockProgram) {
-			rows = append(rows, [2]string{"aba resume " + id, "give " + BrowserName(a.ExeName()) + " its internet back (nothing gets trusted)"})
+		// The browser you're using: never killed, and never trusted for a
+		// fake profile. The program that put its code in it can be killed.
+		b := BrowserName(a.ExeName())
+		inj := InjectorNames(a)
+		if len(inj) > 0 && !a.Did(config.ActionKill) {
+			rows = append(rows, [2]string{"aba kill " + id, "end " + strings.Join(inj, ", ") + ", the program that put its code into " + b + " (" + b + " keeps running, still cut off)"})
+		}
+		switch {
+		case len(inj) > 0 && !a.Did(config.ActionKill):
+			rows = append(rows, [2]string{"aba resume " + id, "not sure: let " + strings.Join(inj, ", ") + " run again and give " + b + " its internet back (nothing gets trusted)"})
+		case a.Did(config.ActionBlockProgram):
+			rows = append(rows, [2]string{"aba resume " + id, "give " + b + " its internet back (nothing gets trusted)"})
 		}
 	case a.Verdict.Host:
 		if held {
@@ -652,4 +665,19 @@ func NextSteps(a *Alert) [][2]string {
 		rows = append(rows, [2]string{"aba release", "reconnect the " + platform.PC + " when it's safe"})
 	}
 	return rows
+}
+
+// InjectorNames are the programs ABA froze for having their hands in the
+// browser you're using (a KeepRunning alert): "ghost.exe (pid 900)".
+func InjectorNames(a *Alert) []string {
+	for _, x := range a.Actions {
+		if x.Action != config.ActionFreeze || !x.OK {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(x.Detail, config.InjectorFrozen); ok {
+			rest, _, _ = strings.Cut(rest, "; ")
+			return strings.Split(rest, ", ")
+		}
+	}
+	return nil
 }
