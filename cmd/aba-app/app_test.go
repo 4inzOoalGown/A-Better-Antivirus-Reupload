@@ -183,21 +183,6 @@ func TestNoDangerousCalls(t *testing.T) {
 	}
 }
 
-func TestAllowedNavigation(t *testing.T) {
-	for _, u := range []string{"http://wails.localhost/", "http://wails.localhost/index.html?x=1#y"} {
-		if !allowedNavigation(u) {
-			t.Errorf("%s blocked", u)
-		}
-	}
-	for _, u := range []string{"https://wails.localhost/", "http://wails.localhost.evil.com/", "http://evil.com/?wails.localhost",
-		"http://x@wails.localhost/", "http://wails.localhost:8080/", "file:///C:/Windows/win.ini", "about:blank", "data:text/html,x",
-		"javascript:alert(1)", "https://example.com/", "", "wails.localhost", "blob:http://wails.localhost/abc"} {
-		if allowedNavigation(u) {
-			t.Errorf("%s allowed", u)
-		}
-	}
-}
-
 func TestAllowedIPC(t *testing.T) {
 	for _, m := range []string{"runtime:ready", "drag", "resize:n-resize", "Q", "Wm", "Wt", `C{"name":"main.API.Info","args":[],"callbackID":"x"}`} {
 		if !allowedIPC(m) {

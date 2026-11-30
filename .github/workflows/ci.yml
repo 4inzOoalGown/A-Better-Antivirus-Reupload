@@ -136,6 +136,16 @@ jobs:
       # way the release workflow builds them, short of signing and publishing;
       # then the checks it makes on them: the .deb installed, set up and
       # removed, install.sh run against this local copy of the release.
+      # (The desktop app needs cgo and WebKitGTK: built here first, as the
+      # release workflow's app-linux job does, for this machine; the other
+      # architecture's is a stand-in, only checked for being packed.)
+      - name: Build the desktop app for the Linux release files
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y -qq libgtk-3-dev libwebkit2gtk-4.1-dev >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-3-dev libwebkit2gtk-4.1-dev >/dev/null; }
+          (cd cmd/aba-app && CGO_ENABLED=1 go build -trimpath -tags desktop,production,webkit2_41 -ldflags "-s -w -X main.version=ci" -o ../../dist-app/aba-app_linux_amd64 .)
+          printf 'arm64 stand-in\n' > dist-app/aba-app_linux_arm64
+          chmod 755 dist-app/aba-app_linux_*
       - name: Build the Linux release files
         if: runner.os == 'Linux'
         uses: goreleaser/goreleaser-action@v7

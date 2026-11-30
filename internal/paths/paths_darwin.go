@@ -24,7 +24,15 @@ const (
 	// other would break the signature.)
 	CLIExe     = "famsvc"
 	ServiceExe = "famsvc"
-	AppExe     = "aba-app" // no desktop app on macOS yet
+	AppExe     = "aba-app" // the desktop app's program, inside AppBundlePath (docs/app-unix.md)
+
+	// AppOffName, in the support folder, says the app was left out on
+	// purpose (ABA_NO_APP=1 at install): updates don't bring it back. (Not
+	// in the program's bundle: that would break its signature.)
+	AppOffName = "aba-app.off"
+
+	// AppBundleID names the desktop app to macOS.
+	AppBundleID = "com.fileaccessmonitor.aba"
 
 	// CommandName is what people type.
 	CommandName = "aba"
@@ -43,6 +51,19 @@ func SupportDir() string { return "/Library/Application Support/" + ServiceDispl
 
 // AppBundle is the program as macOS sees it.
 func AppBundle() string { return filepath.Join(SupportDir(), ServiceDisplayName+".app") }
+
+// AppBundlePath is the desktop app, where people look for apps. The bundle
+// and everything in it are root's.
+func AppBundlePath() string { return "/Applications/ABA.app" }
+
+func installedApp() string { return filepath.Join(AppBundlePath(), "Contents", "MacOS", AppExe) }
+
+// AppSocketDir holds the service's socket for the desktop app (root's;
+// docs/app-unix.md).
+func AppSocketDir() string { return "/var/run/file-access-monitor-app" }
+
+// AppOffFile marks an install that was asked to leave the app out.
+func AppOffFile() string { return filepath.Join(SupportDir(), AppOffName) }
 
 // InstallDir holds the program files, inside the bundle.
 func InstallDir() string { return filepath.Join(AppBundle(), "Contents", "MacOS") }

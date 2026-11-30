@@ -2,9 +2,10 @@
 # Checks the Linux files of a release (what .goreleaser-linux.yaml leaves in
 # DIST) before anyone downloads them:
 #
-#   - SHA256SUMS-linux.txt lists the eight files, with their hashes;
+#   - SHA256SUMS-linux.txt lists the ten files, with their hashes;
 #   - the program inside the .deb, the .rpm and the tarball is byte for byte
-#     the aba_<tag>_linux_<arch> download (what `aba update` installs);
+#     the aba_<tag>_linux_<arch> download (what `aba update` installs), and
+#     so is the desktop app (aba-app_<tag>_linux_<arch>);
 #   - install.sh, run against this copy of the release, checks the signature
 #     and the checksum, and refuses a swapped file or a bad signature;
 #   - the .deb installs, `sudo aba install` sets ABA up from it, and removing
@@ -49,6 +50,9 @@ cp "$SUMS" "$REL/"; [ -f "$SUMS.sig" ] && cp "$SUMS.sig" "$REL/"
 while read -r _ name; do
   name=${name#\*}; src=""
   if [ -f "$DIST/$name" ]; then src="$DIST/$name"
+  elif [[ "$name" == aba-app_*_linux_* ]]; then
+    # The desktop app: built beforehand (dist-app/), added by name (extra_files).
+    src="$HERE/dist-app/aba-app_linux_${name##*_}"
   else
     src=$(jq -r --arg n "$name" '[.[] | select(.name == $n and .path != null)][0].path // empty' "$DIST/artifacts.json")
     [ -n "$src" ] && case "$src" in /*) ;; *) src="$HERE/$src" ;; esac
@@ -61,14 +65,14 @@ BIN=$(ls "$DIST"/aba_*_linux_amd64 2>/dev/null | head -n1)
 [ -n "$BIN" ] || fail "no aba_<tag>_linux_amd64 in $DIST"
 TAG=$(basename "$BIN"); TAG=${TAG#aba_}; TAG=${TAG%_linux_amd64}
 for arch in amd64 arm64; do
-  for f in "aba_${TAG}_linux_$arch" "aba_${TAG}_linux_$arch.tar.gz" "aba_${TAG}_linux_$arch.deb" "aba_${TAG}_linux_$arch.rpm"; do
+  for f in "aba_${TAG}_linux_$arch" "aba_${TAG}_linux_$arch.tar.gz" "aba_${TAG}_linux_$arch.deb" "aba_${TAG}_linux_$arch.rpm" "aba-app_${TAG}_linux_$arch"; do
     [ -f "$DIST/$f" ] || fail "$f is missing from $DIST"
     want=$(awk -v n="$f" '{ x = $2; sub(/^\*/, "", x) } x == n { print $1 }' "$SUMS")
     [ "$want" = "$(sha256sum "$DIST/$f" | cut -d' ' -f1)" ] || fail "$f: SHA256SUMS-linux.txt says '$want'"
   done
 done
-[ "$(grep -c . "$SUMS")" = 8 ] || fail "expected 8 files in SHA256SUMS-linux.txt, found $(grep -c . "$SUMS")"
-ok "release $TAG: the program, a tarball, a .deb and an .rpm for amd64 and arm64, all in the checksum list"
+[ "$(grep -c . "$SUMS")" = 10 ] || fail "expected 10 files in SHA256SUMS-linux.txt, found $(grep -c . "$SUMS")"
+ok "release $TAG: the program, the app, a tarball, a .deb and an .rpm for amd64 and arm64, all in the checksum list"
 
 say "The same program in every package"
 for arch in amd64 arm64; do
@@ -79,10 +83,14 @@ for arch in amd64 arm64; do
   tar -xzf "$DIST/aba_${TAG}_linux_$arch.tar.gz" -C "$WORK/tar-$arch" || fail "can't unpack the $arch tarball"
   [ "$(sha256sum "$WORK/tar-$arch/aba" | cut -d' ' -f1)" = "$want" ] || fail "aba in the $arch tarball isn't aba_${TAG}_linux_$arch"
   [ -x "$WORK/tar-$arch/aba" ] && [ -f "$WORK/tar-$arch/install.sh" ] || fail "the $arch tarball's aba isn't executable, or install.sh is missing"
+  app=$(sha256sum "$DIST/aba-app_${TAG}_linux_$arch" | cut -d' ' -f1)
+  [ "$(sha256sum "$WORK/deb-$arch/usr/lib/a-better-antivirus/aba-app" | cut -d' ' -f1)" = "$app" ] || fail "the app in the $arch .deb isn't aba-app_${TAG}_linux_$arch"
+  [ "$(sha256sum "$WORK/tar-$arch/aba-app" | cut -d' ' -f1)" = "$app" ] && [ -x "$WORK/tar-$arch/aba-app" ] || fail "the app in the $arch tarball isn't aba-app_${TAG}_linux_$arch"
   if command -v rpm2cpio >/dev/null && command -v cpio >/dev/null; then
     mkdir -p "$WORK/rpm-$arch"
     (cd "$WORK/rpm-$arch" && rpm2cpio "$DIST/aba_${TAG}_linux_$arch.rpm" | cpio -idm --quiet) || fail "can't unpack the $arch .rpm"
     [ "$(sha256sum "$WORK/rpm-$arch/usr/bin/aba" | cut -d' ' -f1)" = "$want" ] || fail "/usr/bin/aba in the $arch .rpm isn't aba_${TAG}_linux_$arch"
+    [ "$(sha256sum "$WORK/rpm-$arch/usr/lib/a-better-antivirus/aba-app" | cut -d' ' -f1)" = "$app" ] || fail "the app in the $arch .rpm isn't aba-app_${TAG}_linux_$arch"
   fi
   ok "$arch: the .deb$(command -v rpm2cpio >/dev/null && echo ', the .rpm') and the tarball hold aba_${TAG}_linux_$arch"
 done
@@ -135,12 +143,20 @@ grep -q "sudo aba install" "$WORK/apt.txt" || { cat "$WORK/apt.txt"; fail "the p
 ok "installed: $(dpkg-query -W -f '${Package} ${Version}' a-better-antivirus), /usr/bin/aba"
 sudo aba install --yes --preset balanced --learning 0 --auto-update=false > "$WORK/install.txt" 2>&1 || { cat "$WORK/install.txt"; fail "sudo aba install from the package"; }
 [ "$(systemctl is-active "$UNIT")" = active ] || fail "the service isn't running after setting up from the package"
+# The desktop app, from the package: in the program folder, with its launcher entry.
+if [ -s /usr/lib/a-better-antivirus/aba-app ]; then
+  cmp -s /usr/lib/a-better-antivirus/aba-app /usr/local/lib/file-access-monitor/aba-app || { cat "$WORK/install.txt"; fail "sudo aba install didn't put the package's app in place"; }
+  grep -q "^Exec=/usr/local/lib/file-access-monitor/aba-app --elevate" /usr/local/share/applications/aba.desktop || fail "no launcher entry for the app"
+  [ -s /usr/local/share/icons/hicolor/256x256/apps/aba.png ] || fail "no icon for the app"
+  ok "the app is installed from the package, with its launcher entry and icon"
+fi
 sudo aba doctor | sed 's/^/      /'
 ok "set up from the package: the service runs"
 sudo apt-get remove -y -qq a-better-antivirus > "$WORK/remove.txt" 2>&1 || { cat "$WORK/remove.txt"; fail "removing the package"; }
 sed 's/^/      /' "$WORK/remove.txt"
 left=()
-for p in "/etc/systemd/system/$UNIT" /usr/local/lib/file-access-monitor /usr/local/bin/aba /usr/bin/aba /run/file-access-monitor /sys/fs/cgroup/file-access-monitor.frozen; do
+for p in "/etc/systemd/system/$UNIT" /usr/local/lib/file-access-monitor /usr/local/bin/aba /usr/bin/aba /run/file-access-monitor /sys/fs/cgroup/file-access-monitor.frozen \
+  /usr/lib/a-better-antivirus /usr/local/share/applications/aba.desktop /usr/share/polkit-1/actions/com.fileaccessmonitor.aba.policy /usr/local/share/icons/hicolor/256x256/apps/aba.png /run/file-access-monitor-app; do
   { [ -e "$p" ] || [ -L "$p" ]; } && left+=("$p")
 done
 [ "${#left[@]}" = 0 ] || fail "left behind after removing the package: ${left[*]}"

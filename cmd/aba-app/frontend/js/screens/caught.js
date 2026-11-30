@@ -4,12 +4,13 @@
 import { h, $, fill, offset, span, count, date, dayTime, now, cap } from '../dom.js';
 import { tile, line, alertIcon } from '../icons.js';
 import { enter, button, spinner } from '../ui.js';
+import { PC } from '../os.js';
 
 const BTN = {
   kill: { label: 'Kill it', sub: 'Recommended', cls: 'kill', icon: 'x', busy: 'Saving the evidence, then killing it. This can take up to a minute and a half.' },
   resume: { label: 'Unfreeze once', busy: 'Letting it go…' },
   trust: { label: "It's mine", busy: 'Trusting it…' },
-  release: { label: 'Reconnect this PC', busy: 'Reconnecting…' },
+  release: { get label() { return PC('Reconnect this PC'); }, busy: 'Reconnecting…' },
 };
 const OUTCOME = { killed: 'Killed', trusted: 'Trusted', resumed: 'Let go once', stopped: 'Stopped', alerted: 'Told you', noted: 'Noted quietly', answered: 'Answered', frozen: 'Frozen', 'cut-off': 'Cut off' };
 
@@ -32,7 +33,7 @@ export function headWord(a) {
 export function didWhat(a) {
   const b = a.baits[0]; if (!b) return ' set off an alert.';
   if (b.access === 'swap') return ' swapped a wallet address you copied.';
-  if (b.access === 'mine') return ' tried to mine cryptocurrency on this PC.';
+  if (b.access === 'mine') return PC(' tried to mine cryptocurrency on this PC.');
   const verb = { read: 'opened', delete: 'deleted', write: 'changed' }[b.access] || 'touched';
   return ` ${verb} your ${b.label}${/bait$/i.test(b.label) ? '' : ' bait'}.`;
 }
@@ -87,7 +88,7 @@ export function createCaught(app) {
     const l1 = p ? [h('b', p.name), didWhat(a)] : [a.title];
     let l2 = [];
     if (a.frozenNow) {
-      l2 = ['ABA froze it', a.latencyMs ? [' ', h('b.icet', span(a.latencyMs)), ' later'] : '', a.cutOff ? ' and cut its internet' : '', a.isolated ? ' and took this PC offline' : '', '.'];
+      l2 = ['ABA froze it', a.latencyMs ? [' ', h('b.icet', span(a.latencyMs)), ' later'] : '', a.cutOff ? ' and cut its internet' : '', a.isolated ? PC(' and took this PC offline') : '', '.'];
     } else if (a.test) l2 = ['The safe test. ABA caught the fake stealer the way it would a real one', a.latencyMs ? [', ', h('b.icet', span(a.latencyMs)), ' after it opened the bait'] : '', '.'];
     else {
       const done = a.did.filter(d => d.ok).map(d => d.words);
@@ -140,7 +141,7 @@ export function createCaught(app) {
     if (strip.hidden) return;
     const split = m.fz ? 68 : 100; strip.style.setProperty('--split', split + '%');
     const free = m.fz && m.start ? `Ran free for ${span(m.fz.offsetMs - m.start.offsetMs)}` : a.latencyMs && m.fz ? `Stopped ${span(a.latencyMs)} after it opened the bait` : '';
-    const after = a.frozenNow ? 'Held in ice.' + (a.cutOff ? ' Internet cut.' : '') + (a.isolated ? ' This PC is offline.' : '')
+    const after = a.frozenNow ? 'Held in ice.' + (a.cutOff ? ' Internet cut.' : '') + (a.isolated ? PC(' This PC is offline.') : '')
       : m.fz ? (a.outcome === 'killed' ? 'Then killed.' : a.outcome === 'trusted' ? 'Then let go: you trust it.' : a.outcome === 'resumed' ? 'Then let go, once.' : a.test ? 'Then let go: it was the test.' : 'No longer frozen.') : '';
     const step = Math.min(23, (split - 8) / Math.max(1, n));
     const evs = m.before.map((e, i) => h('div.ev', { class: e.kind === 'bait' ? 'amber' : e.bad ? 'red' : 'dim', vars: { left: (6 + i * step) + '%', '--w': `calc(${step}% - 26px)`, '--k': i } },

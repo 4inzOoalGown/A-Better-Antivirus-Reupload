@@ -79,7 +79,15 @@ var ParityCases = []ParityCase{
 	{"uninstall", "", "purge", []string{"uninstall", "--purge", "--from-app", "--json", "--yes"}, ""},
 }
 
+// windowsPaths: the cases here are Windows' paths, whatever this system is.
+func windowsPaths(t *testing.T) {
+	old := unixPaths
+	unixPaths = false
+	t.Cleanup(func() { unixPaths = old })
+}
+
 func TestParityCommands(t *testing.T) {
+	windowsPaths(t)
 	for _, c := range ParityCases {
 		inv, err := Prepare(c.Kind, c.ID, c.Arg, parityExists)
 		if err != nil || !reflect.DeepEqual(inv.Args, c.Want) {
@@ -104,6 +112,7 @@ func TestParityCommands(t *testing.T) {
 }
 
 func TestParityRefused(t *testing.T) {
+	windowsPaths(t)
 	long := strings.Repeat("a", 9000)
 	bad := []struct{ kind, id, arg string }{
 		// alerts

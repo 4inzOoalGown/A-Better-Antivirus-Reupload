@@ -5,3 +5,6 @@
 # Windows resources, made by scripts/winres (with the release's version)
 /cmd/aba/rsrc_windows_*.syso
 /cmd/aba-app/rsrc_windows_*.syso
+dist-app/
+dist-linux/
+dist-macos/

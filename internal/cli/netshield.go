@@ -213,6 +213,9 @@ func netshieldStatus() error {
 			then = "  ·  if ABA stops: straight to " + strings.ReplaceAll(then, ";", ", ")
 		}
 		rows = append(rows, [2]string{"Lookups", "go through NetShield" + ui.Fainter.Render(then)})
+	} else if c := netshield.Conflict(); c != "" {
+		// Standing back for another program (a VPN): say which, not "yet".
+		rows = append(rows, [2]string{"Lookups", ui.Warn.Render("not filtered") + ui.Fainter.Render("  ·  "+c)})
 	} else {
 		rows = append(rows, [2]string{"Lookups", ui.Warn.Render("not filtered yet") + ui.Fainter.Render("  ·  see `aba doctor` (the lists may still be downloading)")})
 	}
