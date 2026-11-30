@@ -27,12 +27,11 @@ export function createHome(app) {
   const activity = enter(h('div.panel.h-activity', h('div.ph', h('h3', 'Lately at the baits'), h('button.lnk', { type: 'button', on: { click: () => app.go('history') } }, 'See all history', line('chev'))), recent), 'up', .95);
 
   const play = h('button.play', { type: 'button', 'aria-label': 'Run the safe test', on: { click: () => app.runTest() } }, line('play'));
-  const tilt = h('div.panel.tilt', h('div.tl-top', tile('snow', COLORS.ice, '', { live: true }), h('span.dots', h('i'), h('i'), h('i'))),
-    h('strong', 'Run the safe test'), h('p', 'A harmless fake stealer goes for a bait. Watch it freeze.'), play);
-  const floaty = enter(h('div.floaty', tilt), 'pop', 1.15);
+  // The safe test: a panel in line with the two above it, picked out in amber as the thing to try.
+  const test = enter(h('div.panel.h-test', h('div.tl-top', tile('snow', COLORS.ice, '', { live: true })),
+    h('strong', 'Run the safe test'), h('p', 'A harmless fake stealer goes for a bait. Watch it freeze.'), play), 'right', .95);
 
-  el.append(status, level, traps, activity, floaty);
-  if (!reduced) app.onFrame(t => { if (el.classList.contains('on')) tilt.style.transform = `rotateY(${(-24 + Math.sin(t * .7) * 3).toFixed(2)}deg) rotateX(${(10 + Math.cos(t * .55) * 2).toFixed(2)}deg) rotateZ(-2deg) translateY(${(Math.sin(t * .9) * 4).toFixed(1)}px)`; });
+  el.append(status, level, traps, activity, test);
 
   const num = n => h('b', { data: { count: n } }, String(n));
   function pill(icon, color, value, label, main) {
