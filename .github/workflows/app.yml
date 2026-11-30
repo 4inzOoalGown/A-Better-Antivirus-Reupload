@@ -227,6 +227,15 @@ jobs:
           cat reports/debug.txt || true
           cat reports/st-locked.json
           [ "$code" = 0 ]
+      # The macOS release files as the release makes them (unsigned here):
+      # the .pkg with /Applications/ABA.app in it, for the VM tests.
+      - name: Release files and the package (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 15
+        run: |
+          bash scripts/release-macos.sh v0.0.0-ci dist-macos
+          pkgutil --payload-files dist-macos/ABA-v0.0.0-ci.pkg | grep -q '^./Applications/ABA.app/Contents/MacOS/aba-app$'
+          grep -c aba-app_v0.0.0-ci_darwin dist-macos/SHA256SUMS-macos.txt | grep -q 2
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -234,5 +243,6 @@ jobs:
           path: |
             dist/aba-app_*
             reports/
+            dist-macos/
           if-no-files-found: ignore
           retention-days: 7
