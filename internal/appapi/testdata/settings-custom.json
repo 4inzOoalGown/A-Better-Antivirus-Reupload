@@ -181,7 +181,8 @@
       "username": "sam.okafor91@gmail.com",
       "hasPassword": true,
       "to": "sam.okafor91@gmail.com"
-    }
+    },
+    "weekly": false
   },
   "update": {
     "version": "v0.10.2",

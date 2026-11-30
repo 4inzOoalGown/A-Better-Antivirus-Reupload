@@ -46,8 +46,6 @@
   "trustForGood": true,
   "checklist": [],
   "absent": [
-    "checklistTicks",
-    "webhookShutdown",
     "blockedSends",
     "programSize"
   ]

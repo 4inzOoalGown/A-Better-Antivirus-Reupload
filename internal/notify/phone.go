@@ -52,6 +52,9 @@ func cleanName(s string) string {
 	return b.String()
 }
 
+// MachineName is this computer's name, as phone alerts show it.
+func MachineName() string { return machineName() }
+
 // FromAlert builds the phone message for an alert. It names the computer,
 // for whoever gets alerts from more than one (a laptop and a desktop, a
 // parent's PC).

@@ -97,18 +97,25 @@ func readableByAll(path string) error { return os.Chmod(path, 0o644) }
 // does the same between the service and the CLI.
 var inProcess sync.Mutex
 
-func lockState() (func(), error) {
+func lockState() (func(), error) { return lockFile(&inProcess, ".state.lock", "state lock") }
+
+// alertsInProcess and .alerts.lock: LockAlerts.
+var alertsInProcess sync.Mutex
+
+func lockAlerts() (func(), error) { return lockFile(&alertsInProcess, ".alerts.lock", "alerts lock") }
+
+func lockFile(inProcess *sync.Mutex, name, what string) (func(), error) {
 	inProcess.Lock()
 	fail := func(err error) (func(), error) {
 		inProcess.Unlock()
 		return nil, err
 	}
 	if err := os.MkdirAll(paths.DataDir(), 0o711); err != nil {
-		return fail(fmt.Errorf("state lock: %w", err))
+		return fail(fmt.Errorf("%s: %w", what, err))
 	}
-	f, err := os.OpenFile(filepath.Join(paths.DataDir(), ".state.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	f, err := os.OpenFile(filepath.Join(paths.DataDir(), name), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return fail(fmt.Errorf("state lock: %w", err))
+		return fail(fmt.Errorf("%s: %w", what, err))
 	}
 	deadline := time.Now().Add(30 * time.Second)
 	for {
@@ -118,11 +125,11 @@ func lockState() (func(), error) {
 		}
 		if !errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EINTR) {
 			f.Close()
-			return fail(fmt.Errorf("state lock: %w", err))
+			return fail(fmt.Errorf("%s: %w", what, err))
 		}
 		if time.Now().After(deadline) {
 			f.Close()
-			return fail(fmt.Errorf("state lock: timed out"))
+			return fail(fmt.Errorf("%s: timed out", what))
 		}
 		time.Sleep(15 * time.Millisecond)
 	}

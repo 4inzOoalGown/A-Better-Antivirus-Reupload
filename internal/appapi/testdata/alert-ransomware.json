@@ -70,6 +70,47 @@
     "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.",
     "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/9d1c6a0e27b84f53c1e8a9d2f07b6c3e5a14d8f92b0c7e6d3a51f4b8c29e0d71"
   ],
+  "todo": {
+    "urgent": true,
+    "steps": [
+      {
+        "id": "c40987a191e4",
+        "text": "Keep this PC offline. Don't log in to anything from it until it's cleaned.",
+        "done": false
+      },
+      {
+        "id": "08316fe31a8b",
+        "text": "From another device (your phone), change your passwords: email first (it resets everything else), then banking, then anything saved in this PC's browsers.",
+        "done": false
+      },
+      {
+        "id": "adc21ecf90a4",
+        "text": "Log out everywhere: stolen browser cookies keep sessions alive after a password change. Use 'Sign out of all devices' for Google, Microsoft, Discord, Steam, Telegram (Settings \u003e Devices \u003e Terminate all), social media.",
+        "done": false
+      },
+      {
+        "id": "3a9780dba099",
+        "text": "Crypto: move funds to a NEW wallet created on a clean device. Treat every seed phrase this PC has ever seen as burned.",
+        "done": false
+      },
+      {
+        "id": "87fb67fcb463",
+        "text": "Turn on 2FA with an authenticator app (not SMS) for important accounts.",
+        "done": false
+      },
+      {
+        "id": "86b40bf45f38",
+        "text": "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.",
+        "done": false
+      },
+      {
+        "id": "dc53326070f6",
+        "text": "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/9d1c6a0e27b84f53c1e8a9d2f07b6c3e5a14d8f92b0c7e6d3a51f4b8c29e0d71",
+        "done": false
+      }
+    ],
+    "done": 0
+  },
   "report": {
     "pending": false,
     "started": "2026-11-27T13:41:09Z",
@@ -167,8 +208,6 @@
     "copies": 3
   },
   "absent": [
-    "checklistTicks",
-    "webhookShutdown",
     "blockedSends",
     "programSize"
   ]
