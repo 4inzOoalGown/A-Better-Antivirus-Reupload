@@ -86,6 +86,8 @@ type Choice struct {
 const (
 	// WhenNetShieldOff: NetShield works on this system and is off.
 	WhenNetShieldOff = "netshield-off"
+	// WhenUndoOff: ransomware undo works on this system and is off.
+	WhenUndoOff = "undo-off"
 )
 
 // Facts is what conditions and choices are decided from, as the app found
@@ -93,6 +95,13 @@ const (
 // neither shown nor counted as seen).
 type Facts struct {
 	NetShield *NetShieldFacts
+	Undo      *UndoFacts
+}
+
+// UndoFacts is ransomware undo on this PC.
+type UndoFacts struct {
+	Supported bool
+	On        bool
 }
 
 // NetShieldFacts is NetShield on this PC.
@@ -122,6 +131,13 @@ var Items = []Item{
 		Note: "More lists, such as telemetry, adult sites and gambling, are in Settings › NetShield.",
 		Action: &Action{Kind: "netshield-list", Arg: "on", Label: "Turn on", Done: "NetShield is on.",
 			choose: []string{"malware", "ads"}},
+	},
+	{
+		ID: "undo", Since: "v0.10.3", Icon: "history", Color: "ice", When: WhenUndoOff,
+		Kicker: "New: ransomware undo", Title: "Get your files back after ransomware",
+		Text:   "Every few hours, ABA has the system keep a copy of your disk. If ABA ever stops ransomware, it shows which of your files the attack changed and puts them back as they were. It uses disk space, so it stays off unless you turn it on.",
+		Note:   "At most 10% of the disk, copies kept a few days; change it in Settings › Undo.",
+		Action: &Action{Kind: "undo", Arg: "on", Label: "Turn on", Done: "Ransomware undo is on: the first copy is being taken."},
 	},
 }
 
@@ -287,6 +303,11 @@ func applies(it Item, f Facts) (ok, known bool) {
 			return false, false
 		}
 		return f.NetShield.Supported && !f.NetShield.On, true
+	case WhenUndoOff:
+		if f.Undo == nil {
+			return false, false
+		}
+		return f.Undo.Supported && !f.Undo.On, true
 	}
 	return false, true // a condition this build doesn't know never holds
 }
@@ -416,12 +437,21 @@ func Card(version string, welcome bool, ns *NetShieldFacts) []Item {
 	return CardAt(paths.WhatsNewFile(), version, welcome, ns, time.Now())
 }
 
+// CardFor is Card with everything the conditions are decided from.
+func CardFor(version string, welcome bool, f Facts) []Item {
+	return cardAt(paths.WhatsNewFile(), version, welcome, f, time.Now())
+}
+
 // CardAt is Card with the seen list at path.
 func CardAt(path, version string, welcome bool, ns *NetShieldFacts, now time.Time) []Item {
+	return cardAt(path, version, welcome, Facts{NetShield: ns}, now)
+}
+
+func cardAt(path, version string, welcome bool, f Facts, now time.Time) []Item {
 	if welcome {
 		return []Item{}
 	}
-	show, pass := Due(version, LoadAt(path), Facts{NetShield: ns})
+	show, pass := Due(version, LoadAt(path), f)
 	MarkSeenAt(path, pass, now) // (best effort: if it fails, it's passed over again next time)
 	return show
 }

@@ -1,8 +1,10 @@
 package appapi
 
 import (
+	"sort"
 	"time"
 
+	"github.com/vulnix0x4/a-better-antivirus/internal/activity"
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
 	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/classify"
@@ -78,6 +80,11 @@ func baseConfig() *config.Config {
 	c := config.Default()
 	c.InstalledAt = at("2026-10-02T09:10:00Z")
 	c.User = config.UserInfo{Name: "sam", Profile: user}
+	c.Baits = nil
+	for id := range plantedBaits(now) {
+		c.Baits = append(c.Baits, config.BaitConfig{ID: id})
+	}
+	sort.Slice(c.Baits, func(i, j int) bool { return c.Baits[i].ID < c.Baits[j].ID })
 	c.ClipboardBait, c.MinerTrap = true, true
 	c.NetShield = config.NetShield{On: true, Categories: []string{"malware", "ads"}, Allow: []string{"shop.example.com"}}
 	return c
@@ -128,7 +135,60 @@ func baseState() *config.State {
 func source(st *config.State, list ...*alerts.Alert) *Source {
 	return &Source{Version: "v0.10.2", Now: now, Config: baseConfig(), State: st, Alerts: list, ServiceRunning: true,
 		PhoneVia: "ntfy", ClipboardSupported: true, MinersSupported: true, Updatable: true, Shield: shieldData(),
-		Newer: func(cur, tag string) bool { return tag > cur }}
+		Newer: func(cur, tag string) bool { return tag > cur }, UndoSupported: func() error { return nil }, Activity: activityLog(list)}
+}
+
+// ransomware: invoice-viewer.exe overwrote documents on the Desktop and in
+// Documents; frozen at once. Ransomware undo is on, with copies from before.
+func ransomware() *alerts.Alert {
+	t := at("2026-11-27T13:41:09Z")
+	exe := user + `\Downloads\invoice-viewer.exe`
+	return &alerts.Alert{ID: "20261127-134109-5e21", Time: t, Kind: alerts.KindWrite, Tier: config.TierCritical, Status: "open", Instant: true,
+		Title:   "Possible ransomware: invoice-viewer.exe went to overwrite your bait",
+		Summary: "Caught the moment it opened the bait (instant freeze). it went to overwrite files of yours in 2 different folders within 2 minutes (Desktop, Documents)",
+		Baits: []alerts.BaitHit{{ID: "passwords", Name: "Passwords file", Path: user + `\Desktop\passwords.txt`, Access: "write", Time: t},
+			{ID: "recovery", Name: "Recovery codes", Path: user + `\Documents\recovery-codes.txt`, Access: "write", Time: t.Add(-400 * time.Millisecond)}},
+		Process: &alerts.Process{PID: 7720, Image: exe, Signature: unsigned(), SHA256: "9d1c6a0e27b84f53c1e8a9d2f07b6c3e5a14d8f92b0c7e6d3a51f4b8c29e0d71"},
+		Actions: []alerts.ActionResult{{Action: config.ActionFreeze, OK: true, Detail: "1", Time: t}},
+		Verdict: classify.Verdict{Tier: config.TierCritical, Reasons: []string{"it went to overwrite files of yours in 2 different folders within 2 minutes (Desktop, Documents): ransomware and wipers rewrite everything they find, real programs only change what you open in them"}},
+		Autopsy: &alerts.Autopsy{Started: t, Finished: t.Add(8 * time.Second), Answer: alerts.AnswerNoSign, Headline: "No sign it took anything", ProcessStart: t.Add(-38 * time.Second), BaitAt: t},
+	}
+}
+
+// undoVolume is the disk in the undo scenario.
+const undoVolume = `\\?\Volume{0e6c1a9b-77d2-4b0f-8a44-3f1e2d5c6b7a}\`
+
+// undoSource: ransomware undo on, three copies (two held for the catch).
+func undoSource() *Source {
+	a := ransomware()
+	s := source(baseState(), append([]*alerts.Alert{a}, quietOnes()...)...)
+	s.Config.Undo = config.Undo{On: true, OnSince: at("2026-11-20T10:00:00Z")}
+	held := at("2026-12-11T13:41:09Z")
+	s.State.Undo = &config.UndoState{
+		Copies: []config.UndoCopy{
+			{ID: "{6f0c1d2e-0000-4b5a-9c3e-1a2b3c4d5e6f}", Volume: undoVolume, Created: at("2026-11-27T05:40:00Z")},
+			{ID: "{6f0c1d2e-0001-4b5a-9c3e-1a2b3c4d5e6f}", Volume: undoVolume, Created: at("2026-11-27T09:40:00Z"), Held: held, HeldFor: []string{a.ID}},
+			{ID: "{6f0c1d2e-0002-4b5a-9c3e-1a2b3c4d5e6f}", Volume: undoVolume, Created: at("2026-11-27T13:40:00Z"), Held: held, HeldFor: []string{a.ID}},
+		},
+		LastTry: at("2026-11-27T13:40:00Z"),
+		Disks:   []config.UndoDisk{{Volume: undoVolume, Total: 511_101_440_000, Free: 301_000_000_000, Known: true, Used: 4_300_000_000, Max: 51_110_144_000, At: at("2026-11-27T13:40:00Z")}},
+	}
+	return s
+}
+
+// activityLog is the service's day-by-day counts for these alerts: theirs
+// (as a log made from the history would have them), plus the harmless
+// touches of Windows Search and Defender most days, and NetShield's blocks.
+func activityLog(list []*alerts.Alert) *activity.Log {
+	l := activity.Seed(list, now)
+	l.Since, l.Seeded = at("2026-10-02T09:10:00Z"), false
+	quiet := []int{1, 0, 2, 0, 0, 1, 3, 1, 0, 0, 2, 1, 0, 4, 1, 0, 0, 1, 2, 0, 1, 0, 3, 1, 0, 0, 2, 1, 0, 1, 0, 2, 1, 0, 1}
+	for i, n := range quiet {
+		day := now.AddDate(0, 0, -i)
+		l.Add(day, n, 0)
+		l.SetBlocked(activity.DayOf(day), 300+(i*137)%900, now)
+	}
+	return l
 }
 
 func unsigned() provenance.Result { return provenance.Result{} }
@@ -209,7 +269,7 @@ func nitroGen(sent string) *alerts.Alert {
 		}},
 		StagedWhere: []string{user + `\AppData\Local\Temp`},
 		Addresses: []alerts.Address{
-			{Kind: "discord-webhook", Value: "https://discord.com/api/webhooks/1180000000000000000/EXAMPLE-not-real", Where: "memory"},
+			{Kind: "discord-webhook", Value: "https://discord.com/api/webhooks/1180000000000000000/EXAMPLE-not-a-real-webhook-token", Where: "memory"},
 			{Kind: "url", Value: "http://ip-api.com/json", Where: "memory"},
 		},
 		MemoryScanned: 48 << 20,
@@ -360,6 +420,8 @@ func hostile() *alerts.Alert {
 	ap.Staged[0].Path = user + "\\AppData\\Local\\Temp\\\u200b\u202e\\loot<b>.zip"
 	ap.Staged[0].Entries = append(ap.Staged[0].Entries, alerts.ArchiveEntry{Name: "<iframe src=javascript:alert(6)>.txt", Size: 10, What: "named like a bait (<u>x</u>)"})
 	ap.Headline = "It had already opened <b>your</b> real Chrome cookies."
+	a.Takedowns = []alerts.Takedown{{Kind: "discord-webhook", Value: ap.Addresses[0].Value, State: alerts.TakedownFailed,
+		Words: `Discord refused (403 Forbidden: <img src=x onerror=alert(7)>). The webhook may still work.`, Time: now.Add(-time.Minute)}}
 	return a
 }
 

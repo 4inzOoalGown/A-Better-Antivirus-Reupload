@@ -412,13 +412,13 @@ func (p *API) Info() Info {
 		if left := tour.Left(); len(left) > 0 {
 			in.Tour, in.Welcome = left, !welcomed()
 		}
-		var ns *whatsnew.NetShieldFacts
+		var f whatsnew.Facts
 		if s, err := p.source(); err == nil {
 			if st := s.Settings(); st != nil {
-				ns = st.NetShield.WhatsNewFacts()
+				f.NetShield, f.Undo = st.NetShield.WhatsNewFacts(), st.UndoFacts()
 			}
 		}
-		in.WhatsNew = whatsnew.Card(a.version, in.Welcome, ns)
+		in.WhatsNew = whatsnew.CardFor(a.version, in.Welcome, f)
 	}
 	return in
 }

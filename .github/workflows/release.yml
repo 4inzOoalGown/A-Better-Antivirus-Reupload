@@ -1,11 +1,19 @@
 name: Release
 
+# A release (vX.Y.Z) or a beta (vX.Y.Z-beta.N): the same build, the same
+# signing and the same checks. A beta is published as a GitHub pre-release
+# and never as "Latest", so only PCs on the beta channel take it (docs/beta.md).
 on:
   push:
     tags: ["v*"]
 
 permissions:
   contents: write
+
+env:
+  # The tag this run is for, whatever else points at the same commit (a
+  # release is usually tagged where its last beta was).
+  GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
 
 jobs:
   release:
@@ -24,6 +32,11 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      # Only vX.Y.Z and vX.Y.Z-beta.N go on (the versions the updater takes);
+      # anything else (v1.2.3-rc1, a typo) stops here, before it's published.
+      - name: Check the tag
+        shell: bash
+        run: go run ./scripts/releasetag -tag "${GITHUB_REF_NAME}" | tee -a "$GITHUB_ENV"
       - run: go test ./...
       # ABA-Setup.exe is compiled with Inno Setup, from GoReleaser's build hook
       # (see .goreleaser.yaml). This fetches one fixed version of the compiler,
@@ -164,3 +177,28 @@ jobs:
           NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+
+  # Last: GitHub shows this release the way the updater needs it. A beta is a
+  # pre-release and not "Latest" (the website's releases/latest links,
+  # install.ps1 and install.sh hand out "Latest"); a release is a release
+  # and "Latest". For a beta, it's set so again first, whatever happened.
+  channel:
+    needs: [release, linux, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Check how the release is published
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          kind=$(go run ./scripts/releasetag -tag "$GITHUB_REF_NAME" | sed -n 's/^ABA_RELEASE_KIND=//p')
+          if [ "$kind" = beta ]; then
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" > rel.json
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > latest.json
+          go run ./scripts/releasetag -tag "$GITHUB_REF_NAME" -release rel.json -latest latest.json
+          echo "$GITHUB_REF_NAME is published as a $kind."

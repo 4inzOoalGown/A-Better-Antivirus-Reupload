@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 
@@ -59,6 +60,51 @@ func TestInjectedCodeFindsPrivateExecutableMemory(t *testing.T) {
 	}
 	t.Log(d)
 }
+
+// Process hollowing, the way the SilentCryptoMiner lab sample did it to
+// conhost.exe: a Windows program started suspended whose PEB says its
+// program is somewhere in private memory. Even a small one (its watchdog)
+// and even with no executable memory big enough to count otherwise.
+func TestInjectedCodeFindsAHollowedProcess(t *testing.T) {
+	cmd := exec.Command(`C:\Windows\System32\PING.EXE`, "-n", "30", "127.0.0.1")
+	cmd.SysProcAttr = &windows.SysProcAttr{CreationFlags: windows.CREATE_SUSPENDED}
+	if err := cmd.Start(); err != nil {
+		t.Skip(err)
+	}
+	defer cmd.Process.Kill()
+	pid := uint32(cmd.Process.Pid)
+	if d, found := InjectedCode(pid); found {
+		t.Fatalf("a plain suspended ping.exe flagged: %s", d)
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_ALL_ACCESS, false, pid)
+	if err != nil {
+		t.Skip(err)
+	}
+	defer windows.CloseHandle(h)
+	// 16 KB of private memory holding "a program", made the process's image.
+	mem, _, e := procVirtualAllocEx.Call(uintptr(h), 0, 16<<10, windows.MEM_COMMIT|windows.MEM_RESERVE, windows.PAGE_READWRITE)
+	if mem == 0 {
+		t.Fatal(e)
+	}
+	mz := []byte("MZ")
+	if err := windows.WriteProcessMemory(h, mem, &mz[0], 2, nil); err != nil {
+		t.Fatal(err)
+	}
+	var pbi windows.PROCESS_BASIC_INFORMATION
+	if err := windows.NtQueryInformationProcess(h, windows.ProcessBasicInformation, unsafe.Pointer(&pbi), uint32(unsafe.Sizeof(pbi)), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.WriteProcessMemory(h, uintptr(unsafe.Pointer(pbi.PebBaseAddress))+pebImageBase, (*byte)(unsafe.Pointer(&mem)), unsafe.Sizeof(mem), nil); err != nil {
+		t.Fatal(err)
+	}
+	d, found := InjectedCode(pid)
+	if !found || !strings.Contains(d, "hollowed out") {
+		t.Fatalf("hollowed ping.exe not found: %q", d)
+	}
+	t.Log(d)
+}
+
+var procVirtualAllocEx = windows.NewLazySystemDLL("kernel32.dll").NewProc("VirtualAllocEx")
 
 func TestInjectedCodeIgnoresSmallHooks(t *testing.T) {
 	pid := uint32(os.Getpid())

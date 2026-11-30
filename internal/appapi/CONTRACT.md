@@ -16,16 +16,13 @@ are bytes. Optional times are left out when unknown. Lists are always
 present (`[]`, never `null`).
 
 `absent` (on every model that has it) lists parts of the design the
-Phase 1 app does not have data for. Hide those parts:
+app does not have data for. Hide those parts:
 
 | absent value | hide |
 |---|---|
-| `touchChart` | Home: "Bait touches, last 30 days" |
-| `checklistTicks` | Full report: "0 of 3 done" and the ticks |
-| `webhookShutdown` | Full report: "Shut down this webhook" (keep "Copy") |
+| `touchChart` | Home: "Bait touches, last 30 days" (the service hasn't started its activity log yet: an older service, or not run since the update); show the last harmless touches (`recentQuiet`) instead |
 | `blockedSends` | Full report: "3 sends blocked", "194 KB never left", the blue "stopped by the freeze" flow |
 | `programSize` | Full report: the program's Size row |
-| `replant` | Baits: "Replant" |
 | `heartbeatTrace` | Baits: the heartbeat line (show "Armed, checked N min ago" from `lastCheck`) |
 
 ## Bridge (window.go.main.API)
@@ -77,7 +74,8 @@ report fills in as `report.pending` turns false).
 - `preset`: {id `alert|balanced|strict|custom`, name "Balanced", says "On a
   catch: freeze it, cut its internet"}.
 - `traps`: {baits (count), instant, recorder, clipboard {on, supported},
-  miners {on, supported}, netshield (below)}. Hide an unsupported trap.
+  miners {on, supported}, netshield (below), undo {on, supported}
+  (ransomware undo)}. Hide an unsupported trap.
   `netshield`: {supported, on, filtering, paused, blockedToday, byCategory[]
   {id, label, count} most first, lists (how many on)}: Home's capsule.
 - `update`: see UpdateView below.
@@ -86,9 +84,19 @@ report fills in as `report.pending` turns false).
   `waiting[0]`.
 - `frozen[]`: {alertId, program, pid, since} what's frozen now.
 - `recentQuiet[]`: the last ≤10 harmless touches (AlertRows).
+- `touches` (absent: `touchChart`): "Bait touches, last 30 days" (package
+  activity: counts only, kept by the service, administrators only).
+  `days[]` {date `2006-01-02`, quiet, alerts} the last 30 days, oldest
+  first, today last (`quiet`: harmless, noted quietly or by a program ABA
+  trusts; `alerts`: touches that made or added to an alert); `from` the
+  install day when it's within them (days before it are before ABA: draw
+  nothing there); `catches[]` {alertId, date, time, label ("Hidden miner
+  killed"), icon} the catches on those days, oldest first (the diamonds:
+  open the alert); `total`, `quiet`. Safe tests aren't counted.
 
 UpdateView: `version` running, `latest` newest seen, `available` (latest is
-newer), `auto` (updates install themselves), `updatable` (false for a dev
+newer), `auto` (updates install themselves), `beta` (on the beta channel:
+betas too, a few days early; docs/beta.md), `updatable` (false for a dev
 build), `lastCheck`, `lastResult` (words), `updatedAt`.
 
 ## AlertRow (in History.items, Snapshot.waiting/recentQuiet)
@@ -128,6 +136,12 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
   (where the browser said it was downloaded from: a lead, not proof).
 - `baits[]`: {id, label, icon, name, path, access (`read|delete|write|swap|mine`), time}.
 - `reasons[]`: why ABA rated it so.
+- `undo` (`alert-ransomware.json`; absent unless it's a critical catch of a
+  program that went at files): {ransomware (it went to overwrite or delete
+  baits: "Undo the damage"; else it read one: "Did it change your files?"),
+  supported (hide the section when false), on, copies (ABA's from before the
+  catch), restored? (when a restore was done)}. The plan comes from the
+  `undo-preview` action, the restore from `undo-restore`.
 - `did[]`: {action, ok, words ("Froze it", "Cut its internet", "Couldn't
   kill it: …"), time}.
 - `buttons[]`: the answers it takes, in order: `kill` ("Kill it",
@@ -136,6 +150,12 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
 - `trustForGood`: "It's mine" trusts it from now on (for the baits it
   read); false: it lets it run this once and trusts nothing (say so).
 - `checklist[]`: what to do after a critical catch (sentences; no ticks).
+- `todo` (absent: nothing to do): "Do these now" as the report shows it,
+  with the ticks: `urgent` ("Do these now", else "To be safe"), `steps[]`
+  {id, text, done}, `done` ("1 of 3 done"). The finished report's steps,
+  else a critical catch's checklist. A tick is Act `step-done` / `step-undo`
+  with the step's `id` (it stays with the step's words); ABA keeps the
+  ticks in the alert (`aba alerts done`, `aba alerts show` shows them).
 - `mine` {pool, wallet, agent} for a miner; `clipper` {wallet, note} for a
   clipper.
 - `report`: the full report, absent when ABA didn't look into the program.
@@ -160,8 +180,15 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
   bytesAfter, after (sent after it had your data), first, last, offsetMs,
   conns, lan, udp, pid, image, via}. "What left your PC" draws these.
 - `addresses[]`: {kind `discord-webhook|telegram-bot|url|connection`, label,
-  value, where `memory|file|memory+file|connection`, shareable}. "Where it
-  was sending": show the first webhook/bot; Copy uses `Copy(value)`.
+  value, where `memory|file|memory+file|connection`, shareable, n, action,
+  takedown}. "Where it was sending": show the first webhook/bot; Copy uses
+  `Copy(value)`. `n` is the address's number in the alert: what
+  `webhook-delete` and `bot-report` take (the page never sends an address
+  back). `action`: `shutdown` (a Discord webhook: "Shut down this webhook",
+  ask first), `report` (a Telegram bot: "Report this bot"), or "".
+  `takedown` (absent: not tried) {state `deleted|already-gone|failed|rate-limited`,
+  words, time, retryAt?}: deleted and already-gone are done (no button);
+  failed offers "Try again"; rate-limited too, not before `retryAt`.
 - `staged[]`: {path, name, folder, size, appeared, heldOpen (certainly
   its), what, archive, entries[] {name, size, tag, what}, more (not listed),
   saved (copy in evidence), baits, real}. `tag`: `bait` (fake, nothing lost),
@@ -187,7 +214,10 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
 the real one"), category, kind (`file|decoy|canary`), health
 (`ok|missing|error`), healthNote, custom, createdAt, lastCheck, files[]
 {path, tripwire, size}, hasText ("See what's inside" has text: Act
-`bait-show`), touchedBy[] {alertId, program, time, outcome, access}}.
+`bait-show`), touchedBy[] {alertId, program, time, outcome, access},
+replant ("Replant" can plant it again with fresh fake content: Act
+`bait-replant`), replantWhy (why not, when it can't: a file of yours, a
+file something rewrote since, a retired decoy)}.
 
 Icons (baits): `doc grid hashi vault globe chrome firefox wallet telegram
 discord server cloud key git`.
@@ -209,6 +239,16 @@ copy in use stays), blockedToday}, `allow[]` (sites unblocked), `maxAllow`,
 count} newest first (names come from lookups programs made: text only),
 `source` (who makes the lists, and their license).
 
+`undo` (`settings-undo.json`; docs/ransomware-undo.md): `supported` (`why`
+when not: hide the tab), `on`, `everyHours`, `keepDays`, `capPercent`
+(`choices` {everyHours, keepDays, capPercent} lists the values each takes; on
+a Mac "keep" is a day whatever it says: macOS's limit, and there's no cap),
+`copies` (ABA's), `held` (kept longer for a catch), `newest`, `oldest`,
+`disks[]` {volume, total, free, known, used, max (-1 unlimited, 0 none),
+at} (`known`: Windows' shadow storage figures), `lastTry`, `lastError`,
+`lastSkip`, `vanished[]` (ABA's copies deleted by something else), `problem`
+and `warn` (sentences, or absent).
+
 The rest of `aba configure` (PARITY.md has every step):
 
 - `learningUntil` (absent when off), `learningMatters` (learning mode
@@ -226,7 +266,8 @@ The rest of `aba configure` (PARITY.md has every step):
   `discord` {host}, `pushover` {set}, `email` {host, port, implicitTls,
   username, hasPassword, from, to}, and `problem` when alerts set up this way
   aren't sent (an ntfy server on plain http:// over the internet: "alerts
-  aren't sent: ..."). **No stored secret is ever in it**:
+  aren't sent: ..."), and `weekly` (the weekly summary is on: Act
+  `weekly-summary`; it goes only while phone alerts are on). **No stored secret is ever in it**:
   "Show my topic" is Act `phone-reveal` (the app shows it in its own
   window); a form saved with a secret field left empty keeps the stored one.
 
@@ -274,10 +315,11 @@ before anything runs.
 | `release` | alert or "" | | reconnect / unfreeze / unblock everything (for that alert) | |
 | `instant` `clipboard` `miners` `recorder` | | `on`/`off` | switch a trap | |
 | `auto-update` | | `on`/`off` | updates install themselves | |
+| `update-channel` | | `stable`/`beta` | "Get new versions early (beta)" (docs/beta.md) | `{"channel"}` |
 | `preset` | | `alert`/`balanced`/`strict` | protection level | |
 | `bait-show` | bait | | "See what's inside" (never opens the bait: the text ABA kept) | `{"files":[{"path","size","text","binary"}]}` |
 | `test` | | | the safe test; progress via `Progress()` | `{"alertId": "…"}` |
-| `update-check` | | | check for a new version | `{"current","latest","available","url"}` |
+| `update-check` | | | check for a new version | `{"current","latest","available","url","channel"}` |
 | `update` | | | install it; progress via `Progress()` | |
 | `phone-test` | | | send a test phone alert | |
 
@@ -316,6 +358,16 @@ string holding a JSON object (unknown fields are refused, 8 KB at most).
 | `netshield-pause` | | `1`–`1440` (minutes) or `off` | block nothing until then | |
 | `netshield-update` | | | fetch the lists now (up to ~10 min) | |
 | `netshield-forget` | | | clear the recent blocks | |
+| `undo` | | `on`/`off` | ransomware undo on (takes the first copy, a few seconds) or off (deletes ABA's copies) | |
+| `undo-now` | | | take a copy now | |
+| `undo-every` `undo-keep` `undo-cap` | | hours `2`/`4`/`8`/`24`; days `1`/`3`/`7`; percent `5`/`10`/`15`/`20` | how often, how long, how much of the disk | |
+| `undo-preview` | alert | | the dry run: what a restore would put back (up to a minute or two) | the plan: `{alert, program, from, to, stopped, manual?, copies: [{id, volume, created, ours, kind}], roots: [{path, id, moved?}], digest, restore, unsure, kept, new, skipped: [{path, kind, size?, was?, now?, nowSize?, copy, why}], counts: {restore, bytes, unsure, kept, new, skipped}, notes: [sentences], truncated?, incomplete?, scanned}` (each list at most 2000; counts complete) |
+| `undo-restore` | alert | the preview's `digest`, then `,unsure` to also restore the files that changed without looking encrypted | restore, only if a fresh look finds exactly what the preview did (else it says to look again); progress via `Progress()` | `{alert, at, restored: [{path, as?, kept?}], failed: [{path, error}], bytes, record}` |
+| `webhook-delete` | alert | the address's number (`n`, 1–999) | delete that Discord webhook (`aba ioc webhook-delete`): one DELETE to the webhook's own address, nothing of yours in it; refused while the PC is cut off; what came of it is kept in the alert (`takedown`). `ok` false when it wasn't deleted (the message says why) | `{"n", "takedown"}` |
+| `bot-report` | alert | the address's number | write the report for Telegram's abuse desk about that bot (`aba ioc bot-report`); ABA sends nothing and never uses the bot's token | `{"n", "report": {to, subject, body, botId, notes[]}}` |
+| `step-done` `step-undo` | alert | a step's `id` (12 hex) | tick a step of "Do these now" off, or not (`aba alerts done [--undo]`) | `{"step", "done", "doneCount", "total"}` |
+| `bait-replant` | bait | | plant it again with fresh fake content, under the same name (`aba bait replant`); only a bait whose files are all ABA's, as ABA left them | |
+| `weekly-summary` | | `on`/`off` | the weekly phone summary (`aba phone weekly`): only with phone alerts set up | |
 
 `phone-set` takes `{"kind": "ntfy"|"discord"|"pushover"|"email", "minTier"?:
 "info"|"warn"|"critical"}` plus the channel's own object:

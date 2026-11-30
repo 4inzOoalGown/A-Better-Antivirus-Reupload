@@ -91,11 +91,11 @@ func TestDownloadRefusesUnsigned(t *testing.T) {
 		{Name: AssetName("v9.9.9"), URL: "https://github.com/x"},
 		{Name: "SHA256SUMS.txt", URL: "https://github.com/y"},
 	}}
-	if _, err := Download(t.Context(), r, t.TempDir()); err == nil || !strings.Contains(err.Error(), "not signed") {
+	if _, err := Download(t.Context(), r, t.TempDir(), Stable); err == nil || !strings.Contains(err.Error(), "not signed") {
 		t.Fatalf("unsigned release not refused: %v", err)
 	}
 	r.Prerelease = true
-	if _, err := Download(t.Context(), r, t.TempDir()); err == nil {
+	if _, err := Download(t.Context(), r, t.TempDir(), Stable); err == nil {
 		t.Fatal("pre-release not refused")
 	}
 }

@@ -73,14 +73,48 @@
     "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.",
     "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/3be1d7a0c2f94e8a6b51d03f7c9e2a48b6d1f0e39c75a28d4e6b9f1c0a3d5e72"
   ],
+  "todo": {
+    "urgent": true,
+    "steps": [
+      {
+        "id": "b77fb7592b3b",
+        "text": "If you didn't start a miner yourself: kill it (Yes in the alert, or `aba kill` with the alert's number).",
+        "done": false
+      },
+      {
+        "id": "422282f9631f",
+        "text": "Miners come back by themselves. Look in Task Scheduler and in Settings \u003e Apps \u003e Startup for anything you don't recognise, and in the alert for where the program came from.",
+        "done": false
+      },
+      {
+        "id": "b3bd2a2955ad",
+        "text": "What brings a miner (a cracked game, a cheat, a \"free\" tool) often brings a stealer too. From another device, change your important passwords, email first.",
+        "done": false
+      },
+      {
+        "id": "0d9cd74b4a36",
+        "text": "You can report the wallet in the alert to the mining pool it wanted: pools block wallets that malware mines for.",
+        "done": false
+      },
+      {
+        "id": "86b40bf45f38",
+        "text": "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.",
+        "done": false
+      },
+      {
+        "id": "c35467419eb4",
+        "text": "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/3be1d7a0c2f94e8a6b51d03f7c9e2a48b6d1f0e39c75a28d4e6b9f1c0a3d5e72",
+        "done": false
+      }
+    ],
+    "done": 0
+  },
   "mine": {
     "pool": "gulf.moneroocean.stream:10128",
     "wallet": "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A",
     "agent": "XMRig/6.21.0 (Windows NT 10.0; Win64; x64)"
   },
   "absent": [
-    "checklistTicks",
-    "webhookShutdown",
     "blockedSends",
     "programSize"
   ]

@@ -2,6 +2,94 @@
 
 ## Unreleased
 
+**Ransomware undo (Windows, macOS)**
+
+- **Get your files back after ransomware.** With it on, the system keeps a copy of your disk every few hours
+  (Windows: Volume Shadow Copies, made through Windows' own backup API; Mac: APFS local snapshots). After a catch, the
+  report's **Undo the damage** shows exactly which of your files changed while the program ran, and **Restore these
+  files** puts them back as they were before it started. Nothing is overwritten: a damaged file is kept next to its
+  restored one as "(damaged copy)", your own changes from before it started or after it was stopped are left alone,
+  and the encrypted copies and the ransom note are listed for you to delete. `aba undo preview|restore <alert>`
+  in the terminal (`--path`, `--from`), `aba undo list`.
+- **Off until you turn it on** (it uses disk space): the welcome tour, the "What's new" card, Settings › Undo,
+  `aba undo on`, Setup's `/UNDO=1`, `aba install --undo`, the terminal setup. Defaults: a copy every 4 hours, kept 3
+  days (a Mac: a day, macOS's limit), at most 10% of the disk, none while less than 10% is free; all changeable.
+- **Only ABA's own copies are ever deleted**, known by ID and kept in a journal: System Restore points, Time Machine
+  and backup programs' copies are never touched. Turned off, ABA's copies age out by themselves and ABA warns that
+  undo went off (whatever turned it off can't take the copies along); uninstalling deletes them. Windows' shadow
+  storage limit is only raised to the cap, follows it, never goes below what it was or what the copies hold, is left
+  alone once an administrator changes it, and is put back afterwards. ABA's cap counts only its own share.
+- After a catch, the copy its restore would use is kept 14 days whatever the "keep" setting; after a stealer's catch
+  one more copy is taken (ransomware often comes second). If ABA's copies vanish without ABA (ransomware with
+  administrator rights deletes them first), a critical alert says so at once; Windows dropping them itself (a full
+  disk, a feature update) is only noted.
+- A restore writes only into the very folders the preview looked at (a folder swapped for a junction meanwhile gets
+  nothing), only if a fresh look finds exactly the preview's plan, and only with room to spare.
+- `aba doctor` and Home's health check it; uninstall deletes ABA's copies. Linux: not available (ABA's ransomware rule
+  doesn't work there, and most Linux disks keep no snapshots). Details: docs/ransomware-undo.md.
+
+**Get new versions early (beta)**
+
+- **Opt in to betas:** the app's Settings → Updates → "Get new versions early (beta)", or `aba update channel beta`.
+  Off by default. A PC on the beta channel gets each new version a few days before everyone else, signed and checked
+  exactly like a release, and moves to the release when it's out. Back on stable (`aba update channel stable`), a PC
+  on a beta keeps it until a release at least as new is out: ABA never installs an older version.
+- Betas are tagged `vX.Y.Z-beta.N` and published by the same Release workflow as a GitHub pre-release, never as
+  "Latest", so the website's download links, `install.ps1` and `install.sh` keep handing out the release. The
+  workflow now refuses any other `v*` tag and checks how GitHub shows the result. Setup, the Windows file properties,
+  the macOS package and the `.deb`/`.rpm` all order a beta before its release. Details: docs/beta.md.
+
+**On GitHub**
+
+- New issue forms (bug, false positive, idea), a pull request template, an [FAQ](docs/FAQ.md) and
+  [How ABA compares](docs/comparison.md) (ABA next to Defender, other security tools and canary tokens).
+
+**Fixes from testing against real malware**
+
+- **"Alert only" now really only alerts.** Read back from its settings file, Alert only (and a custom setup with
+  nothing for critical readers) picked up Balanced's response again: programs caught were frozen and cut off from
+  the internet anyway, and `aba status` showed "Alert only" next to "critical frozen + internet cut". After this
+  update, ABA tells you and leaves programs running, as Alert only promises. Nothing else changes for Balanced and
+  Strict.
+- **A miner's watchdog is frozen with the miner.** A real miner loader (SilentCryptoMiner) hollowed out two Windows
+  console hosts, a miner and a watchdog, and exited. ABA froze the miner; the watchdog started a new one 18 seconds
+  after "Kill it". Programs running hidden code that the same, now finished, program started alongside the caught
+  one are frozen with it, and ABA now recognises a hollowed-out program however small its hidden code is.
+- **A stealer's other threads wait while ABA decides.** A stealer that opens several baits at once had them all let
+  through while ABA was still deciding about the first. Opens by a program being decided right now are held until
+  that decision (Windows: those Windows still has paused; Linux: at most 2 seconds, under fanotify's limit).
+- **The report no longer contradicts itself** about a connection that was already sending when the program opened
+  your data: it says it went on sending past that moment, instead of "after it opened your data … at" an earlier
+  time.
+
+**The app's extras: shut the thief's webhook down, a 30-day chart, ticks that stay, Replant, a weekly summary**
+
+- **Shut down this webhook.** When a caught stealer was sending to a Discord webhook (found in its memory or its file),
+  the report's "Where it was sending" has **Shut down this webhook**. After you confirm, ABA sends one request to
+  that webhook's own address, which Discord allows anyone holding it to make, and the thief's program can't send
+  anything there again, from any computer it runs on. Nothing of yours is sent. The card says what happened (shut
+  down, already gone, couldn't, or Discord asked to wait, with **Try again**), and the alert keeps it. Not while the
+  PC is cut off from the internet. Terminal: `aba ioc list <id>`, `aba ioc webhook-delete <id> <n>`.
+- **Report this bot.** A Telegram bot can't be deleted by outsiders, so ABA writes the report for Telegram's abuse
+  desk (abuse@telegram.org: the bot's ID and token, the program's fingerprint, nothing of yours) for you to copy and
+  send. ABA never uses the bot's token itself (logging a bot out only keeps it away ten minutes). Terminal:
+  `aba ioc bot-report <id> <n>`.
+- **Home: "Bait touches, last 30 days".** A line of every day's bait touches, harmless ones included (Defender,
+  Windows Search, programs you trust: until now only in ABA's log), with each catch as a diamond that opens its
+  report, and the day under the pointer in a tooltip. The service keeps the counts (counts only, five weeks, a few
+  KB, administrators only); an update starts them from the alert history. The weekly summary uses them too.
+- **"Do these now" ticks that stay.** Tick the steps off in the report ("1 of 3 done"); ABA keeps the ticks in the
+  alert, so they're there after a restart and in `aba alerts show` and `aba autopsy`. Terminal:
+  `aba alerts done <id> <n>` (`--undo`).
+- **Replant.** Baits › a bait › **Replant**: the same bait again, under the same name, with new fake passwords, keys
+  and tokens (the thief has the old ones after a catch). Through the same guard as planting: a file of yours, or one
+  something rewrote since, is never written over. Terminal: `aba bait replant <id>`.
+- **The autopsy finds webhooks and bots in Go-built stealers again.** Their strings sit back to back in the program:
+  the next one ran on into a webhook's token, and a long run of them hid every webhook in it. Tokens now end at their
+  own length, and a long run is split where the next address starts.
+- **Weekly phone summary, off unless you switch it on** (Settings › Phone alerts, `aba phone weekly on`): one short
+  message on Sunday evening (or when the computer is next on, by Wednesday, between 9:00 and 21:00), counts only.
+
 **Code put into the browser you're using: the program behind it is stopped too**
 
 - When the browser you're using opens its fake profile, something put its code into it. ABA already left the browser

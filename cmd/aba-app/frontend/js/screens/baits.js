@@ -1,6 +1,6 @@
 // Baits: every bait on the web, seen from above; pick one to see how it's
 // doing, what touched it, and (for the ones with text) what's inside.
-import { h, $, fill, ago, day, bytes, plural, baseName } from '../dom.js';
+import { h, $, fill, ago, day, bytes, plural, baseName, cap } from '../dom.js';
 import { tile, line, baitColor, COLORS } from '../icons.js';
 import { enter, button, dialog, toast, confirmDialog } from '../ui.js';
 import { MAX_BAITS } from '../gfx.js';
@@ -57,9 +57,8 @@ export function createBaits(app) {
             lastT ? [`${tb.length > 1 ? 'Last by ' : 'By '}`, h('button.lnk', { type: 'button', on: { click: () => app.openAlert(lastT.alertId) } }, lastT.program || 'a program'), `, ${lower(day(lastT.time))}.`] : 'Nothing has gone for it yet.')),
           h('div', tile(kic, COLORS.ice, 't-sm'), h('p', h('b', it.custom ? 'Your own bait' : kt), it.custom ? 'A file you chose to make a bait.' : kd)),
           h('div', tile('doc', COLORS.ice, 't-sm'), h('p', h('b', plural(it.files.length, 'file')), it.createdAt ? `Planted ${lower(day(it.createdAt))}.` : ''))),
-        // "Replant" isn't there yet (absent: replant)
-        h('div.bd-btns', it.hasText ? button("See what's inside", { cls: 'sm', onClick: () => inside(it) }) : null,
-          button('Remove', { icon: 'trash', cls: 'sm ghost', title: 'Take this bait away', onClick: () => remove(it) })));
+        h('div.bd-btns', { class: it.hasText ? 'three' : '' }, it.hasText ? button("See what's inside", { cls: 'sm', onClick: () => inside(it) }) : null,
+          replantBtn(it), removeBtn(it)));
     }
 
     // baits beyond what the web has room for
@@ -80,6 +79,20 @@ export function createBaits(app) {
     await confirmDialog(`Remove ${it.label}?`, it.custom ? ['It stops being a bait: ABA no longer watches it.', 'If ABA made the file (it wasn’t there before) and nothing changed it since, ABA takes it away too.'] : ['ABA takes the fake files of this bait away.', 'You can plant it again from Add a bait.'],
       { yes: 'Remove it', icon: it.icon, color: baitColor(it.icon), doIt: async () => { const r = await app.bridge.act('bait-remove', it.id); if (r.ok) { toast(r.message || `Removed ${it.label}.`, 'ok'); sel = ''; await app.reload('baits'); } return r; } });
   }
+  const removeBtn = it => button('Remove', { icon: 'trash', cls: 'sm ghost', title: 'Take this bait away', onClick: () => remove(it) });
+  // "Replant": the same bait again, with fresh fake content (Act bait-replant).
+  // Only one whose files are all ABA's, as ABA left them (it.replantWhy says why not).
+  function replantBtn(it) {
+    const b = button('Replant', { icon: 'refresh', cls: 'sm', title: it.replant ? 'Plant it again with fresh fake content' : it.replantWhy || 'It can’t be replanted', onClick: () => { replant(it); } }); // (the question shows it working)
+    if (!it.replant) b.disabled = true;
+    return b;
+  }
+  async function replant(it) {
+    await confirmDialog(`Replant ${it.label}?`, ['ABA takes it away and plants it again under the same name, with new fake passwords, keys and tokens.',
+      lastTouched(it) ? 'Worth it after a catch: the thief has the old ones.' : 'Worth doing after a catch: the thief has the old ones.'],
+    { yes: 'Replant it', icon: it.icon, color: baitColor(it.icon), doIt: async () => { const r = await app.bridge.act('bait-replant', it.id); if (r.ok) { toast(r.message ? cap(r.message) + '.' : `Replanted ${it.label}.`, 'ok'); await app.reload('baits'); } return r; } });
+  }
+  const lastTouched = it => it.touchedBy.some(t => t.outcome !== 'noted' && t.outcome !== 'trusted');
   async function rename() {
     await confirmDialog('Give every bait new file names?', ['Each bait gets a new, just as tempting name. Worth doing if a thief may have learned the old ones (after a catch, or if you shared screenshots).', 'Nothing else changes.'],
       { yes: 'Rename them', icon: 'tag', color: COLORS.teal, doIt: async () => { const r = await app.bridge.act('bait-rename'); if (r.ok) { toast(r.message || 'Every bait has new file names.', 'ok'); await app.reload('baits'); } return r; } });
