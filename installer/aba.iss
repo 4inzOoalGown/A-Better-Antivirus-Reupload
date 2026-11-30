@@ -717,7 +717,7 @@ begin
     Form.Caption := 'What Setup changes on your PC';
     CloseButton := TNewButton.Create(Form);
     CloseButton.Parent := Form;
-    CloseButton.Caption := 'CloseButton';
+    CloseButton.Caption := 'Close';
     CloseButton.ModalResult := mrOk;
     CloseButton.Default := True;
     CloseButton.Cancel := True;
