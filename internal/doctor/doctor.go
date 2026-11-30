@@ -192,6 +192,9 @@ func Run() []Result {
 		add(Note, "Learning mode", Until(cfg.LearningUntil)+": only critical readers are stopped, the rest just raise an alert", "aba learn")
 	}
 	checkTraps(cfg, add)
+	if err := baits.StoreListErr(); err != nil && !cfg.NoRecorder {
+		add(Problem, "Flight recorder", err.Error()+": it only watches the real files a bait stands in for, not your browsers' other secrets, keychain or keys. Run ABA's setup again to repair", "aba install")
+	}
 	checkNetShield(cfg, add)
 	checkUndo(cfg, st, add)
 	if admin {

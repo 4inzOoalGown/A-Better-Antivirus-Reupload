@@ -49,18 +49,8 @@ type Store struct {
 	Skip []string
 }
 
-// chromiumSecrets are the files of a Chromium-family browser (Chrome, Edge,
-// Brave…) that hold what stealers take, in every profile.
-var chromiumSecrets = []string{
-	"Local State", // the key that unlocks the passwords and cookies
-	"*/Login Data", "*/Login Data For Account", "*/Ya Passman Data",
-	"*/Cookies", "*/Network/Cookies",
-	"*/Web Data", // saved cards and autofill
-	"*/Local Extension Settings/" + metamaskID + "/*",
-}
-
-// firefoxSecrets are the same for Firefox, in every profile folder.
-var firefoxSecrets = []string{"*/logins.json", "*/key4.db", "*/cookies.sqlite"}
+// chromiumSecrets and firefoxSecrets, the files of a browser that hold what
+// stealers take, are in storelist.txt (see storelist.go for why).
 
 // RealStores lists the real stores this person may have. planted lists the
 // bait IDs that are planted now (not retired): a decoy that's planted means
@@ -96,13 +86,13 @@ func insideStore(s Spec, u config.UserInfo) (Store, bool) {
 		if s.ProfileDir != "" {
 			sub = filepath.ToSlash(s.ProfileDir) + "/"
 		}
-		for _, f := range firefoxSecrets {
+		for _, f := range firefoxSecrets() {
 			st.Files = append(st.Files, sub+f)
 		}
 		st.Skip = []string{sub + firefoxFolder(u, s.ID)}
 		return st, true
 	}
-	st.Files = append([]string(nil), chromiumSecrets...)
+	st.Files = append([]string(nil), chromiumSecrets()...)
 	st.Skip = []string{ProfileFolder(u, s.ID)}
 	return st, true
 }
@@ -148,9 +138,9 @@ func decoyStore(s Spec, u config.UserInfo) (Store, bool) {
 	}
 	if st.Kind == StoreBrowser {
 		if strings.Contains(strings.ToLower(s.Name), "firefox") {
-			st.Files = appendNew(st.Files, prefixed(st.Files, firefoxSecrets)...)
+			st.Files = appendNew(st.Files, prefixed(st.Files, firefoxSecrets())...)
 		} else {
-			st.Files = appendNew(st.Files, prefixed(st.Files, chromiumSecrets)...)
+			st.Files = appendNew(st.Files, prefixed(st.Files, chromiumSecrets())...)
 		}
 	}
 	return st, len(st.Files) > 0
