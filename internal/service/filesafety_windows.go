@@ -44,7 +44,7 @@ const (
 	// to a signed program was padded to be (no genuine one comes near):
 	// that's held against it.
 	maxVerify = 512 << 20
-	factsFor = 2 * time.Minute // what's found is kept that long, per file state (safefile.Stamp.Key)
+	factsFor  = 2 * time.Minute // what's found is kept that long, per file state (safefile.Stamp.Key)
 	// sideLoadCheck: listing a program's DLLs and checking the ones from its
 	// own folder, all of it, before its verdict (it's frozen by then).
 	sideLoadCheck = 3 * time.Second
