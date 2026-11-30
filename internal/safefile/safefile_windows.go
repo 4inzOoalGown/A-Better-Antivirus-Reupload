@@ -23,7 +23,9 @@ func split(p string) (root, rest string, ok bool) {
 	}
 	rest = p[3:]
 	for _, part := range strings.Split(rest, `\`) {
-		if part == "" || part == "." || part == ".." || strings.ContainsAny(part, "/*?\"<>|") {
+		// (No ":" either: "x.exe:y" is a stream of x.exe, which shares its
+		// identity: never taken for the file itself.)
+		if part == "" || part == "." || part == ".." || strings.ContainsAny(part, "/*?\"<>|:") {
 			return "", "", false
 		}
 	}
@@ -132,8 +134,18 @@ func open(path string) (h windows.Handle, fi windows.ByHandleFileInformation, sk
 }
 
 func openF(path string) (h windows.Handle, fi windows.ByHandleFileInformation, skip string, missing, filtered bool) {
+	return openFor(path, false)
+}
+
+// openFor is openF; attrsOnly: only the file's attributes will be asked
+// for, so a cloud file that isn't on this PC is fine (asking for its
+// attributes doesn't download it).
+func openFor(path string, attrsOnly bool) (h windows.Handle, fi windows.ByHandleFileInformation, skip string, missing, filtered bool) {
 	root, rest, ok := split(path)
 	if !ok {
+		if len(path) > 3 && path[1] == ':' && strings.Contains(path[2:], ":") {
+			return 0, fi, SkipStream, false, false
+		}
 		return 0, fi, NotLocalWord(path), false, false
 	}
 	r, err := rootOf(root)
@@ -175,6 +187,8 @@ func openF(path string) (h windows.Handle, fi windows.ByHandleFileInformation, s
 		tag = tagOf(h)
 	}
 	switch {
+	case attrsOnly && (fi.FileAttributes&cloudAttrs != 0 || cloudTag(tag)):
+		return h, fi, "", false, false
 	case fi.FileAttributes&cloudAttrs != 0 || cloudTag(tag):
 		windows.CloseHandle(h)
 		return 0, fi, SkipCloud, false, false
@@ -205,7 +219,7 @@ func readHandle(h windows.Handle, fi windows.ByHandleFileInformation, filtered b
 		return 0, err
 	}
 	var now windows.ByHandleFileInformation
-	if windows.GetFileInformationByHandle(rh, &now) != nil || idOf(now) != idOf(fi) {
+	if windows.GetFileInformationByHandle(rh, &now) != nil || idOfHandle(rh, now) != idOfHandle(h, fi) {
 		windows.CloseHandle(rh)
 		return 0, errNotSame
 	}
@@ -266,6 +280,33 @@ func idOf(fi windows.ByHandleFileInformation) string {
 	return string(b)
 }
 
+// idOfHandle is idOf, with the full 128-bit file ID where the 64-bit index
+// isn't all of it (ReFS, a Dev Drive): then the rest is added after a "-".
+// (On NTFS the high half is zero, so the ID is the same as idOf's and
+// paths.FileID's.)
+func idOfHandle(h windows.Handle, fi windows.ByHandleFileInformation) string {
+	id := idOf(fi)
+	var info struct {
+		Volume uint64
+		ID     [16]byte
+	}
+	if windows.GetFileInformationByHandleEx(h, windows.FileIdInfo, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))) != nil {
+		return id
+	}
+	high := info.ID[8:]
+	for _, c := range high {
+		if c != 0 {
+			const hexd = "0123456789abcdef"
+			b := []byte(id + "-")
+			for i := len(high) - 1; i >= 0; i-- {
+				b = append(b, hexd[high[i]>>4], hexd[high[i]&0xf])
+			}
+			return string(b)
+		}
+	}
+	return id
+}
+
 // Probe reports whether path is a plain file on a local drive (asking for
 // its attributes only). skip says why ABA couldn't tell (a link in the
 // way, a cloud file, another program holding it): a search for a file
@@ -285,12 +326,12 @@ func Probe(path string) (found bool, skip string) {
 // ID is the file ID (paths.FileID's form) of the plain file at path,
 // reached without following any link ("" with ok false otherwise).
 func ID(path string) (string, bool) {
-	h, fi, _, _ := open(path)
+	h, fi, _, _, _ := openFor(path, true)
 	if h == 0 {
 		return "", false
 	}
-	windows.CloseHandle(h)
-	return idOf(fi), true
+	defer windows.CloseHandle(h)
+	return idOfHandle(h, fi), true
 }
 
 // Look fingerprints path and checks its signature, safely (see the package
@@ -301,7 +342,7 @@ func Look(path string, o Options) Facts {
 		return Facts{Skip: skip, Missing: missing}
 	}
 	defer windows.CloseHandle(h)
-	f := Facts{ID: idOf(fi), Size: int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow)}
+	f := Facts{ID: idOfHandle(h, fi), Size: int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow)}
 	if o.Bait != nil {
 		if b := o.Bait(f.ID); b != "" {
 			f.Bait = b // never read
@@ -373,17 +414,30 @@ func Look(path string, o Options) Facts {
 
 // Stat is a file's identity, size and last write time (for caching what's
 // found about it), reached without following a link; skip says why not.
-func Stat(path string) (id string, size int64, mtime int64, skip string) {
-	h, fi, skip, missing := open(path)
+func Stat(path string) (id string, size int64, changed int64, skip string) {
+	h, fi, skip, missing, _ := openFor(path, true)
 	if h == 0 {
 		if missing && skip == "" {
-			skip = "it isn't there"
+			skip = SkipGone
 		}
 		return "", 0, 0, skip
 	}
-	windows.CloseHandle(h)
-	return idOf(fi), int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow),
-		int64(fi.LastWriteTime.HighDateTime)<<32 | int64(fi.LastWriteTime.LowDateTime), ""
+	defer windows.CloseHandle(h)
+	return idOfHandle(h, fi), int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow), changeTime(h, fi), ""
+}
+
+// changeTime is when the file last changed in any way (FILE_BASIC_INFO's
+// ChangeTime): unlike its last-write time, nobody can set it back.
+func changeTime(h windows.Handle, fi windows.ByHandleFileInformation) int64 {
+	var b struct {
+		Creation, LastAccess, LastWrite, Change int64
+		Attributes                              uint32
+		_                                       uint32
+	}
+	if windows.GetFileInformationByHandleEx(h, windows.FileBasicInfo, (*byte)(unsafe.Pointer(&b)), uint32(unsafe.Sizeof(b))) != nil {
+		return int64(fi.LastWriteTime.HighDateTime)<<32 | int64(fi.LastWriteTime.LowDateTime)
+	}
+	return b.Change
 }
 
 // OpenRead opens the plain file at path for reading the way Look does: a
@@ -406,4 +460,43 @@ func OpenRead(path string) (*os.File, error) {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
 	}
 	return os.NewFile(uintptr(rh), path), nil
+}
+
+// FinalPath is the kernel's name for the plain file at path
+// (\Device\HarddiskVolume3\…), reached the safe way: a local drive only,
+// no link followed, attributes only (nothing read, no oplock broken).
+func FinalPath(path string) (string, error) {
+	h, fi, skip, missing, _ := openFor(path, true)
+	_ = fi
+	if h == 0 {
+		if missing {
+			return "", &os.PathError{Op: "open", Path: path, Err: os.ErrNotExist}
+		}
+		return "", &os.PathError{Op: "open", Path: path, Err: errors.New(skip)}
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]uint16, 512)
+	for {
+		n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0x2) // VOLUME_NAME_NT
+		if err != nil {
+			return "", err
+		}
+		if int(n) < len(buf) {
+			return windows.UTF16ToString(buf[:n]), nil
+		}
+		buf = make([]uint16, n+1)
+	}
+}
+
+// Signature checks path's signature the safe way within d (Unknown when
+// it couldn't be: held, behind a link, too slow).
+func Signature(path string, d time.Duration) provenance.Result {
+	f, ok := Bounded(d, func() Facts { return Look(path, Options{NoHash: true}) })
+	switch {
+	case !ok:
+		return provenance.Result{Unknown: true, Error: "not checked: checking it took too long"}
+	case f.Signature == nil:
+		return provenance.Result{Unknown: true, Error: "not checked: " + f.Skip}
+	}
+	return *f.Signature
 }

@@ -42,22 +42,8 @@ func toHosted(t *hosted.Target) *alerts.Hosted {
 		Remote: t.Remote, Missing: t.Missing, Unchecked: t.Unchecked, Skip: t.Skip}
 }
 
-// withinValue runs fn and returns what it returns, giving up after d (ok
-// false, the zero value): the result comes back through a channel, so a
-// call that's given up on can't write anything anyone reads.
-func withinValue[T any](d time.Duration, fn func() T) (v T, ok bool) {
-	ch := make(chan T, 1)
-	go func() {
-		defer func() { recover() }()
-		ch <- fn()
-	}()
-	select {
-	case v = <-ch:
-		return v, true
-	case <-time.After(d):
-		return v, false
-	}
-}
+// withinValue is safefile.Bounded (a cap on calls given up on included).
+func withinValue[T any](d time.Duration, fn func() T) (T, bool) { return safefile.Bounded(d, fn) }
 
 // found is what afterAlert found, to put on the alert.
 type found struct {

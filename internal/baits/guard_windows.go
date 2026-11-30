@@ -757,13 +757,15 @@ func asPerson(u config.UserInfo, path string, fn func()) error {
 }
 
 // OpenUserFile opens the ordinary file at p, to read it.
-//
-// It's a file the caught program chose (its own, what it staged), so it's
-// opened the safe way (safefile.OpenRead): on a local drive, through no
-// link, and never waiting on an oplock the program holds (it's frozen: it
-// would never let go, and the autopsy and the kill after it would wait
-// forever).
-func OpenUserFile(p string) (*os.File, error) { return safefile.OpenRead(p) }
+func OpenUserFile(p string) (*os.File, error) { return paths.OpenRegular(p) }
+
+// OpenCaughtFile opens a file a caught program chose (its own, what it
+// staged), to read it: the safe way (safefile.OpenRead), on a local drive,
+// through no link, and never waiting on an oplock the program holds (it's
+// frozen: it would never let go, and the autopsy and the kill after it
+// would wait forever). Not for the person's own files (a browser profile
+// behind a junction is theirs to have): that's OpenUserFile.
+func OpenCaughtFile(p string) (*os.File, error) { return safefile.OpenRead(p) }
 
 // ReadUserFile reads at most max bytes of the file at p.
 func ReadUserFile(p string, max int64) ([]byte, error) {

@@ -21,6 +21,7 @@ package safefile
 
 import (
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
@@ -62,10 +63,12 @@ const (
 	SkipSlow    = "reading it took too long"
 	SkipRemote  = "on another computer (or not a plain file): ABA didn't look at it"
 	SkipNoDrive = "not on a drive letter, so ABA didn't look at it"
+	SkipStream  = "a hidden part (a stream) of another file, so ABA didn't look at it"
 	SkipCloud   = "stored in the cloud, not downloaded, so ABA didn't read it"
 	SkipOldWin  = "ABA can't look at it safely on this version of Windows"
 	SkipNotFile = "not a plain file"
 	SkipFailed  = "ABA couldn't open it"
+	SkipGone    = "it isn't there"
 )
 
 // Remote reports whether p names a file on another computer (a UNC or
@@ -96,3 +99,34 @@ func cloudTag(tag uint32) bool { return tag&0xFFFF0FFF == 0x9000001A }
 
 // Cloud-file attributes: its contents aren't on this PC.
 const cloudAttrs = 0x1000 | 0x40000 | 0x400000 // OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS
+
+// MaxInFlight is how many bounded calls (Bounded) may be running at once,
+// given up on or not: past that, a new one is refused at once (ok false).
+// A call that's given up on can't be taken back (a stuck read stays in
+// the system), and each holds a thread: without a cap, stuck I/O could
+// pile them up until the program dies at its thread limit.
+const MaxInFlight = 32
+
+var inFlight atomic.Int32
+
+// Bounded runs fn and returns what it returns, giving up after d (ok
+// false, the zero value). The result comes back through a channel, so a
+// call given up on can't write anything anyone reads.
+func Bounded[T any](d time.Duration, fn func() T) (v T, ok bool) {
+	if inFlight.Add(1) > MaxInFlight {
+		inFlight.Add(-1)
+		return v, false
+	}
+	ch := make(chan T, 1)
+	go func() {
+		defer inFlight.Add(-1)
+		defer func() { recover() }()
+		ch <- fn()
+	}()
+	select {
+	case v = <-ch:
+		return v, true
+	case <-time.After(d):
+		return v, false
+	}
+}

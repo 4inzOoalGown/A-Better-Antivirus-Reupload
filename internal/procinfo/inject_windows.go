@@ -3,6 +3,7 @@ package procinfo
 import (
 	"fmt"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -17,7 +18,12 @@ const (
 	// a 64 KB block there. An injected stealer is a whole program, typically
 	// hundreds of KB in one block, so judge per allocation, not in total.
 	injectedMin = 256 << 10
+
+	// injectWalkFor and injectRegions bound the walk through its memory.
+	injectRegions = 1 << 20
 )
+
+var injectWalkFor = time.Second
 
 // jitModules mark processes that legitimately generate code at run time
 // (.NET, Java, script engines): their private executable memory proves nothing.
@@ -52,7 +58,14 @@ func InjectedCode(pid uint32) (detail string, found bool) {
 	blocks := map[uintptr]uintptr{} // allocation base -> executable bytes
 	withPE := 0
 	var mbi windows.MemoryBasicInformation
-	for addr := uintptr(0); ; {
+	// Bounded: this runs before the alert, and a process can map memory in
+	// countless pieces. One that makes the walk run out has something to
+	// hide in all that: it's said so.
+	until := time.Now().Add(injectWalkFor)
+	for i, addr := 0, uintptr(0); ; i++ {
+		if i >= injectRegions || (i&1023 == 0 && time.Now().After(until)) {
+			return "it has so much memory mapped, in so many pieces, that ABA couldn't look through it all in time: code could be hiding in it", true
+		}
 		if err := windows.VirtualQueryEx(h, addr, &mbi, unsafe.Sizeof(mbi)); err != nil {
 			break
 		}
