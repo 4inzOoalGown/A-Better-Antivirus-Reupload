@@ -461,7 +461,7 @@ func hostile() *alerts.Alert {
 	a.Process.Hosted = &alerts.Hosted{Kind: "dll", Path: user + "\\AppData\\Local\\Temp\\\u202e<svg onload=alert(8)>.dll", Entry: `"><img src=x onerror=alert(9)>`,
 		Signature: &provenance.Result{Signed: true, Valid: true, Signer: `Evil <b>Corp</b>`}}
 	a.Process.Modules = []alerts.Module{{Path: user + "\\AppData\\Local\\Temp\\\u200b<script>alert(10)</script>.dll", SHA256: "<i>x</i>"}}
-	a.Process.Parents = append(a.Process.Parents, procinfo.Parent{PID: 1, Image: `C:\x\<marquee>.exe`, Signer: "<s>Kaspersky</s> Lab"})
+	a.Process.Parents = append(a.Process.Parents, procinfo.Parent{PID: 1, Image: "C:\\x\\<marquee>\u202e.exe", Signer: "AO Kaspersky Lab"})
 	ap := a.Autopsy
 	ap.Addresses = []alerts.Address{
 		{Kind: "discord-webhook", Value: `https://discord.com/api/webhooks/1/"><img src=x onerror=alert(4)>`, Where: "memory+file"},
