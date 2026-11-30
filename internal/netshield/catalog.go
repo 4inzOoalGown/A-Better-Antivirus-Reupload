@@ -111,6 +111,14 @@ var Categories = []Category{
 		Sources: []Source{hagezi("doh-vpn-proxy-bypass", "Encrypted DNS/VPN/Tor/Proxy Bypass", 2_000, 200_000)}},
 }
 
+// SaysHere is what c says on this system (a Mac has no Defender).
+func (c Category) SaysHere() string {
+	if s, ok := macSays[c.ID]; ok {
+		return s
+	}
+	return c.Says
+}
+
 // CategoryByID finds a category.
 func CategoryByID(id string) (Category, bool) {
 	for _, c := range Categories {

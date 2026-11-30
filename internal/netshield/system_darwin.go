@@ -43,6 +43,19 @@ import (
 	"time"
 )
 
+func init() {
+	// What can answer instead of it on a Mac (none of them can be read from
+	// configd's settings): an encrypted DNS setting from a configuration
+	// profile or a DNS app (NetworkExtension), or iCloud Private Relay.
+	CheckFailed = "lookups through the system didn't reach it: an encrypted DNS setting (a configuration profile or a DNS app) or iCloud Private Relay may be answering them instead (see the service log)"
+}
+
+// macSays is what a list's description says on a Mac, where there's no
+// Defender (the catalog's own text is the app's, on Windows).
+var macSays = map[string]string{
+	"malware": "Sites that spread malware, steal logins, or run scams and fake shops, for every app on the Mac, not only browsers.",
+}
+
 const (
 	scutilPath   = "/usr/sbin/scutil"
 	ifconfigPath = "/sbin/ifconfig"
@@ -303,7 +316,11 @@ func RunGuard() error {
 		os.Exit(1)
 	}()
 	probe := func() error { return Probe(Addr+":53", time.Second) }
-	why, err := guardLoop(sIn, sOut, os.Stdin, os.Stdout, probe, time.Second, 3)
+	inUse := func() bool {
+		rs, err := scutilDNS()
+		return err == nil && macHolds(rs)
+	}
+	why, err := guardLoop(sIn, sOut, os.Stdin, os.Stdout, probe, inUse, time.Second, 3)
 	end()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "netshield guard: "+err.Error())

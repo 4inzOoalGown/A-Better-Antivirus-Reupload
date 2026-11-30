@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-**NetShield: block harmful sites for every app (Windows, Linux)**
+**NetShield: block harmful sites for every app (Windows, Linux, macOS)**
 
 - New: NetShield blocks malware, phishing and scam sites, ads and trackers for every program on the PC, with a switch
   per list for device telemetry, adult sites, gambling, social media, piracy and DNS-bypass services. The lists are
@@ -12,6 +12,11 @@
   `aba netshield` does it all in a terminal.
 - If ABA's service stops for any reason, name lookups go straight to your own DNS servers: your internet never
   depends on ABA running. See docs/netshield.md.
+- **macOS too:** NetShield puts a resolver for every name in macOS's own DNS settings (configd), as a temporary
+  setting that macOS itself removes the moment the small process holding it ends. That process ends when ABA's
+  service stops, dies or hangs (its resolver missing three questions in a row), so lookups go straight to your DNS
+  servers again within seconds; nothing of it is written to disk. A VPN's own company names and `/etc/resolver`
+  files keep going to their servers. `aba netshield` and `aba install --netshield=` work on a Mac.
 
 **Linux and macOS**
 
