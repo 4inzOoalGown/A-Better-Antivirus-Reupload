@@ -78,6 +78,15 @@ var protectedNames = []string{
 	"valid.apple.com", "crl.apple.com", "osrecovery.apple.com", "oscdn.apple.com", "appldnld.apple.com",
 	// certificate checks
 	"digicert.com", "letsencrypt.org", "lencr.org", "sectigo.com", "globalsign.com",
+	// clocks (a wrong clock breaks every HTTPS site and sign-in)
+	"time.windows.com", "time.apple.com", "time.euro.apple.com", "pool.ntp.org", "ntp.ubuntu.com", "time.cloudflare.com",
+	"time.google.com", "time.nist.gov",
+	// Windows Update's peer delivery
+	"dsp.mp.microsoft.com", "do.dsp.mp.microsoft.com",
+	// Linux packages and app stores
+	"archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com", "ppa.launchpadcontent.net", "deb.debian.org",
+	"security.debian.org", "dl.fedoraproject.org", "mirrors.fedoraproject.org", "download.fedoraproject.org",
+	"mirror.centos.org", "snapcraft.io", "snapcraftcontent.com", "flathub.org", "dl.flathub.org",
 	// ABA: its updates, these lists, its phone alerts and canary tokens
 	"github.com", "api.github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com",
 	"raw.githubusercontent.com", "cdn.jsdelivr.net", "ntfy.sh", "canarytokens.org", "canarytokens.com",

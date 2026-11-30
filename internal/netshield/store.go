@@ -76,11 +76,35 @@ func writeFile(path string, b []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".part"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	// A temp file of its own: the service and `aba netshield update` may
+	// write the same list at once (the last rename wins, whole).
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.part")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	tmp := f.Name()
+	_, err = f.Write(b)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp, 0o644)
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// HaveList reports whether a source's copy is on disk and intact.
+func HaveList(id string) bool {
+	_, err := LoadList(id)
+	return err == nil
 }
 
 // The list file: "ABANS1\n\x00", the count (uint64), the hashes (uint64
@@ -280,8 +304,11 @@ func Update(ctx context.Context, ids []string, force bool, logf func(string, ...
 	var errs []error
 	for _, src := range Sources(ids) {
 		st := ix.Sources[src.ID]
-		if !force && !Due(st, now) {
+		if !force && !Due(st, now) && HaveList(src.ID) {
 			continue
+		}
+		if !HaveList(src.ID) && !force && !st.LastTry.IsZero() && now.Sub(st.LastTry) < 10*time.Minute {
+			continue // gone or damaged: fetched again, but not more than every 10 minutes
 		}
 		st.LastTry = time.Now()
 		f, ferr := Fetch(ctx, src, st)
@@ -294,7 +321,7 @@ func Update(ctx context.Context, ids []string, force bool, logf func(string, ...
 			}
 			continue
 		}
-		if f.SHA256 != st.SHA256 || st.Count == 0 {
+		if f.SHA256 != st.SHA256 || st.Count == 0 || !HaveList(src.ID) {
 			if err := SaveList(src.ID, f.List.Hashes); err != nil {
 				st.LastError = err.Error()
 				ix.Sources[src.ID] = st

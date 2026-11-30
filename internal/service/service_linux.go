@@ -70,6 +70,22 @@ func Run(console bool) error {
 		case <-time.After(25 * time.Second):
 		}
 		sdNotify("READY=1")
+		// The watchdog (WatchdogSec in the unit): alive every 15 seconds,
+		// as long as NetShield's resolver answers whenever it's switched in.
+		t := time.NewTicker(15 * time.Second)
+		defer t.Stop()
+		for {
+			if s.dnsAlive() {
+				sdNotify("WATCHDOG=1")
+			} else {
+				s.log.Printf("netshield: its resolver didn't answer: not telling systemd it's alive")
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
 	}()
 	for {
 		select {

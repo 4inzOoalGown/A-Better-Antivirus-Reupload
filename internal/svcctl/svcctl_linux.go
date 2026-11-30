@@ -84,6 +84,12 @@ func Status() (State, error) {
 // too): it takes NetShield's DNS setting out (paths.NetShieldDropIn), with
 // nothing but the system's own tools, so name lookups never wait on a
 // resolver that isn't there. The service puts it back once it answers again.
+// (A reload where systemd-resolved can, a restart only where it can't.)
+//
+// WatchdogSec: the service tells systemd it's alive every 15 seconds, and
+// only while NetShield's resolver answers when NetShield is switched in; a
+// service that hangs is stopped (and so its DNS setting taken out) and
+// started again.
 //
 // It is deliberately not sandboxed with systemd's hardening options: the
 // service has to see the real file system (bait files in home folders), every
@@ -98,7 +104,8 @@ After=local-fs.target
 Type=notify
 NotifyAccess=main
 ExecStart="` + exe + `" service run
-ExecStopPost=-/bin/sh -c 'if [ -e ` + paths.NetShieldDropIn + ` ]; then rm -f ` + paths.NetShieldDropIn + `; systemctl try-reload-or-restart systemd-resolved.service; fi'
+ExecStopPost=-/bin/sh -c 'if [ -e ` + paths.NetShieldDropIn + ` ]; then rm -f ` + paths.NetShieldDropIn + `; systemctl reload systemd-resolved.service 2>/dev/null || systemctl try-restart systemd-resolved.service; fi'
+WatchdogSec=60
 Restart=always
 RestartSec=2
 TimeoutStartSec=60

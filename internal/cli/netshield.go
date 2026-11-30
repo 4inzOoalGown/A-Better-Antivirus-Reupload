@@ -237,7 +237,8 @@ func netshieldStatus() error {
 	if n := len(st.Recent); n > 0 {
 		fmt.Println(ui.Dim.Render("Lately blocked:"))
 		for _, b := range st.Recent[max(0, n-8):] {
-			fmt.Printf("  %s  %s %s\n", ui.Fainter.Render(b.Time.Local().Format("15:04")), b.Name, ui.Fainter.Render("("+strings.ToLower(catLabel(b.Category))+")"))
+			// (a name some program looked up: only safe characters reach the terminal)
+			fmt.Printf("  %s  %s %s\n", ui.Fainter.Render(b.Time.Local().Format("15:04")), netshield.SafeName(b.Name), ui.Fainter.Render("("+strings.ToLower(catLabel(netshield.SafeName(b.Category)))+")"))
 		}
 	}
 	return nil
@@ -253,6 +254,10 @@ func readShieldStats() netshield.StatsView {
 	}
 	if v.Recent == nil {
 		v.Recent = []netshield.Block{}
+	}
+	for i := range v.Recent {
+		b := &v.Recent[i]
+		b.Name, b.Listed, b.Category = netshield.SafeName(b.Name), netshield.SafeName(b.Listed), netshield.SafeName(b.Category)
 	}
 	return v
 }
