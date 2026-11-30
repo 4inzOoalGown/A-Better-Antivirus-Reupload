@@ -9,9 +9,15 @@
 // it is.
 import { h, $, fill } from '../dom.js';
 import { tile, line, COLORS } from '../icons.js';
-import { button, tick, toast } from '../ui.js';
-import { kindIcon, short } from './netshield.js';
+import { button, tick, toast, words } from '../ui.js';
+import { kindIcon } from './netshield.js';
 import { PC } from '../os.js';
+import { t, has, goT } from '../i18n.js';
+import { listLabel, listKind, list } from '../words.js';
+
+// An item's words (internal/whatsnew), by its ID; Go's English for one the catalogs don't have.
+const wn = (it, k, fallback) => has('wn.' + it.id + '.' + k) ? t('wn.' + it.id + '.' + k) : fallback ? PC(goT(fallback)) : '';
+import { paint } from '../theme.js';
 
 const color = c => COLORS[c] || COLORS.green;
 
@@ -19,9 +25,9 @@ export function createWhatsNew(app) {
   const el = $('#whatsnew');
   const dots = h('ol.wl-dots.wn-dots', { 'aria-hidden': 'true' });
   const count = h('span.wl-count');
-  const x = h('button.wn-x', { type: 'button', 'aria-label': 'Close', title: 'Close', on: { click: () => close() } }, line('x'));
+  const x = h('button.wn-x', { type: 'button', 'aria-label': t('ui.closeThis'), title: t('ui.close'), on: { click: () => close() } }, line('x'));
   const hero = h('div.wn-hero'), body = h('div.wn-body', { 'aria-live': 'polite' }), foot = h('div.wn-foot');
-  const card = h('div.panel.wn-card', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'What’s new in ABA' },
+  const card = h('div.panel.wn-card', { role: 'dialog', 'aria-modal': 'true', 'aria-label': t('wn.label') },
     h('div.wn-top', dots, count, x), h('div.wn-main', hero, body), foot);
   el.append(h('div.wn-shade'), card);
 
@@ -64,7 +70,7 @@ export function createWhatsNew(app) {
     const it = steps[i];
     el.dataset.step = it ? it.id : 'done';
     [...dots.children].forEach((d, k) => { d.classList.toggle('done', k < i); d.classList.toggle('now', k === i); });
-    count.textContent = `${i + 1} of ${steps.length}`;
+    count.textContent = t('wl.count', { i: i + 1, n: steps.length });
     if (it) app.bridge.whatsNewSeen([it.id]); // (shown: it counts as seen even if the window is closed now)
     const s = it ? item(it) : done();
     fill(hero, s.hero); fill(body, s.body); fill(foot, s.foot);
@@ -74,20 +80,20 @@ export function createWhatsNew(app) {
 
   function item(it) {
     const c = color(it.color);
-    const parts = [h('p.wl-kick', it.kicker || 'New'), h('h2', PC(it.title)), h('p.wn-text', PC(it.text))];
+    const parts = [h('p.wl-kick', wn(it, 'kicker', it.kicker) || t('wn.new')), h('h2', wn(it, 'title', it.title)), h('p.wn-text', wn(it, 'text', it.text))];
     let foot;
     if (Array.isArray(it.points) && it.points.length) {
-      parts.push(h('ul.wn-points', it.points.map(p => h('li', tile(p.icon, COLORS.green, 't-lg', { live: true }), h('div', h('b', p.title), h('span', PC(p.text)))))));
+      parts.push(h('ul.wn-points', it.points.map(p => h('li', tile(p.icon, COLORS.green, 't-lg', { live: true }), h('div', h('b', wn(it, 'point.' + p.screen + '.title', p.title)), h('span', wn(it, 'point.' + p.screen + '.text', p.text)))))));
     }
     const a = it.action;
-    const note = it.note ? h('p.wn-fine', PC(it.note)) : null;
+    const note = it.note ? h('p.wn-fine', wn(it, 'note', it.note)) : null;
     if (a && typeof a.kind === 'string') {
       const choices = Array.isArray(a.choices) ? a.choices.map(ch => ({ ...ch, on: !!ch.on })) : [];
-      const go = button(a.label || 'Turn on', { cls: 'sm primary', onClick: async () => {
+      const go = button(wn(it, 'action', a.label) || t('tr.turnOn'), { cls: 'sm primary', onClick: async () => {
         const run = choices.length ? choices.filter(ch => ch.on).map(ch => ch.id) : [''];
         if (!run.length) return;
         let ok = true;
-        for (const id of run) { const r = await app.bridge.act(a.kind, id, a.arg || ''); if (!r.ok) { ok = false; toast(r.message || 'That didn’t turn on.', 'bad'); break; } }
+        for (const id of run) { const r = await app.bridge.act(a.kind, id, a.arg || ''); if (!r.ok) { ok = false; toast(words(r, '', t('wn.didntTurnOn')), 'bad'); break; } }
         app.reload('settings', true); app.refresh();
         if (!ok) return; // (it stays on this step: try again, or Not now)
         turnedOn.push({ it, what: choices.filter(ch => ch.on) }); // (the last step says so)
@@ -97,32 +103,34 @@ export function createWhatsNew(app) {
       if (choices.length) {
         parts.push(h('ul.wn-choices', choices.map(ch => {
           const [ic, cc] = kindIcon(ch.id);
-          const li = h('li', { class: ch.on ? 'on' : '' }, tile(ic, cc, 't-sm'), h('span.wn-cl', ch.label),
-            tick(ch.on, ch.label, v => { ch.on = v; li.classList.toggle('on', v); say(); }));
+          const li = h('li', { class: ch.on ? 'on' : '' }, tile(ic, cc, 't-sm'), h('span.wn-cl', listLabel(ch)),
+            tick(ch.on, listLabel(ch), v => { ch.on = v; li.classList.toggle('on', v); say(); }));
           return li;
         })));
       }
       say();
       parts.push(note);
-      const later = button('Not now', { cls: 'sm ghost wn-later', onClick: async () => next() });
+      const later = button(t('wn.notNow'), { cls: 'sm ghost wn-later', onClick: async () => next() });
       foot = [later, go];
     } else {
       parts.push(note);
-      const nb = button('Next', { cls: 'sm primary', onClick: async () => next() }); nb.append(line('chev'));
+      const nb = button(t('wl.next'), { cls: 'sm primary', onClick: async () => next() }); nb.append(line('chev'));
       foot = [nb];
     }
-    return { hero: [h('div.wn-glow', { vars: { '--c': c } }), tile(it.icon, c, 'wn-big', { live: true })], body: parts, foot };
+    return { hero: [paint(h('div.wn-glow'), '--c', c), tile(it.icon, c, 'wn-big', { live: true })], body: parts, foot };
   }
 
   function done() {
-    const lines = turnedOn.map(({ it, what }) => h('li', line('check'), h('span', it.action.done ? it.action.done.replace(/\.$/, '') : it.title,
-      what.length ? ': ' + what.map(ch => short(ch.label).toLowerCase()).join(', ') + '.' : '.')));
-    const fin = button('Done', { cls: 'sm primary', onClick: async () => close() });
+    const lines = turnedOn.map(({ it, what }) => {
+      const done = (wn(it, 'done', it.action.done) || wn(it, 'title', it.title)).replace(/\.$/, '');
+      return h('li', line('check'), h('span', what.length ? t('wn.doneWhat', { done, what: list(what.map(ch => listKind(ch.id, ch.label))) }) : t('wn.doneOnly', { done })));
+    });
+    const fin = button(t('ns.done'), { cls: 'sm primary', onClick: async () => close() });
     return {
-      hero: [h('div.wn-glow', { vars: { '--c': COLORS.green } }), tile('check', COLORS.green, 'wn-big', { live: true })],
-      body: [h('p.wl-kick', 'That’s all'), h('h2', 'You’re up to date'),
-        lines.length ? h('ul.wn-did', lines) : h('p.wn-text', 'Nothing was changed. Everything here is in Settings whenever you want it.'),
-        h('p.wn-fine', 'Your baits, settings and history came along with the update.')],
+      hero: [paint(h('div.wn-glow'), '--c', COLORS.green), tile('check', COLORS.green, 'wn-big', { live: true })],
+      body: [h('p.wl-kick', t('wn.thatsAll')), h('h2', t('wn.upToDate')),
+        lines.length ? h('ul.wn-did', lines) : h('p.wn-text', t('wn.nothingChanged')),
+        h('p.wn-fine', t('wn.cameAlong'))],
       foot: [fin],
     };
   }

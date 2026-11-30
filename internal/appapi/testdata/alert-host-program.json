@@ -31,6 +31,18 @@
     "user": "DESKTOP-7Q2\\sam",
     "exited": false,
     "startChain": "explorer.exe → ecmds.exe (pid 4410) → rundll32.exe",
+    "startSteps": [
+      {
+        "name": "explorer.exe"
+      },
+      {
+        "name": "ecmds.exe",
+        "pid": 4410
+      },
+      {
+        "name": "rundll32.exe"
+      }
+    ],
     "payload": {
       "kind": "dll",
       "label": "Ran this DLL",
@@ -59,6 +71,14 @@
     "modulesIncomplete": "ABA couldn't finish listing what it had loaded (it took too long, or there was too much): this list may not be all of it.",
     "security": [
       "Started by ecmds.exe, which is signed by ESET, spol. s r.o. (ESET, a security company). Security programs sometimes open files like this while they scan them. But a signed program can also be made to run someone else's code, so ABA didn't let it go for that: you decide."
+    ],
+    "securityNotes": [
+      {
+        "of": "parent",
+        "name": "ecmds.exe",
+        "signer": "ESET, spol. s r.o.",
+        "vendor": "ESET"
+      }
     ]
   },
   "baits": [
@@ -175,14 +195,16 @@
         "offsetMs": 0,
         "kind": "bait",
         "label": "Opened the Discord login bait",
-        "bad": false
+        "bad": false,
+        "bait": "Discord login"
       },
       {
         "at": "2026-11-27T10:15:00Z",
         "offsetMs": 120,
         "kind": "frozen",
         "label": "Frozen",
-        "bad": false
+        "bad": false,
+        "what": "frozen"
       }
     ],
     "reads": [],

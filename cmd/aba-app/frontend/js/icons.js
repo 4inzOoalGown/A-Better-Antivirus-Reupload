@@ -2,11 +2,12 @@
 // a flat stroke glyph. Without WebGL every icon is the flat one.
 import { glyph, GLYPHS } from './glyphs.js';
 import { tier, reduced, manual } from './gfx.js';
+import { shade, paint as paintColor, onTheme } from './theme.js';
 
 export const COLORS = { green: '#6ee7a0', ice: '#a6dbff', amber: '#ffcf66', red: '#ff5545', ink: '#eef1ec', teal: '#8fe3d2', dim: '#8d978f' };
 
 let maker = null, failed = tier === 'none';
-const live = new Set();
+const live = new Set(), all = new Set(); // (all: every 3D icon made, to redraw in the other theme)
 
 // The 3D renderer is loaded on first use (the locked view never needs it).
 let loading = null;
@@ -20,7 +21,7 @@ function ensure() {
 }
 function flatten(o) { o.el.classList.remove('i3'); o.el.classList.add('ic', 'i3-flat'); o.el.replaceChildren(...glyph(o.name).childNodes); live.delete(o); }
 function paint(o, t = 0) {
-  try { maker.draw(o.cv, o.name, o.color, { t, live: o.live && t > 0, level: o.level }); } catch (e) { failed = true; flatten(o); }
+  try { maker.draw(o.cv, o.name, shade(o.color), { t, live: o.live && t > 0, level: o.level }); } catch (e) { failed = true; flatten(o); }
 }
 // Icons are drawn a few per frame, not all at once: drawing one stalls a
 // machine without a GPU for a moment, and a screen has twenty.
@@ -43,7 +44,8 @@ export function icon3(name, color = COLORS.green, opts = {}) {
   const el = document.createElement('i'); el.className = 'i3'; el.setAttribute('aria-hidden', 'true');
   const cv = document.createElement('canvas'); cv.width = cv.height = 224; el.append(cv);
   const o = { el, cv, name, color, level: opts.level ?? 1, live: !!opts.live && tier === 'full' && !reduced };
-  el.__icon = o;
+  el.__icon = o; o.born = performance.now(); all.add(o);
+  if (all.size % 128 === 0) for (const x of all) if (!x.el.isConnected && o.born - x.born > 5000) all.delete(x); // (icons of redrawn lists)
   if (maker) later(o); else { pending.push(o); ensure(); }
   if (o.live) live.add(o);
   return el;
@@ -56,10 +58,16 @@ export function setIcon(el, { name, color, level } = {}) {
 }
 // A tile: the recessed plate an icon sits in.
 export function tile(name, color = COLORS.green, cls = '', opts = {}) {
-  const t = document.createElement('span'); t.className = 'tile' + (cls ? ' ' + cls : ''); t.style.setProperty('--c', color);
+  const t = document.createElement('span'); t.className = 'tile' + (cls ? ' ' + cls : ''); paintColor(t, '--c', color);
   t.append(icon3(name, color, opts)); return t;
 }
 export const line = glyph;
+
+// The other theme: every icon still on the page is drawn again in its colours
+// (a few a frame, as always); the ones gone are forgotten.
+onTheme(() => {
+  for (const o of all) { if (!o.el.isConnected) { all.delete(o); continue; } if (maker && !failed) later(o); }
+});
 
 // Called by the frame loop: the icons on screen turn slowly.
 let lastT = 0;

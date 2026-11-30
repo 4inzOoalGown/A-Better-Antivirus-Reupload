@@ -233,8 +233,11 @@ type AlertRow struct {
 	// Line is one short sentence for the row ("Opened the Discord bait.").
 	Line string `json:"line"`
 	Bait string `json:"bait,omitempty"` // the first bait's label
-	Icon string `json:"icon"`           // stealer | miner | clipper | trusted | quiet | test | system
-	Test bool   `json:"test"`
+	// Access is what was done to the first bait (read | delete | write |
+	// swap | mine): the page writes Line in the app's language from it.
+	Access string `json:"access,omitempty"`
+	Icon   string `json:"icon"` // stealer | miner | clipper | trusted | quiet | test | system
+	Test   bool   `json:"test"`
 }
 
 // What an alert was about.
@@ -386,6 +389,9 @@ type Program struct {
 	// ("explorer.exe → avscanner.exe (pid 812) → rundll32.exe"); "" unless
 	// more than one program led to it (StartedBy says the one).
 	StartChain string `json:"startChain,omitempty"`
+	// StartSteps is StartChain step by step, for the page to say in its
+	// language ("a program that has ended (pid 3)").
+	StartSteps []ChainStep `json:"startSteps,omitempty"`
 	// Payload is what a Windows host program (rundll32, regsvr32, mshta, a
 	// script host, PowerShell) was told to run: the DLL, script or code
 	// really at work. Its own file is Windows' and says nothing.
@@ -402,6 +408,29 @@ type Program struct {
 	// vouches for it, what it ran or what started it: for the person to
 	// judge. ABA trusts nothing for it.
 	Security []string `json:"security,omitempty"`
+	// SecurityNotes are the same, as facts (who vouches for what), for the
+	// page to say in its language; alerts.SecurityJudge goes after them.
+	SecurityNotes []SecurityNote `json:"securityNotes,omitempty"`
+}
+
+// ChainStep is one program in what started a caught one (oldest first):
+// its file's name, its pid when that's worth saying, whether it has ended
+// (then it's known by its pid alone).
+type ChainStep struct {
+	Name  string `json:"name,omitempty"`
+	PID   uint32 `json:"pid,omitempty"`
+	Ended bool   `json:"ended,omitempty"`
+}
+
+// SecurityNote is one thing a security company vouches for in a catch:
+// the program itself (of "program"), what it ran ("payload"; noun "dll",
+// "script" or "file") or a program that started it ("parent", by name).
+type SecurityNote struct {
+	Of     string `json:"of"` // program | payload | parent
+	Noun   string `json:"noun,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Signer string `json:"signer"`
+	Vendor string `json:"vendor"` // the company's short name: "ESET"
 }
 
 // Payload is what a host program was told to run.
@@ -412,6 +441,7 @@ type Payload struct {
 	Path  string `json:"path,omitempty"`
 	Entry string `json:"entry,omitempty"` // the function rundll32 called
 	Code  string `json:"code,omitempty"`  // code written into the command line (kind code)
+	CLSID string `json:"clsid,omitempty"` // the COM object it ran (kind com)
 	// Note says why ABA didn't look at the file ("on another computer…",
 	// "it's reached through a link…"), or that it's one of ABA's baits; ""
 	// when it did.
@@ -545,6 +575,15 @@ type TimelineEvent struct {
 	Detail   string `json:"detail,omitempty"`
 	// Bad: this is the part that hurts (it read real data; data got out).
 	Bad bool `json:"bad"`
+	// What Label is made of, for the page to say it in the app's language:
+	// read: Who ("Chrome") and What (cookies | passwords | key | wallet |
+	// data); send: Bytes and Host; bait: Bait (its label); frozen: What
+	// (frozen | cut | killed).
+	What  string `json:"what,omitempty"`
+	Who   string `json:"who,omitempty"`
+	Bytes int64  `json:"bytes,omitempty"`
+	Host  string `json:"host,omitempty"`
+	Bait  string `json:"bait,omitempty"`
 }
 
 // Read is a real store's file it opened, for certain.
