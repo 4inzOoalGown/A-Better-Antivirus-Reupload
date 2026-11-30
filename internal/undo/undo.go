@@ -78,7 +78,7 @@ type Reader interface {
 
 // ErrStorageGrew: the limit can't go back down without Windows deleting
 // someone else's copies (System Restore has used the room since).
-var ErrStorageGrew = errors.New("left as it is: putting it back would make Windows delete System Restore points that use the room now")
+var ErrStorageGrew = errors.New("left as it is: putting it back now would make Windows delete shadow copies (System Restore points too) to fit")
 
 // ErrUnsupported is returned where there are no copies to make.
 var ErrUnsupported = errors.New("ransomware undo isn't available on this system")
