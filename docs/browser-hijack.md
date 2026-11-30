@@ -109,10 +109,23 @@ the browser's main process, that can write into its memory, map a section
 into it or change its memory (`PROCESS_VM_OPERATION`), or start a thread in
 it.
 
-- **Left out:** the browser's own processes and anything running the
-  browser's program, ABA, what ABA never touches (Windows' core processes),
-  and anything outside a person's session (services hold such handles to
-  every process).
+- **Left out:** the browser instance's own processes, decided by who
+  started them (its main process and everything under it, by parent and
+  creation time), never by the program they run; ABA; what ABA never
+  touches (Windows' core processes); Windows' own and signed programs
+  outside a person's session (services hold such handles to every process).
+- **A second copy of the browser is an injector.** A stealer can start its
+  own copy of the genuine browser file (suspended, as ChromElevator does),
+  run its code in it, and use that copy to write into the browser you're
+  using. That copy isn't part of your browser, and nothing makes a browser
+  open another copy of itself with such rights. It's frozen with whatever
+  started it (unless that's one of Windows', ABA, or trusted), and the
+  starter's file is cut off if it's unsigned in your folders. The browser's
+  own file is never cut off for it.
+- **Outside your session:** a holder that ABA would stop for reading a bait
+  (a stealer made into a SYSTEM scheduled task, an unsigned program in
+  ProgramData) is frozen as well. Anything else outside your session is
+  named, unless it's Windows' own or signed.
 - **Frozen:** a holder ABA's trust rules would stop for reading a bait
   (unsigned in your folders, a script host), elevated or not (stealers
   elevate, so the instant path judges admins too). It's frozen with what it
@@ -120,7 +133,8 @@ it.
   started it. A launcher keeps a full handle to what it starts, so a stealer
   that starts the visible browser and then injects into it has the browser in
   its process tree. Its creation time is checked first, so a reused PID isn't
-  frozen.
+  frozen. One already frozen for another alert isn't frozen twice; it's
+  named with that alert.
 - **Cut off:** its file loses its internet only when it's unsigned in your
   folders. A frozen `cmd.exe` or PowerShell, or anything signed, never loses
   its internet for everyone because of one process; it's frozen, and kill
@@ -140,9 +154,13 @@ it.
   by a program ABA wouldn't trust, under the rule `main` already had. When it
   opens its fake profile, it's frozen whole with the script, like a stealer's
   copy, even if its window is on screen (lab: "a Chrome started by cmd.exe",
-  frozen in 130 ms). That rule isn't new here. Whether it should stay for
-  windows on screen is a product call: a stealer can start a visible browser
-  from a script just as easily.
+  frozen in 130 ms). That rule isn't new here; it stays until the owner
+  decides, since a stealer can start a visible browser from a script just as
+  easily. When such a browser had a window on screen, the alert, the app and
+  the popup say so plainly: "Your Chrome window froze because
+  open-browser.bat in your Downloads folder started it, and then it opened
+  ABA's fake profile. Resume gives it back." (English only for now: the
+  app's language catalogs, PR #79, aren't on `main` yet.)
 
 What the person sees:
 
@@ -178,7 +196,8 @@ Found and fixed on the way:
   those aren't checked: every browser has dozens of threads, each its own
   object.
 - **A handle duplicated into an innocent signed process.** That process is
-  only named.
+  only named. (One duplicated into a second copy of the browser is caught:
+  see above.)
 - **Remote debugging.** A browser driven through its debugging port isn't
   injected into; Chrome 136+ refuses that on your real profile anyway.
 - **Taking the injected code out of the browser.** Close it and open it
