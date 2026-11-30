@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+**What's new, for people updated from the terminal-only ABA (Windows)**
+
+- **One notification when an update brings the app:** "ABA has an app now: open ABA from the Start menu to see
+  what's new." Once, and never on a first install. Clicking it opens nothing (the app runs as administrator; from
+  the Start menu Windows asks first).
+- **A short "What's new" card the first time the app opens after the update,** not the first-run tour (your settings
+  came along): the app with a quick look around, then NetShield with its recommended lists (malware, ads) ticked,
+  **Turn on** or **Not now**. Nothing turns on unless you click it, and each item is shown once. A first install gets
+  the welcome tour only. Later releases can add items the same way (`internal/whatsnew`, `docs/whats-new.md`).
+- **ABA's notifications now say they're from "ABA", with its gem,** instead of "Windows PowerShell" (the install
+  registers ABA's notification name; the notification itself is shown the same way as before).
+
 **Setup asks nothing; the app asks on first open (Windows)**
 
 - **ABA-Setup.exe is welcome, Install, Finish.** Its phone, traps, NetShield, updates and WebView2 pages are gone.
