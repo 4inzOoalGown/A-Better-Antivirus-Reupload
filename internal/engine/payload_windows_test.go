@@ -237,7 +237,9 @@ func TestPayloadZoneAndBaitIDs(t *testing.T) {
 	f.forensics = func(pid uint32, p *alerts.Process) {
 		p.Hosted = &alerts.Hosted{Kind: "dll", Path: dll, Entry: "S", Unchecked: true}
 	}
-	f.resolve = func(image, cmd, cwd, sid string) *hosted.Target { return &hosted.Target{Kind: "dll", Path: dll, Entry: "S"} }
+	f.resolve = func(image, cmd, cwd, sid string) *hosted.Target {
+		return &hosted.Target{Kind: "dll", Path: dll, Entry: "S"}
+	}
 	var baitOf0011 string
 	f.examine = func(p string, o safefile.Options) safefile.Facts {
 		baitOf0011 = o.Bait("0011")
