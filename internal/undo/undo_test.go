@@ -12,7 +12,9 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 )
 
-var t0 = time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+// t0 is ahead of the clock: files a test writes get their change time now,
+// before t0, so the times a test sets are the ones that count.
+var t0 = time.Now().Add(2 * time.Hour).Truncate(time.Second)
 
 func cp(id string, at time.Time) config.UndoCopy {
 	return config.UndoCopy{ID: id, Volume: "C", Created: at}

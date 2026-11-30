@@ -25,6 +25,9 @@ type Meta struct {
 	// Skip: never read or written by a restore (a link, a junction, a
 	// cloud-only file, a system file), and why.
 	Skip string
+	// ID is the file's identity (paths.FileID's form: Windows' volume serial
+	// and file index; device and inode elsewhere), from the listing.
+	ID string
 }
 
 // changed is the latest of its times: ransomware that puts the modified
@@ -117,6 +120,10 @@ type Input struct {
 	Roots []string
 	Skip  func(path string) bool // outside the scope (apps' data)
 	Bait  func(path string) bool // ABA's bait: never read or written
+	// BaitIDs: the files that are baits whatever they're called now (a bait
+	// renamed or moved by the attack, a hard link to one): never read or
+	// written either. Filled in by MakePlan from Bait and FormerIDs.
+	BaitIDs map[string]bool
 	// From, To: when the program started and was stopped (To plus Grace is
 	// the end of the window). Manual: no catch, From is the copy's time.
 	From, To time.Time
@@ -152,6 +159,9 @@ func MakePlan(in Input, p *Plan) {
 	}
 	if in.Bait == nil {
 		in.Bait = func(string) bool { return false }
+	}
+	if in.BaitIDs == nil {
+		in.BaitIDs = map[string]bool{}
 	}
 	p.Restore, p.Unsure, p.Kept, p.New, p.Skipped = []Item{}, []Item{}, []Item{}, []Item{}, []Item{}
 	if p.Copies == nil {
@@ -259,7 +269,7 @@ func (pl *planner) walk(live, copyDir string, liveThere, folderChanged bool) {
 		if inCopy {
 			cpath = filepath.Join(copyDir, c.Name)
 		}
-		if pl.in.Skip(path) || pl.in.Bait(path) {
+		if pl.in.Skip(path) || pl.in.Bait(path) || (isLive && l.ID != "" && pl.in.BaitIDs[l.ID]) || (inCopy && c.ID != "" && pl.in.BaitIDs[c.ID]) {
 			continue
 		}
 		switch {
