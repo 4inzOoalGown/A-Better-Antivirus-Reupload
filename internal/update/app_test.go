@@ -18,7 +18,9 @@ import (
 func fakeApp(t *testing.T, wanted bool) (target string, installs *int) {
 	t.Helper()
 	oldHas, oldTarget, oldWanted, oldInstall, oldRestore := hasApp, appTarget, appWanted, appInstall, appRestore
-	t.Cleanup(func() { hasApp, appTarget, appWanted, appInstall, appRestore = oldHas, oldTarget, oldWanted, oldInstall, oldRestore })
+	t.Cleanup(func() {
+		hasApp, appTarget, appWanted, appInstall, appRestore = oldHas, oldTarget, oldWanted, oldInstall, oldRestore
+	})
 	appRestore = func(backup string) error { return install.CopyFile(backup, appTarget()) }
 	target = filepath.Join(t.TempDir(), "aba-app.exe")
 	n := 0

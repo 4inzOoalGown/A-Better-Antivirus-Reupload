@@ -164,12 +164,9 @@ func tidyAfterData() { os.Remove(paths.SupportDir()) }
 // scheduleDelete deletes p (see deleteProgramFiles: now always works).
 func scheduleDelete(p string) { os.Remove(p) }
 
-
-
 // labelSteps: no security policy here that cares about the program's label.
 func labelSteps() []Step { return nil }
 
 // LabelProgramFiles runs after an update put new program files in place:
 // nothing to label here.
 func LabelProgramFiles() (string, error) { return "", nil }
-

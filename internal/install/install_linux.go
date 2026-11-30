@@ -187,8 +187,6 @@ func deleteProgramFiles() (string, error) {
 // scheduleDelete deletes p (see deleteProgramFiles: now always works).
 func scheduleDelete(p string) { os.Remove(p) }
 
-
-
 // permissionSteps run once the service is started: whatever the person at
 // the screen has to allow for it to protect (on macOS, Full Disk Access).
 // Nothing has to be allowed on Linux, but a security policy can still stop
@@ -220,4 +218,3 @@ func permissionSteps() []Step {
 
 // tidyAfterData: the data folder has nothing around it of ABA's to remove.
 func tidyAfterData() {}
-
