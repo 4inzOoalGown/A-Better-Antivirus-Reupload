@@ -128,12 +128,19 @@ func (h *Hosted) Line(show func(string) string) string {
 		l += ", through " + Visible(h.Via)
 	}
 	if n := h.Note(); n != "" {
-		return l + " (" + n + ")"
+		return l + " (" + n + ")" + h.aside()
 	}
 	if w := SignatureWord(h.Signature); w != "" {
 		l += " (" + w + ")"
 	}
-	return l
+	return l + h.aside()
+}
+
+func (h *Hosted) aside() string {
+	if h.Aside == "" {
+		return ""
+	}
+	return ". " + Visible(h.Aside)
 }
 
 // Short is h in a few words for a phone alert: the file's name, never its

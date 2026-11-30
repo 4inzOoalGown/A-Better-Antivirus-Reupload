@@ -29,8 +29,9 @@ const (
 	// far smaller; a padded one says so).
 	maxPayload = 64 << 20
 	// maxProgram: the caught program's own file is fingerprinted up to this
-	// size (once the alert is out).
-	maxProgram  = 512 << 20
+	// size (once the alert is out); cheapProgram for a warning or a note.
+	maxProgram   = 512 << 20
+	cheapProgram = 64 << 20
 	detailsWait = 10 * time.Second // all of it
 	stepWait    = 3 * time.Second  // one file
 	maxChecks   = 64               // files looked at for the add-on list
@@ -39,11 +40,47 @@ const (
 // toHosted is t as an alert keeps it.
 func toHosted(t *hosted.Target) *alerts.Hosted {
 	return &alerts.Hosted{Kind: t.Kind, Path: t.Path, Entry: t.Entry, Via: t.Via, Code: t.Code, CLSID: t.CLSID,
-		Remote: t.Remote, Missing: t.Missing, Unchecked: t.Unchecked, Skip: t.Skip}
+		Remote: t.Remote, Missing: t.Missing, Unchecked: t.Unchecked, Skip: t.Skip, Aside: t.Aside}
 }
 
 // withinValue is safefile.Bounded (a cap on calls given up on included).
 func withinValue[T any](d time.Duration, fn func() T) (T, bool) { return safefile.Bounded(d, fn) }
+
+// originWait: how long the popup may wait for the program's download mark.
+const originWait = 200 * time.Millisecond
+
+// quickOrigin puts the program's download mark ("Downloaded from …") on a
+// before it's shown, if it can be read the safe way within originWait
+// (only the mark: the file itself isn't read). Windows only; elsewhere,
+// and when it takes longer, the app and the report show it once
+// afterAlert has it.
+func (e *Engine) quickOrigin(a *alerts.Alert, image string) {
+	if runtime.GOOS != "windows" || image == "" {
+		return
+	}
+	e.mu.Lock()
+	has := a.Process == nil || a.Process.Origin != nil
+	e.mu.Unlock()
+	if has {
+		return
+	}
+	baits := e.baitIDs()
+	o, ok := withinValue(originWait, func() *origin.Origin {
+		f := e.Ops.Examine(image, safefile.Options{ZoneOnly: true, Bait: func(id string) string { return baits[id] }})
+		if f.Bait != "" {
+			return nil
+		}
+		return origin.FromZone(image, f.Zone)
+	})
+	if !ok || o == nil {
+		return
+	}
+	e.mu.Lock()
+	np := *a.Process // (a new copy: see afterAlert)
+	np.Origin = o
+	a.Process = &np
+	e.mu.Unlock()
+}
 
 // found is what afterAlert found, to put on the alert.
 type found struct {
@@ -61,8 +98,9 @@ type found struct {
 
 // afterAlert looks at what a's program ran and (while it's frozen) had
 // loaded, and puts it on a. Reports whether it added anything. At most
-// detailsWait.
-func (e *Engine) afterAlert(a *alerts.Alert, c autopsy.Case) bool {
+// detailsWait; not full: the program's own file only up to cheapProgram,
+// in one step's time.
+func (e *Engine) afterAlert(a *alerts.Alert, c autopsy.Case, full bool) bool {
 	e.mu.Lock()
 	cls := e.classifier
 	if a.Process == nil || cls == nil {
@@ -87,7 +125,7 @@ func (e *Engine) afterAlert(a *alerts.Alert, c autopsy.Case) bool {
 				res <- found{}
 			}
 		}()
-		res <- e.look(cls, &p, c, frozen, deadline)
+		res <- e.look(cls, &p, c, frozen, full, deadline)
 	}()
 	var f found
 	select {
@@ -124,7 +162,7 @@ func (e *Engine) afterAlert(a *alerts.Alert, c autopsy.Case) bool {
 }
 
 // look does afterAlert's looking, on p (a copy).
-func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Case, frozen bool, deadline time.Time) found {
+func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Case, frozen, full bool, deadline time.Time) found {
 	var f found
 	baits := e.baitIDs()
 	bait := func(id string) string { return baits[id] }
@@ -147,7 +185,11 @@ func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Cas
 	// payload is fingerprinted, with more time, within the overall limit.
 	var marks []*origin.Origin // download marks, in the order they count
 	if p.Image != "" {
-		if facts, ok := examineUpTo(p.Image, maxProgram, 3*e.stepWait); ok {
+		max, step := int64(maxProgram), 3*e.stepWait
+		if !full {
+			max, step = cheapProgram, e.stepWait
+		}
+		if facts, ok := examineUpTo(p.Image, max, step); ok {
 			f.sha256 = facts.SHA256
 			marks = append(marks, origin.FromZone(p.Image, facts.Zone))
 		}

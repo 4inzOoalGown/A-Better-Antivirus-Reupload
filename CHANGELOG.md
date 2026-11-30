@@ -10,12 +10,23 @@
   fingerprint are read after the alert. A program that held its own file used to stop its alert (or its freeze)
   for good; one padded to 1.5 GB used to get 6-7 seconds before the freeze, now about 0.1 s like any other.
 - The autopsy and "Kill it" read the program's files the same way, so a held file can't make them wait.
-- Sideloading is judged from the DLLs Windows says are loaded, not the program's own list; only an unsigned DLL
-  from its folder counts against it (one that couldn't be checked in time is mentioned, not held against a genuine
-  app).
+- Sideloading is judged from the DLLs Windows says are loaded, not the program's own list, and every DLL from its
+  folder is checked: one that isn't signed, or that the program kept ABA from checking (holding it, a link, padded
+  past 512 MB), counts against it; one that was merely slow to check is mentioned, not held against a genuine app.
+- What a program causes itself never earns it a pass: only a slow signature check lets an administrator's program
+  in an admin-only folder wait for the event log, and the Windows folders standard users can write to (Tasks,
+  tracing, spool\drivers\color…) count as user folders. ABA being too busy to look is never a pass either.
+- Trusting a program from the popup or the app never reads its file (it uses the fingerprint read after the alert).
+- A file that never answers can't use up ABA's looks: one look per file at a time; isolation no longer needs a look
+  at ABA's own file at that moment (and cuts the PC off even without ABA's exception).
+- OneDrive files that are on the PC (in sync) are fingerprinted and checked like any file again; `attrib +O` no
+  longer passes a file off as a cloud file.
 - A program on another computer (a UNC path, a mapped network drive) is now always taken as unsigned before its
-  alert, and trust rules pinned to a fingerprint don't match it. The popup and phone alert no longer say where the
-  program was downloaded from (that's read after the alert); the app and the report show it.
+  alert, and trust rules pinned to a fingerprint don't match it; it can still be cut off from the network (its
+  firewall name is made from its path). The popup and phone alert say where the program was downloaded from when
+  that can be read within 0.2 s; otherwise the app and the report show it a moment later.
+- Windows programs whose memory ABA couldn't look through in time (a busy PC) are no longer taken as injected;
+  that's only said.
 
 **What a caught Windows host program really ran (#78)**
 

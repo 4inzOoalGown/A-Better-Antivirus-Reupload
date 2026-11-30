@@ -3,6 +3,7 @@ package engine
 import (
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -138,5 +139,74 @@ func TestNoPassForWhatTheProgramCaused(t *testing.T) {
 		if ok != c.freeze {
 			t.Errorf("%s: frozen %v, want %v (%q)", name, ok, c.freeze, why)
 		}
+	}
+}
+
+// A warning's program is fingerprinted only when it's small (cheapProgram);
+// a critical one's up to maxProgram.
+func TestWarningsGetCheapDetails(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		img  string
+		sig  provenance.Result
+		max  int64
+	}{
+		{"warning", `C:\Users\bob\AppData\Local\Programs\Tool\tool.exe`, provenance.Result{Signed: true, Valid: true, Signer: "Tool Inc"}, cheapProgram},
+		{"critical", `C:\Users\bob\AppData\Local\Temp\x\stealer.exe`, provenance.Result{}, maxProgram},
+	} {
+		e, f := setup("balanced")
+		f.sigs[c.img] = c.sig
+		var mu sync.Mutex
+		var max int64
+		f.examine = func(p string, o safefile.Options) safefile.Facts {
+			if p == c.img {
+				mu.Lock()
+				max = o.MaxHash
+				mu.Unlock()
+			}
+			return safefile.Facts{SHA256: "aa"}
+		}
+		e.HandleAccess(ev(100, c.img, desktopBait, 1))
+		savedWhere(t, f, func(a *alerts.Alert) bool { return a.Process.SHA256 != "" })
+		mu.Lock()
+		got := max
+		mu.Unlock()
+		if got != c.max {
+			t.Errorf("%s: fingerprinted up to %d, want %d", c.name, got, c.max)
+		}
+	}
+}
+
+// The popup says where the program was downloaded from when its mark can
+// be read (only the mark) within originWait; when it can't, the popup
+// isn't kept waiting.
+func TestPopupGetsTheDownloadMarkQuickly(t *testing.T) {
+	img := `C:\Users\bob\Downloads\FreeRobux.exe`
+	zone := []byte("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://evil.example/FreeRobux.exe\r\n")
+	e, f := setup("balanced")
+	f.examine = func(p string, o safefile.Options) safefile.Facts {
+		if o.ZoneOnly && p == img {
+			return safefile.Facts{Zone: zone}
+		}
+		return safefile.Facts{}
+	}
+	e.HandleAccess(ev(100, img, desktopBait, 1))
+	if len(f.shownOrigin) != 1 || f.shownOrigin[0] == nil || !strings.Contains(f.shownOrigin[0].URL, "evil.example") {
+		t.Fatalf("popup's origin: %+v", f.shownOrigin)
+	}
+	// Stuck: the popup goes out within about originWait, without it.
+	e2, f2 := setup("balanced")
+	stuck := make(chan struct{})
+	defer close(stuck)
+	f2.examine = func(p string, o safefile.Options) safefile.Facts {
+		if o.ZoneOnly {
+			<-stuck
+		}
+		return safefile.Facts{}
+	}
+	start := time.Now()
+	e2.HandleAccess(ev(100, img, desktopBait, 1))
+	if d := time.Since(start); d > originWait+time.Second || len(f2.desktop) != 1 || f2.shownOrigin[0] != nil {
+		t.Fatalf("stuck mark: popup after %v, %v %+v", d, f2.desktop, f2.shownOrigin)
 	}
 }

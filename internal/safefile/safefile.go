@@ -87,8 +87,9 @@ type Options struct {
 	// Bait names the bait a file ID is ("" none). May be nil.
 	Bait func(id string) string
 	// NoHash: only the signature (and the download mark); NoSignature: only
-	// the fingerprint.
-	NoHash, NoSignature bool
+	// the fingerprint; ZoneOnly: only the download mark (nothing of the
+	// file itself is read).
+	NoHash, NoSignature, ZoneOnly bool
 }
 
 // Words for Facts.Skip.

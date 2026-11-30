@@ -342,6 +342,9 @@ func Look(path string, o Options) Facts {
 		}
 	}
 	f.Zone = zoneOf(h)
+	if o.ZoneOnly {
+		return f
+	}
 	if !o.NoHash && o.MaxHash > 0 && f.Size > o.MaxHash {
 		f.Skip = SkipBig
 		return f

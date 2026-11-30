@@ -14,6 +14,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/evtlog"
 	"github.com/vulnix0x4/a-better-antivirus/internal/hosted"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
+	"github.com/vulnix0x4/a-better-antivirus/internal/origin"
 	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
 	"github.com/vulnix0x4/a-better-antivirus/internal/safefile"
 )
@@ -36,6 +37,7 @@ type fakeOps struct {
 	isolated          int
 	saved             map[string]*alerts.Alert
 	desktop           []string
+	shownOrigin       []*origin.Origin // the program's download mark, as the popup had it
 	phone             []string
 	retired           []string
 	state             *config.State
@@ -143,7 +145,12 @@ func (f *fakeOps) SaveAlert(a *alerts.Alert) error {
 	f.saved[a.ID] = a
 	return nil
 }
-func (f *fakeOps) NotifyDesktop(a *alerts.Alert) { f.desktop = append(f.desktop, a.ID) }
+func (f *fakeOps) NotifyDesktop(a *alerts.Alert) {
+	f.desktop = append(f.desktop, a.ID)
+	if a.Process != nil {
+		f.shownOrigin = append(f.shownOrigin, a.Process.Origin)
+	}
+}
 func (f *fakeOps) NotifyPhone(a *alerts.Alert)   { f.phone = append(f.phone, a.ID) }
 func (f *fakeOps) RetireDecoy(id, why string)    { f.retired = append(f.retired, id) }
 func (f *fakeOps) PendingTest() *TestRequest     { return f.test }

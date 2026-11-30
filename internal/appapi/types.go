@@ -416,6 +416,9 @@ type Payload struct {
 	// "it's reached through a link…"), or that it's one of ABA's baits; ""
 	// when it did.
 	Note string `json:"note,omitempty"`
+	// Aside is said next to it when it may not be the file Windows ran (a
+	// folder searched before it is a link ABA didn't follow).
+	Aside string `json:"aside,omitempty"`
 	// Unchecked: from the command line alone so far (ABA looks for the file
 	// a moment after the alert; the alert is read again then).
 	Unchecked bool   `json:"unchecked,omitempty"`

@@ -839,11 +839,28 @@ The account items below (A01–A12) are the edge-case view of it.
 ### P01: a program that holds, pads or links its own file
 
 Before its alert, ABA looks at a caught program's file (its signature, its fingerprint, whether it's ABA's own
-program) without following a link, never waiting on an oplock the program holds, and within a time limit
-(internal/safefile, service/filesafety_windows.go). What couldn't be checked is never trusted: a program on another
-computer (a UNC path or a mapped network drive) is taken as unsigned, and a trust rule pinned to a fingerprint never
-matches it; neither does one bigger than 512 MB. Its fingerprint and download mark are added a moment after the
-alert, so the popup and the phone alert don't carry "Downloaded from"; the app and the report do.
+program, the DLLs it loaded from its own folder) without following a link, never waiting on an oplock the program
+holds, and within a time limit (internal/safefile, service/filesafety_windows.go). What couldn't be checked is never
+trusted, and two kinds of "couldn't" are kept apart (safefile.Unchecked):
+
+- **What the program caused itself** (it holds its file, a link or stream, another computer, a file it deleted or
+  made unreadable, a DLL padded past 512 MB that couldn't be checked in time) counts as no signature: such a DLL next
+  to a signed program is sideloading (critical), and such a program earns no pass anywhere.
+- **What it didn't** (the check was slow, ABA had too many looks under way, the contents are in the cloud) is
+  "Unknown": a slow check of an administrator's program in a folder only administrators can write to isn't frozen
+  on the spot (the event log judges its read); a slow or busy check of a DLL next to a signed program is said in the
+  alert, not held against it (a genuine app on a slow PC reading its own decoy). ABA being busy is never a pass: it
+  only keeps the genuine app at home from being frozen over its own decoy (the decoy is kept), and a Windows-folder
+  program at warning.
+
+The folders inside Windows that standard users can write to (Tasks, Temp, tracing, spool\drivers\color and the
+like) count as user folders. One look runs per file at a time (a file that never answers takes one of the 32 look
+slots, not all of them); ABA's own firewall name is learnt when the service starts, and isolation cuts the PC off
+even if it couldn't be. What's found about a file is kept only by its change journal number (USN): its owner can
+put its times back, not that. A OneDrive file that's on the PC (in sync) is read like any; `attrib +O` is just a
+mark. A trust rule pinned to a fingerprint never matches a program on another computer, or one bigger than 512 MB.
+Its fingerprint and full download mark are added a moment after the alert; the popup and the phone alert carry
+"Downloaded from" when the mark alone can be read within 0.2 s.
 
 ### P02: a copy of ABA's program running something else (process herpaderping, ghosting)
 

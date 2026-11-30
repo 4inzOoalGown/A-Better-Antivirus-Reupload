@@ -1461,19 +1461,22 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	// Once handle is done with a (the alert saved, held, told, or noted
 	// quietly), its program's details that need its files are looked up
 	// in the background, unless the autopsy does it (it lists what's
-	// loaded while the program is frozen): see Engine.afterAlert.
+	// loaded while the program is frozen): see Engine.afterAlert. A
+	// warning or a note gets the cheap part only (a program of up to
+	// cheapProgram fingerprinted), not seconds of reading for every alert.
 	autopsied := false
 	defer func() {
 		if test || autopsied || a.Process == nil {
 			return
 		}
+		full := a.Tier == config.TierCritical || len(frozen) > 0
 		go func() {
 			defer func() {
 				if r := recover(); r != nil {
 					e.Ops.Logf("PANIC looking at what %s ran: %v", a.ID, r)
 				}
 			}()
-			if e.afterAlert(a, autopsy.Case{AlertID: a.ID, PID: oa.PID, Image: image}) {
+			if e.afterAlert(a, autopsy.Case{AlertID: a.ID, PID: oa.PID, Image: image}, full) {
 				e.saveCopy(a, "with its program's details")
 			}
 		}()
@@ -1571,6 +1574,9 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		// but don't pop up on every launch of an app you haven't marked yet.
 		e.Ops.Logf("alert %s: repeat of %s reading %s, not notified again", a.ID, image, baitID)
 		return
+	}
+	if !test {
+		e.quickOrigin(a, image)
 	}
 	e.tell(a)
 	if v.DecoyOwner {
@@ -1788,7 +1794,7 @@ func (e *Engine) autopsy(a *alerts.Alert, c autopsy.Case, kill ...uint32) {
 	// for the autopsy comes at most about 11 s later than it used to;
 	// meanwhile the program stays frozen and held (Hold came before the
 	// alert went out).
-	more := !c.Test && e.afterAlert(a, c)
+	more := !c.Test && e.afterAlert(a, c, true)
 	res := e.Ops.Autopsy(c)
 	if res == nil {
 		if more {
