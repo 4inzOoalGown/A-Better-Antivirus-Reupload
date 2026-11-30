@@ -112,6 +112,11 @@ type TestRequest struct {
 type Engine struct {
 	Ops     Ops
 	SelfPID uint32
+	// Touched, when set, counts every bait touch that isn't a test or ABA
+	// itself: quiet (a program ABA trusts or that looked legitimate,
+	// nothing done) or one that made an alert or added to one. Package
+	// activity keeps the counts (the app's 30-day chart).
+	Touched func(at time.Time, quiet bool)
 
 	mu          sync.Mutex
 	cfg         *config.Config
@@ -635,6 +640,17 @@ func (e *Engine) adopted(s baits.Spec, u config.UserInfo) bool {
 	return baits.Adopted(s, u)
 }
 
+// touchCount counts a bait touch (see Touched).
+func (e *Engine) touchCount(at time.Time, quiet bool) {
+	if e.Touched == nil {
+		return
+	}
+	if at.IsZero() {
+		at = time.Now()
+	}
+	e.Touched(at, quiet)
+}
+
 // HandleAccess processes one bait access that a watcher reports after the
 // fact (on Windows, a Security 4663 event): the program isn't held.
 func (e *Engine) HandleAccess(oa *detect.Access) { e.handle(oa, nil) }
@@ -726,6 +742,7 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		// the decoy itself retire that decoy, with what's inside it (see
 		// classify's DecoyOwner).
 		e.Ops.Logf("ignored %s of %s by %s: the genuine app, at home in its decoy %s", access, oa.Path, oa.Image, home)
+		e.touchCount(oa.Time, true)
 		return
 	}
 	if (access == "read" || access == "write") && !hostOpen && !unswept {
@@ -820,8 +837,12 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 			a.Baits = append(a.Baits, hit)
 			cp := *a // the autopsy may be filling the alert in meanwhile (see autopsy)
 			cp.Baits = append([]alerts.BaitHit(nil), a.Baits...)
+			quiet := inc.quiet
 			e.mu.Unlock()
 			e.Ops.SaveAlert(&cp)
+			if !cp.Test {
+				e.touchCount(oa.Time, quiet)
+			}
 			return
 		}
 		e.mu.Unlock()
@@ -901,6 +922,9 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	// its signature is known, whatever rule covers it.)
 	if pre.Ignored && !instant && (pre.Builtin || (!evading && !isWreck)) {
 		e.Ops.Logf("ignored %s of %s by %s (%s)", access, oa.Path, image, strings.Join(pre.Reasons, "; "))
+		if !test {
+			e.touchCount(oa.Time, true)
+		}
 		return
 	}
 	if evading && !pre.Builtin && pre.Tier != config.TierCritical {
@@ -989,6 +1013,9 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	if v.Ignored {
 		e.Ops.Resume(frozen)
 		e.Ops.Logf("ignored %s of %s by %s (%s)", access, oa.Path, image, strings.Join(v.Reasons, "; "))
+		if !test {
+			e.touchCount(oa.Time, true)
+		}
 		return
 	}
 	// A sweep split over several programs, each reading too little to look
@@ -1353,6 +1380,9 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	})
 	if err := e.Ops.SaveAlert(a); err != nil {
 		e.Ops.Logf("save alert: %v", err)
+	}
+	if !test {
+		e.touchCount(oa.Time, quiet)
 	}
 	// Lock them frozen (after they're on record, so the hold is never orphaned).
 	if len(frozen) > 0 && !test {

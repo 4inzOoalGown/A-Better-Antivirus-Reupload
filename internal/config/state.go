@@ -63,6 +63,16 @@ type State struct {
 	// WhatsNewBase: a first install of this version couldn't write the
 	// "What's new" list (whatsnew.MarkFresh); the service tries again.
 	WhatsNewBase string `json:"whatsNewBase,omitempty"`
+	// Weekly is what the service keeps about the weekly phone summary
+	// (package weekly).
+	Weekly WeeklyState `json:"weekly,omitzero"`
+}
+
+// WeeklyState: when the weekly phone summary last went out, and was tried.
+type WeeklyState struct {
+	Sent  time.Time `json:"sent,omitzero"`
+	Tried time.Time `json:"tried,omitzero"`
+	Tries int       `json:"tries,omitempty"`
 }
 
 // State.AppNews.
