@@ -755,13 +755,20 @@ func (e *Engine) spareForInjector(p hostPlan, opener uint32, frozen *[]uint32) f
 
 // starterWords names what started a browser for the person: the script it
 // ran when it's one in Downloads, the Desktop or Temp ("open-browser.bat in
-// your Downloads folder"), else the program and its folder.
-func (e *Engine) starterWords(p *hostPlan) string {
+// your Downloads folder"), else the program and its folder; with the file's
+// name and where it is, for the app ("downloads", "desktop", "temp" or the
+// folder's path).
+func (e *Engine) starterWords(p *hostPlan) (words, name, where string) {
 	if p.inst == nil || p.starter == starterGone {
-		return "a program that has since exited"
+		return "a program that has since exited", "", ""
 	}
-	if script, where := classify.DroppedScript(e.Ops.CommandLine(p.inst.Starter)); script != "" {
-		return filepath.Base(script) + " in your " + where
+	if script, zone := classify.DroppedScript(e.Ops.CommandLine(p.inst.Starter)); script != "" {
+		code := map[string]string{"Downloads folder": "downloads", "Desktop": "desktop", "Temp folder": "temp"}[zone]
+		if code == "" {
+			code = filepath.Dir(script)
+		}
+		return filepath.Base(script) + " in your " + zone, filepath.Base(script), code
 	}
-	return filepath.Base(p.inst.StarterImage) + " (in " + filepath.Dir(p.inst.StarterImage) + ")"
+	dir := filepath.Dir(p.inst.StarterImage)
+	return filepath.Base(p.inst.StarterImage) + " (in " + dir + ")", filepath.Base(p.inst.StarterImage), dir
 }

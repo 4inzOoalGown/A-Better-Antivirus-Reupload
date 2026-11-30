@@ -426,6 +426,7 @@ func (s *Source) row(a *alerts.Alert) AlertRow {
 	}
 	if len(a.Baits) > 0 {
 		r.Bait = baitInfo(a.Baits[0].ID, a.Baits[0].Name).Label
+		r.Access = string(a.Baits[0].Access)
 	}
 	r.Line = rowLine(a, r)
 	switch {
@@ -561,7 +562,11 @@ func (s *Source) Alert(a *alerts.Alert) *Alert {
 		}
 	}
 	out.CutOff = blockedFor(st, a.ID)
-	out.KeptRunning, out.Injectors = a.Verdict.KeepRunning, alerts.InjectorNames(a)
+	out.KeptRunning, out.Injectors, out.OtherAccess = a.Verdict.KeepRunning, alerts.InjectorNames(a), alerts.OtherAccess(a)
+	out.OnScreen, out.StartedBy, out.StartedWhere = a.Verdict.OnScreen, a.Verdict.StartedBy, a.Verdict.StartedWhere
+	if a.Verdict.Host {
+		out.Browser = alerts.BrowserName(a.ExeName())
+	}
 	if undo.Offer(a) {
 		us := s.undoStatus()
 		u := &AlertUndo{Ransomware: undo.Ransomware(a), Supported: us.Supported, On: us.On}
@@ -828,7 +833,8 @@ func timeline(a *alerts.Alert, r *Report, baitAt time.Time, off func(time.Time) 
 			continue
 		}
 		firstRead[k] = len(ev)
-		add(TimelineEvent{At: rd.At, Kind: "read", Label: readLabel(rd), Detail: base(rd.Path), Bad: true})
+		who, what := readWhat(rd)
+		add(TimelineEvent{At: rd.At, Kind: "read", Label: readLabel(rd), Detail: base(rd.Path), Bad: true, Who: who, What: what})
 	}
 	for _, sd := range r.Sends {
 		host := sd.Host
@@ -838,28 +844,30 @@ func timeline(a *alerts.Alert, r *Report, baitAt time.Time, off func(time.Time) 
 		if host == "" {
 			host = "other addresses"
 		}
-		add(TimelineEvent{At: sd.First, Kind: "send", Label: "Sent " + amount(sd.Bytes) + " to " + host, Detail: sd.To, Bad: sd.After})
+		add(TimelineEvent{At: sd.First, Kind: "send", Label: "Sent " + amount(sd.Bytes) + " to " + host, Detail: sd.To, Bad: sd.After, Bytes: sd.Bytes, Host: sd.Host})
 	}
-	what := "the bait"
+	what, bait := "the bait", ""
 	if len(a.Baits) > 0 {
-		what = "the " + baitInfo(a.Baits[0].ID, a.Baits[0].Name).Label + " bait"
+		bait = baitInfo(a.Baits[0].ID, a.Baits[0].Name).Label
+		what = "the " + bait + " bait"
 	}
-	add(TimelineEvent{At: baitAt, Kind: "bait", Label: "Opened " + what})
+	add(TimelineEvent{At: baitAt, Kind: "bait", Label: "Opened " + what, Bait: bait})
 	if r.FrozenAt != nil {
-		label := "Frozen"
+		label, how := "Frozen", "frozen"
 		if a.Verdict.KeepRunning {
-			// The browser you're using is never frozen.
-			label = "Kept running, its internet cut"
+			// The browser you're using is never frozen (what put its code in
+			// may be: the Caught screen names it).
+			label, how = "Kept running, its internet cut", "kept"
 			if inj := alerts.InjectorNames(a); len(inj) > 0 {
 				label += "; froze " + strings.Join(inj, ", ")
 			}
 		} else if !a.Did(config.ActionFreeze) {
-			label = "Cut off"
+			label, how = "Cut off", "cut"
 			if a.Did(config.ActionKill) {
-				label = "Killed"
+				label, how = "Killed", "killed"
 			}
 		}
-		add(TimelineEvent{At: *r.FrozenAt, Kind: "frozen", Label: label})
+		add(TimelineEvent{At: *r.FrozenAt, Kind: "frozen", Label: label, What: how})
 	}
 	sort.SliceStable(ev, func(i, j int) bool { return ev[i].At.Before(ev[j].At) })
 	return ev
@@ -1038,19 +1046,26 @@ func exeName(a *alerts.Alert) string {
 
 // readLabel is a read in the timeline's words: "Read your real Chrome cookies".
 func readLabel(rd Read) string {
-	who := strings.TrimPrefix(rd.Name, "your ")
-	what := "data"
+	who, what := readWhat(rd)
+	return "Read your real " + who + " " + map[string]string{"cookies": "cookies", "passwords": "saved passwords",
+		"key": "key to its passwords", "wallet": "wallet", "data": "data"}[what]
+}
+
+// readWhat is what a read was of: whose ("Chrome") and what (cookies |
+// passwords | key | wallet | data).
+func readWhat(rd Read) (who, what string) {
+	who, what = strings.TrimPrefix(rd.Name, "your "), "data"
 	switch strings.ToLower(base(rd.Path)) {
 	case "cookies":
 		what = "cookies"
 	case "login data", "logins.json", "key4.db":
-		what = "saved passwords"
+		what = "passwords"
 	case "local state":
-		what = "key to its passwords"
+		what = "key"
 	default:
 		if rd.Kind == "wallet" {
 			what = "wallet"
 		}
 	}
-	return "Read your real " + who + " " + what
+	return who, what
 }

@@ -1,7 +1,16 @@
 // Shared controls: the rotary protection knob, switches, buttons that show
 // they're working, toasts, a dialog.
-import { h, $, clamp } from './dom.js';
+import { h, $, clamp, fill } from './dom.js';
 import { icon3, setIcon, line, tile, COLORS } from './icons.js';
+import { t, language } from './i18n.js';
+
+// What an action said, in the app's language: ABA's own words (the CLI's,
+// in English) when the app speaks English; else the page's words, and on a
+// failure the CLI's reason after them, marked as English.
+export function words(r, okWords, badWords) {
+  if (language() === 'en' || !r.message) return r.message || (r.ok ? okWords : badWords);
+  return r.ok ? okWords : [badWords, ' ', h('span.en', { lang: 'en' }, '(' + r.message + ')')];
+}
 
 // Entrance: el slides in `kind` (up | left | right | pop) after `delay` seconds
 // when its screen is entered.
@@ -9,7 +18,7 @@ export function enter(el, kind, delay = 0) { el.dataset.a = kind; el.style.setPr
 
 /* ---------------- toasts ---------------- */
 export function toast(text, kind = 'ok') {
-  const box = $('#toasts'); if (!box || !text) return;
+  const box = $('#toasts'); if (!box || !text || (Array.isArray(text) && !text.length)) return;
   const t = h('div.toast', { class: kind, role: kind === 'bad' ? 'alert' : 'status' }, line(kind === 'bad' ? 'warn' : kind === 'info' ? 'snow' : 'check'), h('span', text));
   box.append(t);
   while (box.children.length > 3) box.firstChild.remove();
@@ -21,8 +30,13 @@ export function toast(text, kind = 'ok') {
 export function action(btn, fn) {
   btn.addEventListener('click', async () => {
     if (btn.disabled) return;
+    // (a disabled button loses the focus: it gets it back after, unless the focus went somewhere else)
+    const had = document.activeElement === btn;
     btn.disabled = true; btn.classList.add('busy');
-    try { await fn(btn); } finally { btn.classList.remove('busy'); if (btn.isConnected) btn.disabled = false; }
+    try { await fn(btn); } finally {
+      btn.classList.remove('busy');
+      if (btn.isConnected) { btn.disabled = false; if (had && (!document.activeElement || document.activeElement === document.body)) btn.focus({ preventScroll: true }); }
+    }
   });
   return btn;
 }
@@ -50,21 +64,21 @@ export function toggle(on, label, onChange) {
 // A machined rotary control with three detents. The shield under its glass
 // dome grows from a faint outline (alert only) to an armoured, bright one
 // (strict), and the lit arc and ticks follow the pointer.
-const DETENTS = [['alert', -120, 'Alert only'], ['balanced', 0, 'Balanced'], ['strict', 120, 'Strict']];
+const DETENTS = [['alert', -120, 'preset.alert'], ['balanced', 0, 'preset.balanced'], ['strict', 120, 'preset.strict']];
 export function knob({ onChange, big = false, live = true } = {}) {
   const shield = icon3('shield', COLORS.green, { live, level: 1 });
   const dets = DETENTS.map(([id, a]) => h('i.d-det', { vars: { '--a': a + 'deg' }, data: { id } }));
-  const dial = h('div.dial', { class: big ? 'big' : '', role: 'slider', tabindex: '0', 'aria-label': 'Protection level', 'aria-valuemin': '0', 'aria-valuemax': '2' },
+  const dial = h('div.dial', { class: big ? 'big' : '', role: 'slider', tabindex: '0', 'aria-label': t('knob.label'), 'aria-valuemin': '0', 'aria-valuemax': '2' },
     h('div.d-ticks'), h('div.d-ticks.lit'), h('div.d-chan'), h('div.d-arc'), ...dets,
     h('div.d-knob', h('div.d-knurl'), h('div.d-cap'), h('div.d-ptr', h('u')), h('div.d-dome', shield)),
-    h('span.d-lab.l', 'Alert only'), h('span.d-lab.r', 'Strict'));
+    h('span.d-lab.l', t('preset.alert')), h('span.d-lab.r', t('preset.strict')));
   let cur = -1, busy = false;
   function show(i, custom = false) {
     cur = i; const k = custom ? 1 : i;
     dial.style.setProperty('--ang', DETENTS[k][1] + 'deg');
     dial.dataset.level = custom ? 'custom' : DETENTS[i][0];
     dets.forEach((d, j) => d.classList.toggle('on', !custom && j <= i));
-    dial.setAttribute('aria-valuenow', String(k)); dial.setAttribute('aria-valuetext', custom ? 'Custom' : DETENTS[i][2]);
+    dial.setAttribute('aria-valuenow', String(k)); dial.setAttribute('aria-valuetext', custom ? t('preset.custom') : t(DETENTS[i][2]));
     setIcon(shield, { level: custom ? 1 : i, color: custom ? COLORS.amber : i === 2 ? '#b9ffd6' : COLORS.green });
   }
   async function pick(i) {
@@ -99,7 +113,7 @@ export function knob({ onChange, big = false, live = true } = {}) {
 export function dialog(title, body, { wide = false, cls = '', onClose } = {}) {
   const host = $('#overlay'); const prev = document.activeElement;
   const close = () => { if (!wrap.isConnected) return; wrap.remove(); document.removeEventListener('keydown', onKey, true); if (onClose) onClose(); if (prev && prev.isConnected) prev.focus(); };
-  const x = h('button.dlg-x', { type: 'button', 'aria-label': 'Close this', on: { click: close } }, line('x')); // (not "Close": that's the window's)
+  const x = h('button.dlg-x', { type: 'button', 'aria-label': t('ui.closeThis'), on: { click: close } }, line('x')); // (not "Close": that's the window's)
   const box = h('div.dlg.panel', { class: (wide ? 'wide ' : '') + cls, role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, h('div.dlg-h', h('h2', title), x), h('div.dlg-b', body));
   const wrap = h('div.dlg-wrap', { on: { mousedown: e => { if (e.target === wrap) close(); } } }, box);
   const onKey = e => {
@@ -115,12 +129,12 @@ export function dialog(title, body, { wide = false, cls = '', onClose } = {}) {
 }
 
 // "Copy": the page may not touch the clipboard; Go does it.
-export function copyButton(bridge, getText, label = 'Copy', cls = 'sm') {
+export function copyButton(bridge, getText, label = t('ui.copy'), cls = 'sm') {
   const b = button(label, { icon: 'copy', cls });
   action(b, async () => {
     const ok = await bridge.copy(getText());
     const s = b.querySelector('span'); const was = s.textContent;
-    s.textContent = ok ? 'Copied' : "Couldn't copy"; b.classList.toggle('done', ok);
+    s.textContent = ok ? t('ui.copied') : t('ui.copyFailed'); b.classList.toggle('done', ok);
     setTimeout(() => { s.textContent = was; b.classList.remove('done'); }, 1600);
   });
   return b;
@@ -130,7 +144,7 @@ export function copyButton(bridge, getText, label = 'Copy', cls = 'sm') {
 // A question with two answers. Resolves true when the answer was yes; the
 // yes button runs `doIt` (if given) and shows it working, and the dialog
 // stays open with the message when it fails.
-export function confirmDialog(title, text, { yes = 'Yes', no = 'Cancel', danger = false, icon = '', color = COLORS.amber, extra = null, doIt = null } = {}) {
+export function confirmDialog(title, text, { yes = t('ui.yes'), no = t('ui.cancel'), danger = false, icon = '', color = COLORS.amber, extra = null, doIt = null } = {}) {
   return new Promise(resolve => {
     let done = false;
     const err = h('p.dlg-err', { role: 'alert', hidden: true });
@@ -143,7 +157,7 @@ export function confirmDialog(title, text, { yes = 'Yes', no = 'Cancel', danger 
       err.hidden = true; nb.disabled = true;
       let r; try { r = await doIt(); } catch (e) { r = { ok: false, message: String(e && e.message || e) }; }
       nb.disabled = false;
-      if (r && r.ok === false) { err.textContent = r.message || "That didn't work."; err.hidden = false; return; }
+      if (r && r.ok === false) { fill(err, words(r, '', t('ui.didntWork'))); err.hidden = false; return; }
       done = true; resolve(r || true); d.close();
     });
     yb.focus();
@@ -171,7 +185,7 @@ export function field(label, { value = '', placeholder = '', hint = '', secret =
     // Show the stored value only while the person hasn't typed over it.
     sync(v) { if (!dirty && document.activeElement !== input) input.value = v || ''; },
     clear() { input.value = ''; dirty = false; },
-    error(t) { wrap.classList.toggle('bad', !!t); msg.textContent = t || ''; if (t) input.focus(); return !t; },
+    error(w) { const bad = Array.isArray(w) ? w.length > 0 : !!w; wrap.classList.toggle('bad', bad); fill(msg, w || ''); if (bad) input.focus(); return !bad; },
     // The page's own check (for a quick answer); ABA checks again.
     ok() { const t = check ? check(f.value) : ''; return f.error(t); },
   };
@@ -205,6 +219,6 @@ export function tick(on, label, onChange) {
 
 // What an action said: a toast, and true when it worked.
 export function said(r, okWords, badWords) {
-  toast(r.message || (r.ok ? okWords : badWords), r.ok ? 'ok' : 'bad');
+  toast(words(r, okWords, badWords), r.ok ? 'ok' : 'bad');
   return r.ok;
 }

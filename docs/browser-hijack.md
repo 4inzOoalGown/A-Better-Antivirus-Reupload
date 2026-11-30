@@ -159,8 +159,10 @@ it.
   easily. When such a browser had a window on screen, the alert, the app and
   the popup say so plainly: "Your Chrome window froze because
   open-browser.bat in your Downloads folder started it, and then it opened
-  ABA's fake profile. Resume gives it back." (English only for now: the
-  app's language catalogs, PR #79, aren't on `main` yet.)
+  ABA's fake profile. Resume gives it back." The app says it, and the
+  "kept running, cut off / froze the program that put its code in / also
+  has access, usually normal" lines, in all five of its languages (the
+  popup and the CLI are English).
 
 What the person sees:
 

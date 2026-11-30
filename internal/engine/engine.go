@@ -1462,8 +1462,9 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		// say plainly why it froze and how to get it back.
 		if len(frozen) > 0 && !test && host.starter == starterUntrusted && !host.inst.CreatedSuspended && len(host.inst.Hidden) == 0 {
 			if vis, known := e.Ops.VisibleWindow(host.inst.PIDs); known && vis {
-				line := "Your " + alerts.BrowserName(image) + " window froze because " + e.starterWords(host) + " started it, and then it opened ABA's fake profile. Resume gives it back."
-				a.Verdict.OnScreen = true
+				words, name, where := e.starterWords(host)
+				line := "Your " + alerts.BrowserName(image) + " window froze because " + words + " started it, and then it opened ABA's fake profile. Resume gives it back."
+				a.Verdict.OnScreen, a.Verdict.StartedBy, a.Verdict.StartedWhere = true, name, where
 				a.Verdict.Reasons = append([]string{line}, a.Verdict.Reasons...)
 				a.Summary = line + " " + a.Summary
 			}

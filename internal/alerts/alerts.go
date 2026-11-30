@@ -809,3 +809,18 @@ func InjectorNames(a *Alert) []string {
 	}
 	return nil
 }
+
+// OtherAccess are the programs named in a browser-you're-using alert as
+// also having access to the browser, left alone as usually normal
+// ("Discord.exe (pid 3000)"): see the engine's injector search.
+func OtherAccess(a *Alert) []string {
+	var out []string
+	prefix := "also has access to this " + BrowserName(a.ExeName()) + ": "
+	for _, r := range a.Verdict.Reasons {
+		if rest, ok := strings.CutPrefix(r, prefix); ok {
+			name, _, _ := strings.Cut(strings.TrimSuffix(rest, " (usually normal: left alone)"), ", ")
+			out = append(out, name) // its name and pid: the rest is English, for the reasons list
+		}
+	}
+	return out
+}

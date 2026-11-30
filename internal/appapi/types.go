@@ -233,8 +233,11 @@ type AlertRow struct {
 	// Line is one short sentence for the row ("Opened the Discord bait.").
 	Line string `json:"line"`
 	Bait string `json:"bait,omitempty"` // the first bait's label
-	Icon string `json:"icon"`           // stealer | miner | clipper | trusted | quiet | test | system
-	Test bool   `json:"test"`
+	// Access is what was done to the first bait (read | delete | write |
+	// swap | mine): the page writes Line in the app's language from it.
+	Access string `json:"access,omitempty"`
+	Icon   string `json:"icon"` // stealer | miner | clipper | trusted | quiet | test | system
+	Test   bool   `json:"test"`
 }
 
 // What an alert was about.
@@ -283,6 +286,18 @@ type Alert struct {
 	// putting their code into it, never the browser.
 	KeptRunning bool     `json:"keptRunning,omitempty"`
 	Injectors   []string `json:"injectors,omitempty"`
+	// OtherAccess: programs that also have access to that browser, left
+	// alone as usually normal (signed ones).
+	OtherAccess []string `json:"otherAccess,omitempty"`
+	// OnScreen: a browser with a window on your screen frozen whole because
+	// an untrusted program or script started it (StartedBy, in StartedWhere:
+	// "downloads", "desktop", "temp" or a folder's path).
+	// Browser: the browser's name ("Chrome") for an alert about a genuine
+	// browser going through its fake profile.
+	Browser      string `json:"browser,omitempty"`
+	OnScreen     bool   `json:"onScreen,omitempty"`
+	StartedBy    string `json:"startedBy,omitempty"`
+	StartedWhere string `json:"startedWhere,omitempty"`
 	// FrozenNow: ABA holds it frozen right now; FrozenSince since when.
 	FrozenNow   bool       `json:"frozenNow"`
 	FrozenSince *time.Time `json:"frozenSince,omitempty"`
@@ -494,6 +509,15 @@ type TimelineEvent struct {
 	Detail   string `json:"detail,omitempty"`
 	// Bad: this is the part that hurts (it read real data; data got out).
 	Bad bool `json:"bad"`
+	// What Label is made of, for the page to say it in the app's language:
+	// read: Who ("Chrome") and What (cookies | passwords | key | wallet |
+	// data); send: Bytes and Host; bait: Bait (its label); frozen: What
+	// (frozen | cut | killed).
+	What  string `json:"what,omitempty"`
+	Who   string `json:"who,omitempty"`
+	Bytes int64  `json:"bytes,omitempty"`
+	Host  string `json:"host,omitempty"`
+	Bait  string `json:"bait,omitempty"`
 }
 
 // Read is a real store's file it opened, for certain.

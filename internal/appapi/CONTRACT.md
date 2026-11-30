@@ -106,7 +106,8 @@ build), `lastCheck`, `lastResult` (words), `updatedAt`.
 (`info|warn|critical`), `outcome` (below), `program` (file name, "" for an
 alert about ABA itself), `title` (ABA's full title), `line` (one short
 sentence: "Stealer. Opened the Discord login bait."), `bait` (first bait's
-label), `icon` (`stealer|miner|clipper|trusted|quiet|test|system`), `test`.
+label), `access` (what was done to it: `read|delete|write|swap|mine`; the
+page writes `line` in the app's language from it), `icon` (`stealer|miner|clipper|trusted|quiet|test|system`), `test`.
 
 `outcome`: `frozen` (frozen now, waiting), `cut-off` (internet cut, not
 frozen, waiting), `killed`, `trusted` ("It's mine"), `resumed` (let run once,
@@ -136,6 +137,16 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
   (where the browser said it was downloaded from: a lead, not proof).
 - `baits[]`: {id, label, icon, name, path, access (`read|delete|write|swap|mine`), time}.
 - `reasons[]`: why ABA rated it so.
+- `browser` ("Chrome"), for an alert about a genuine browser going through
+  its fake profile. `keptRunning`: it's the browser you're using, left
+  running (its internet cut): `frozenNow` and "kill" are then about
+  `injectors`, the programs frozen for putting their code into it (never the
+  browser); `otherAccess` names signed programs that also have access to it,
+  left alone as usually normal. `onScreen`: a browser with a window on your
+  screen frozen whole because what started it (`startedBy`, in
+  `startedWhere`: "downloads", "desktop", "temp" or a folder's path) is
+  untrusted; "resume" gives it back (`alert-browser-kept.json`,
+  `alert-browser-onscreen.json`).
 - `undo` (`alert-ransomware.json`; absent unless it's a critical catch of a
   program that went at files): {ransomware (it went to overwrite or delete
   baits: "Undo the damage"; else it read one: "Did it change your files?"),

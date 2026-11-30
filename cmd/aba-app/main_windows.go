@@ -106,7 +106,7 @@ func main() {
 	a := &App{
 		version: version, selftest: *selftest, selftestOut: *selftestOut, probe: *probe,
 		elevated: elevated, scrubbed: scrubbed, guard: newGuard(), fromService: *fromService,
-		report: map[string]any{}, done: make(chan int, 1),
+		report: map[string]any{}, done: make(chan int, 1), looks: newLooks(),
 	}
 	if *alert != "" {
 		if !appsec.ValidAlertID(*alert) {
@@ -168,6 +168,8 @@ type App struct {
 	// uninstalled: ABA was uninstalled from here; the app's own WebView2
 	// profile goes as it closes (the uninstall couldn't, with it open).
 	uninstalled atomic.Bool
+	// looks: the theme, language and text size (Settings › Display).
+	looks *looks
 }
 
 func (a *App) run() int {
@@ -247,7 +249,7 @@ func (a *App) run() int {
 		Frameless: true,
 		// Shown by the guard's owner (startup) once the guard is in place.
 		StartHidden:      true,
-		BackgroundColour: &options.RGBA{R: 11, G: 12, B: 11, A: 255},
+		BackgroundColour: windowColour(a.looks.dark()),
 		AssetServer: &assetserver.Options{
 			Assets: ffs,
 			Middleware: func(next http.Handler) http.Handler {
@@ -400,6 +402,14 @@ type Info struct {
 	// an update brought that this PC hasn't been shown. Never with the
 	// welcome tour. WhatsNewSeen says they were shown.
 	WhatsNew []whatsnew.Item `json:"whatsNew"`
+	// Prefs: the theme, language and text size picked in Settings ›
+	// Display; Lang the language the app speaks now (the picked one, or
+	// the system's if ABA has it).
+	Prefs Prefs  `json:"prefs"`
+	Lang  string `json:"lang"`
+	// SystemTheme: the system's light or dark where the page can't tell
+	// (Linux: WebKitGTK may not follow the desktop's setting).
+	SystemTheme string `json:"systemTheme,omitempty"`
 }
 
 func (p *API) Info() Info {
@@ -407,7 +417,7 @@ func (p *API) Info() Info {
 	a.guard.wait(15 * time.Second)
 	in := Info{Mode: a.mode, Elevated: a.elevated, Version: a.version, Alert: a.alert,
 		Runtime: filepath.Base(a.runtimeDir), Guard: a.guard.status(), Selftest: a.selftest, Probe: a.probe, Tour: []string{},
-		WhatsNew: []whatsnew.Item{}}
+		WhatsNew: []whatsnew.Item{}, Prefs: a.looks.prefs(), Lang: a.looks.lang()}
 	if a.mode == "full" && !a.selftest && !a.probe {
 		if left := tour.Left(); len(left) > 0 {
 			in.Tour, in.Welcome = left, !welcomed()
@@ -421,6 +431,12 @@ func (p *API) Info() Info {
 		in.WhatsNew = whatsnew.CardFor(a.version, in.Welcome, f)
 	}
 	return in
+}
+
+// SetPrefs keeps the page's look (Settings › Display): only the full view
+// (an administrator) may keep it; the locked view's lasts until it closes.
+func (p *API) SetPrefs(theme, lang string, zoom int) PrefsResult {
+	return p.a.looks.set(theme, lang, zoom, p.a.mode == "full")
 }
 
 // OpenElevated (locked view's "Open ABA") starts the app again with
