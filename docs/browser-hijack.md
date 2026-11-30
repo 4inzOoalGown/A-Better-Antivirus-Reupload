@@ -149,8 +149,61 @@ before: submit the release build to Microsoft on release day.
 
 ## Normal use: no false alarms
 
-<!-- filled in from the long session -->
+A 4-hour scripted session on a fresh clone of the clean Edge lab (Windows 11
+Arm, real internet through NAT, no test tools on it), running this branch's
+ABA (v0.10.3-dev.twb2, Balanced) over the real CI Setup. Browsers came from
+their official installers: Chrome 158.0.8127.89, Edge 158.0.4370.45, Brave
+1.100.59, Firefox 161. Fake profiles were planted in Chrome (`Profile 29`),
+Edge (`Profile 16`) and Brave (`Profile 13`).
+
+The driver (`fp/guest/fpdrive.ps1`) ran in the person's desktop session, not
+elevated. It started browsers with plain URLs (no automation switches) and
+closed them with their close buttons. Five full cycles, 1,274 actions, each
+cycle doing all of this:
+
+- news, reference, shopping, video and sign-in pages (Google, Microsoft,
+  GitHub, PayPal, Gmail) in Edge, Chrome, Brave and Firefox;
+- each browser's settings, password manager (`settings/passwords`,
+  `password-manager`), profile manager, profile picker, `version`,
+  `extensions`, `history`, `downloads`, `policy`, `sync-internals`,
+  `profile-internals` and "About" (update check) pages;
+- **new profiles added** the way people add them (`Profile 1`–`3` in all three
+  Chromium browsers), and plain restarts that went through session restore and
+  the profile picker;
+- a video playing through 12 idle minutes, then 6 minutes with every window
+  closed (Edge startup boost and Chrome's background mode, both on by policy);
+- **enterprise policies**: force-installed extensions (uBlock Origin Lite and
+  Bitwarden, a password manager: installed in Chrome and Brave; Edge kept its
+  built-in ones), homepage, password manager on, background mode;
+- halfway, **each browser's own updater** asked to check now (Edge Update,
+  Google Updater, Brave Update).
+
+| what | result |
+|---|---|
+| a genuine browser opening its fake profile | **0** |
+| any ABA alert about a browser's fake profile | **0** |
+| other alerts | 11 × info "msedge.exe read a bait (looks legitimate)", noted quietly: Edge's own Desktop-shortcut scan reading the Desktop password list about 60 s after each Edge start (known since issue #35; unrelated to this trap) |
+| fake profiles at the end | still there and untouched next to the new `Profile 1`–`3` |
+| inject-capable handles to browsers (logged every minute, 245 rounds) | Windows' own (System, `csrss`, `lsass`, `svchost`), each browser's own processes, Firefox's `crashhelper.exe` (signed, Program Files: never stopped), and the driver's own `powershell.exe`, which keeps the handle of every browser it started. That last one would be stopped only if that browser opened its fake profile, which never happened. It matches the rule `main` already has: a browser started by a program ABA would stop is no longer "the browser you're using" |
+
+Not covered: browser sync and import (they need real accounts), and a
+browser upgrading to a new major version mid-session (the updaters found
+nothing newer). Sync and import only work on the profiles a browser lists as
+its own, and `Local State` never lists the fake profile.
 
 ## Decision
 
-<!-- GO / NO-GO with reasons -->
+**GO**, and it was already on by default (built in #34, shipped since
+v0.9.0). Real ABE-bypass code inside the genuine browser is caught every time
+(9/9 ChromElevator runs on Arm, the x64 Edge run, and every way in tested with
+the lab injector), it is frozen inside the open (132–235 ms), and four hours
+of normal use raised nothing. This branch adds stopping the injector behind
+the browser you're using, and two fixes found on the way. Recommended: keep
+it on by default; there is nothing to switch.
+
+UX, decided: a browser that isn't the one you're using (suspended, hidden, no
+window, started by an untrusted program) is frozen whole. It has no tabs of
+yours. The one you're using keeps running with its internet cut, and the
+program that put its code in is frozen. Freezing a visible browser would lose
+your tabs and unsaved work for no gain: the stolen data leaves through the
+injector, which is now stopped, or through the browser, which is cut off.
