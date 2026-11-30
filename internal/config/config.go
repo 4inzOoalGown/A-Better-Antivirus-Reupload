@@ -383,11 +383,24 @@ func loadConfigFrom(path string) (*Config, error) {
 	}
 	c := Default()
 	c.AutoUpdate = false // never switch updates on for a config that didn't choose them
+	// The responses are the file's own when it has them: decoded over the
+	// defaults, a map is merged into, not replaced, so "Alert only"'s empty
+	// list came back with Balanced's freeze + internet cut for critical
+	// readers. Only a file that doesn't say keeps the default preset's.
+	defaults := c.Responses
+	c.Responses = nil
 	if err := json.Unmarshal(b, c); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
 	if c.Responses == nil {
-		c.Responses = map[Tier][]Action{}
+		var has struct {
+			Responses json.RawMessage `json:"responses"`
+		}
+		if json.Unmarshal(b, &has) == nil && len(has.Responses) == 0 {
+			c.Responses = defaults // not in the file at all
+		} else {
+			c.Responses = map[Tier][]Action{} // "responses": null
+		}
 	}
 	return c, nil
 }
