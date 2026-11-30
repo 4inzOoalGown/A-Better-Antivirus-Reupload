@@ -78,12 +78,40 @@ jobs:
         run: |
           if ($env:ABA_WINDOWS_SIGNING) { ./installer/verify.ps1 -Signed } else { ./installer/verify.ps1 }
 
+  # The Linux desktop app (cmd/aba-app, docs/app-unix.md): cgo and
+  # WebKitGTK, so built on a Linux machine of each architecture, Ubuntu
+  # 22.04 (glibc 2.35: it runs on 22.04 and later, Debian 12, Fedora 39+).
+  app-linux:
+    name: app (linux ${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-22.04, arch: amd64 }
+          - { os: ubuntu-22.04-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libgtk-3-dev libwebkit2gtk-4.1-dev >/dev/null
+          cd cmd/aba-app
+          CGO_ENABLED=1 go build -trimpath -tags desktop,production,webkit2_41 -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" -o ../../dist-app/aba-app_linux_${{ matrix.arch }} .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aba-app-linux-${{ matrix.arch }}
+          path: dist-app/aba-app_linux_${{ matrix.arch }}
+          if-no-files-found: error
+
   # The Linux files (.goreleaser-linux.yaml), added to the release the job
   # above made, with their own signed checksum list. Then the same checks the
   # CI run makes, on the files that were just published: the .deb installed,
   # set up and removed, and install.sh run against this copy of the release.
   linux:
-    needs: release
+    needs: [release, app-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -92,6 +120,12 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: aba-app-linux-*
+          path: dist-app
+          merge-multiple: true
+      - run: chmod 755 dist-app/aba-app_linux_* && ls -l dist-app
       - uses: goreleaser/goreleaser-action@v7
         with:
           version: "~> v2"

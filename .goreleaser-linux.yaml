@@ -1,6 +1,11 @@
 # The Linux files of a release: the program for amd64 and arm64, as a plain
 # file (what `aba update` and install.sh download), a tarball, and .deb and
-# .rpm packages.
+# .rpm packages; and the desktop app (cmd/aba-app, docs/app-unix.md), which
+# needs cgo and WebKitGTK, so it's built beforehand on a Linux machine of
+# each architecture and left in dist-app/aba-app_linux_<arch> (the release
+# workflow's app-linux job; CI builds its own): a plain file of its own
+# (what `aba update` downloads), in the tarball, and in the packages at
+# /usr/lib/a-better-antivirus/aba-app (`aba install` copies it in place).
 #
 # They have a checksum list of their own, SHA256SUMS-linux.txt, signed with
 # the same release key: SHA256SUMS.txt is the Windows files' list and
@@ -29,7 +34,14 @@ archives:
   - id: tarball
     formats: [tar.gz]
     name_template: "aba_{{ .Tag }}_linux_{{ .Arch }}"
-    files: [README.md, LICENSE, install.sh]
+    files:
+      - README.md
+      - LICENSE
+      - install.sh
+      - src: "dist-app/aba-app_linux_{{ .Arch }}"
+        dst: aba-app
+        info:
+          mode: 0755
     builds_info:
       mode: 0755
 
@@ -49,6 +61,17 @@ nfpms:
     priority: optional
     formats: [deb, rpm]
     bindir: /usr/bin
+    contents:
+      - src: "dist-app/aba-app_linux_{{ .Arch }}"
+        dst: /usr/lib/a-better-antivirus/aba-app
+        file_info:
+          mode: 0755
+    # The app's WebKit: wanted, not needed (a server without a desktop
+    # doesn't pull GTK in; ABA works there without the app).
+    recommends: [libwebkit2gtk-4.1-0]
+    overrides:
+      rpm:
+        recommends: [webkit2gtk4.1]
     scripts:
       postinstall: packaging/linux/postinstall.sh
       preremove: packaging/linux/preremove.sh
@@ -56,6 +79,11 @@ nfpms:
 checksum:
   name_template: "SHA256SUMS-linux.txt"
   algorithm: sha256
+  extra_files:
+    - glob: dist-app/aba-app_linux_amd64
+      name_template: "aba-app_{{ .Tag }}_linux_amd64"
+    - glob: dist-app/aba-app_linux_arm64
+      name_template: "aba-app_{{ .Tag }}_linux_arm64"
 
 signs:
   - id: checksums
@@ -67,6 +95,11 @@ signs:
 release:
   # The release .goreleaser.yaml made: its text stays, these files are added.
   mode: keep-existing
+  extra_files:
+    - glob: dist-app/aba-app_linux_amd64
+      name_template: "aba-app_{{ .Tag }}_linux_amd64"
+    - glob: dist-app/aba-app_linux_arm64
+      name_template: "aba-app_{{ .Tag }}_linux_arm64"
 
 changelog:
   disable: true
