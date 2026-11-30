@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+**The ABA app on macOS and Linux**
+
+- **The same app as on Windows, now on a Mac and on Linux** (GNOME, KDE and others; Wayland and X11): Home, the
+  catch with Kill it / Unfreeze once / It's mine, the full report, History, Baits, Trusted, Settings with NetShield,
+  the welcome tour, and removing ABA. It says "Mac" or "computer" and takes `/…` paths. macOS: ABA in Applications,
+  Launchpad and Spotlight; Linux: ABA in the desktop's applications (from the .deb, the .rpm, or `aba install`).
+- **When ABA catches something, the app opens by itself** for an administrator at the screen, straight on the catch,
+  as on Windows; anyone else sees what's frozen and that an administrator has to decide.
+- **Opened by hand, it asks for an administrator's password first** (macOS's own prompt; polkit's on Linux, which
+  now says "A Better Antivirus needs an administrator's password."). Cancelled: the locked view, whose "Open ABA"
+  asks again.
+- **How it's kept safe:** the window runs with your own rights, never root's. Everything that needs root it asks of
+  ABA's service, which checks every request the way the Windows app does and only answers an app it gave a one-time
+  pass to (after the password, or on a catch). Details: docs/app-unix.md.
+- Updates bring the app along; `ABA_NO_APP=1` at install leaves it out. Without a desktop (a server) nothing
+  changes: popups, phone alerts and the terminal as before. Linux needs WebKitGTK 4.1 (the packages recommend it).
+
 **Setup asks nothing; the app asks on first open (Windows)**
 
 - **ABA-Setup.exe is welcome, Install, Finish.** Its phone, traps, NetShield, updates and WebView2 pages are gone.
