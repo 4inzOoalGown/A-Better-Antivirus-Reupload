@@ -11,6 +11,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
+	"github.com/vulnix0x4/a-better-antivirus/internal/safefile"
 )
 
 // windowsAppID is Windows' own helper for a program's WFP app ID, which ABA
@@ -132,5 +133,28 @@ func TestSelfAppIDThroughAJunction(t *testing.T) {
 	got, err := selfAppID(via)
 	if want := windowsAppID(t, paths.Long(exe)); err != nil || got != want { // (TEMP can be an 8.3 name: see TestAppIDIsWindowsOwn)
 		t.Errorf("selfAppID = %q %v, want %q", got, err, want)
+	}
+}
+
+// With every look taken, a program is still named for the firewall, from
+// its path alone: the same name as Windows' own for a plain long path.
+func TestDriveAppID(t *testing.T) {
+	self, _ := os.Executable()
+	got, ok := driveAppID(paths.Long(self))
+	if want := windowsAppID(t, paths.Long(self)); !ok || got != want {
+		t.Errorf("driveAppID = %q %v, want %q", got, ok, want)
+	}
+	stuck := make(chan struct{})
+	for safefile.Go(func() { <-stuck }) {
+	}
+	id, err := appIDFor(paths.Long(self))
+	close(stuck)
+	if err != nil || id != got {
+		t.Errorf("appIDFor with every look taken: %q %v", id, err)
+	}
+	for _, p := range []string{`\\server\share\x.exe`, `relative\x.exe`, `C:`} {
+		if id, ok := driveAppID(p); ok {
+			t.Errorf("driveAppID(%s) = %q", p, id)
+		}
 	}
 }
