@@ -3,7 +3,11 @@
 package safefile
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"io"
+	"os"
 	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
@@ -24,6 +28,33 @@ func Stat(path string) (st Stamp, skip string) { return Stamp{}, SkipFailed }
 
 // FinalPath is Windows only.
 func FinalPath(path string) (string, error) { return "", errors.New("not on this system") }
+
+// Fingerprint is path's SHA-256, read by name here (no safe open yet),
+// within d, if it's at most max bytes; skip says why not.
+func Fingerprint(path string, d time.Duration, max int64) (sum, skip string) {
+	type res struct{ sum, skip string }
+	r, skip := BoundedWhy(d, func() res {
+		f, err := os.Open(path)
+		if err != nil {
+			return res{"", SkipFailed}
+		}
+		defer f.Close()
+		if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+			return res{"", SkipNotFile}
+		} else if fi.Size() > max {
+			return res{"", SkipBig}
+		}
+		h := sha256.New()
+		if _, err := io.Copy(h, io.LimitReader(f, max+1)); err != nil {
+			return res{"", SkipFailed}
+		}
+		return res{hex.EncodeToString(h.Sum(nil)), ""}
+	})
+	if skip != "" {
+		return "", skip
+	}
+	return r.sum, r.skip
+}
 
 // Signature checks path's signature by name here (no safefile yet), within d.
 func Signature(path string, d time.Duration) provenance.Result {

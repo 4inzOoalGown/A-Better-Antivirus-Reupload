@@ -185,6 +185,9 @@ func resumeCmd() *cobra.Command {
 			if a.Process == nil || a.Process.Image == "" {
 				return nil
 			}
+			if ignore || (!yesMode && ui.IsTTY()) {
+				a = withFingerprint(a)
+			}
 			rule, why := trust.Rule(a)
 			if why != "" {
 				if ignore {
@@ -232,7 +235,7 @@ func trustCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			rule, why := trust.Rule(a)
+			rule, why := trust.Rule(withFingerprint(a))
 			if why != "" {
 				// Like `aba resume`: what ABA did is undone this once, and
 				// nothing is trusted.
