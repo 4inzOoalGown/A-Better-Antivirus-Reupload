@@ -106,10 +106,10 @@ func TestVerifyAndHashSafely(t *testing.T) {
 	big := padded(t, dir, 1536<<20)
 	start := time.Now()
 	r := s.verifyFile(big)
-	if d := time.Since(start); d > time.Second {
-		t.Errorf("verifying a 1.5 GB unsigned file took %v", d)
+	if d := time.Since(start); d > 300*time.Millisecond {
+		t.Errorf("verifying a 1.5 GB unsigned file took %v: it was read", d)
 	}
-	if r.Valid {
+	if r.Valid || r.Unchecked != provenance.UncheckedBig {
 		t.Errorf("padded: %+v", r)
 	}
 	if h := s.hashFile(big); h != "" {
@@ -166,7 +166,7 @@ func TestSideLoaded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dll, why, _ := s.sideLoaded(uint32(os.Getpid()), exe); !strings.EqualFold(dll, unsigned) || why != "it isn't signed" {
+	if dll, why, _ := s.sideLoaded(uint32(os.Getpid()), exe); !strings.EqualFold(dll, unsigned) || why == "" || strings.Contains(why, "couldn't check") {
 		t.Fatalf("+O: found %q (%q), want %q", dll, why, unsigned)
 	}
 	windows.FreeLibrary(hu)
@@ -191,7 +191,7 @@ func TestSideLoaded(t *testing.T) {
 
 // What a DLL check found, judged: anything the program could cause is
 // held against it (the first such DLL, after any it couldn't check), a
-// slow check of a DLL padded past bigDLL too; a slow or busy check of an
+// DLL padded past maxVerify too; a slow or busy check of an
 // ordinary one is only said; a time limit is kept across all of them.
 func TestJudgeDLLs(t *testing.T) {
 	img := `C:\Users\bob\AppData\Local\App\app.exe`
@@ -206,7 +206,7 @@ func TestJudgeDLLs(t *testing.T) {
 		in("held.dll"):   {safefile.Unchecked(safefile.SkipHeld), 2 << 20},
 		in("link.dll"):   {safefile.Unchecked(safefile.SkipLink), 2 << 20},
 		in("stream.dll"): {safefile.Unchecked(safefile.SkipStream), 2 << 20},
-		in("big.dll"):    {safefile.Unchecked(safefile.SkipSlow), 600 << 20},
+		in("big.dll"):    {provenance.Result{Unknown: true, Unchecked: provenance.UncheckedBig, Error: "not checked: too big"}, 600 << 20},
 		in("bad.dll"):    {provenance.Result{Signed: true, Error: "hash mismatch"}, 1 << 20},
 		in("plain.dll"):  {provenance.Result{}, 1 << 20},
 		in("cloud.dll"):  {safefile.Unchecked(safefile.SkipCloud), 1 << 20},
