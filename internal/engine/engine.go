@@ -32,6 +32,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/classify"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/detect"
+	"github.com/vulnix0x4/a-better-antivirus/internal/hosted"
 	"github.com/vulnix0x4/a-better-antivirus/internal/origin"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
@@ -68,6 +69,9 @@ type Ops interface {
 	// SideLoaded looks for an unsigned DLL loaded from the program's own folder
 	// (a stealer riding inside a signed program) and returns its path.
 	SideLoaded(pid uint32, image string) (string, bool)
+	// Modules lists the files of the modules (the program and its DLLs)
+	// loaded in pid (nil where the system doesn't say).
+	Modules(pid uint32) []string
 	// Hold locks frozen processes so no other program can un-freeze them.
 	Hold(pids []uint32)
 	// Ancestors are the processes that started pid: parent first.
@@ -1280,6 +1284,7 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	if host != nil && host.gone {
 		a.Process.Exited = true
 	}
+	e.payload(a.Process.Hosted)
 
 	// 6. Remaining responses.
 	var blocked, isolated, killAfter bool
@@ -1712,8 +1717,20 @@ func (e *Engine) autopsy(a *alerts.Alert, c autopsy.Case, kill ...uint32) {
 			}
 		}
 	}()
+	// What it had loaded and who started it, while it's still frozen (the
+	// list can't change then): after the alert is out, never before.
+	more := e.loaded(a, c)
 	res := e.Ops.Autopsy(c)
 	if res == nil {
+		if more {
+			e.mu.Lock()
+			cp := *a
+			cp.Baits = append([]alerts.BaitHit(nil), a.Baits...)
+			e.mu.Unlock()
+			if err := e.Ops.SaveAlert(&cp); err != nil {
+				e.Ops.Logf("save alert %s with what it loaded: %v", a.ID, err)
+			}
+		}
 		return
 	}
 	e.mu.Lock()
@@ -2374,6 +2391,13 @@ func ProcessDetails(pid uint32, p *alerts.Process) {
 	}
 	p.CommandLine, _ = procinfo.CommandLine(pid)
 	p.Dir = procinfo.WorkingDir(pid)
+	if p.CommandLine != "" && hosted.Host(p.Image) {
+		sid, _ := procinfo.UserID(pid)
+		if t := hosted.Machine(p.Image, p.CommandLine, procinfo.CurrentDir(pid), sid); t != nil {
+			p.Hosted = &alerts.Hosted{Kind: t.Kind, Path: t.Path, Entry: t.Entry, Via: t.Via, Code: t.Code, CLSID: t.CLSID,
+				Remote: t.Remote, Missing: t.Missing}
+		}
+	}
 	if snap, err := procinfo.Snapshot(); err == nil {
 		p.Parents = procinfo.ParentChain(snap, pid, 4)
 		p.TreePIDs = procinfo.Tree(snap, pid)

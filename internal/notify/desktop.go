@@ -160,8 +160,17 @@ func Details(a *alerts.Alert) string {
 		if p.Origin != nil {
 			fmt.Fprintln(&b, p.Origin.Line(p.Image))
 		}
-		if len(p.Parents) > 0 && !p.Parents[0].Exited {
+		if h := p.Hosted; h != nil {
+			fmt.Fprintln(&b, h.Line(nil))
+		}
+		switch {
+		case len(p.Parents) > 1:
+			fmt.Fprintf(&b, "Started by: %s\n", alerts.StartChain(p, a.ExeName()))
+		case len(p.Parents) == 1 && !p.Parents[0].Exited:
 			fmt.Fprintf(&b, "Started by: %s\n", procBase(p.Parents[0].Image))
+		}
+		for _, l := range alerts.SecurityLines(p) {
+			fmt.Fprintln(&b, l)
 		}
 	}
 	for _, h := range a.Baits {

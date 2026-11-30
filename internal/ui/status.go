@@ -411,6 +411,15 @@ func AlertDetail(a *alerts.Alert) string {
 				rows = append(rows, [2]string{"  marked on", Truncate(o.File, Width()-14)})
 			}
 		}
+		if h := p.Hosted; h != nil {
+			rows = append(rows, [2]string{"Ran", Truncate(h.Line(nil), Width()-14)})
+			if h.SHA256 != "" {
+				rows = append(rows, [2]string{"  SHA-256", h.SHA256})
+			}
+			if o := h.Origin; o != nil {
+				rows = append(rows, [2]string{"  downloaded", Truncate(o.Where(), Width()-14)})
+			}
+		}
 		for i, par := range p.Parents {
 			label := "Parent"
 			if i > 0 {
@@ -419,10 +428,32 @@ func AlertDetail(a *alerts.Alert) string {
 			v := fmt.Sprintf("pid %d (exited)", par.PID)
 			if !par.Exited {
 				v = fmt.Sprintf("%s (pid %d)", par.Image, par.PID)
+				if par.Signer != "" {
+					v += ", signed by " + par.Signer
+				}
 			}
 			rows = append(rows, [2]string{label, v})
 		}
 		b.WriteString(indent(KV(rows), 2) + "\n")
+		for _, l := range alerts.SecurityLines(p) {
+			b.WriteString(wrap(Warn.Render(l), 2) + "\n")
+		}
+		if len(p.Modules) > 0 {
+			b.WriteString(Heading("Other add-ons (DLLs) it had loaded, not Windows' own") + "\n")
+			for _, m := range p.Modules {
+				st := Bad
+				if m.Signature.Valid {
+					st = Dim
+				}
+				b.WriteString("  " + m.Path + " " + st.Render("("+alerts.SignatureWord(&m.Signature)+")") + "\n")
+				if !m.Signature.Valid && m.SHA256 != "" {
+					b.WriteString("    " + Fainter.Render("SHA-256 "+m.SHA256) + "\n")
+				}
+			}
+			if p.ModulesMore > 0 {
+				b.WriteString(Fainter.Render(fmt.Sprintf("  …and %d more not listed", p.ModulesMore)) + "\n")
+			}
+		}
 		if len(p.Connections) > 0 {
 			// What matters is anything talking to another machine; listening
 			// sockets and connections to this PC itself are summarised.

@@ -90,6 +90,50 @@ type Process struct {
 	// (or the script it ran, or what started it). The program could have
 	// written that mark itself: it's a lead, not proof.
 	Origin *origin.Origin `json:"origin,omitempty"`
+	// Hosted is what a Windows host program (rundll32, regsvr32, mshta, a
+	// script host, PowerShell) was told to run: the DLL, script or code that
+	// was really at work. Its own file is Windows' and says nothing.
+	Hosted *Hosted `json:"hosted,omitempty"`
+	// Modules are the add-ons (DLLs) loaded in it that aren't the system's
+	// own (outside the Windows folder, and not signed by Microsoft), listed
+	// while it was frozen: unsigned ones first, at most MaxModules.
+	// ModulesMore counts the ones left out.
+	Modules     []Module `json:"modules,omitempty"`
+	ModulesMore int      `json:"modulesMore,omitempty"`
+}
+
+// MaxModules is how many loaded add-ons an alert lists.
+const MaxModules = 20
+
+// Hosted is the payload of a host program (see package hosted).
+type Hosted struct {
+	Kind  string `json:"kind"`            // one of the hosted.Kind* values: dll, cpl, script, file, code, url, com
+	Path  string `json:"path,omitempty"`  // the file as Windows would find it, or the URL (kind url)
+	Entry string `json:"entry,omitempty"` // the function rundll32 called ("Start", "#1")
+	Via   string `json:"via,omitempty"`   // the Windows DLL that ran or opened it ("shell32.dll,Control_RunDLL")
+	Code  string `json:"code,omitempty"`  // code written into its command line (kind code), shortened
+	CLSID string `json:"clsid,omitempty"` // the COM object (kind com)
+	// Remote: on another computer, or not a plain path on a drive: ABA
+	// didn't look at it. Missing: not where Windows would look.
+	Remote  bool `json:"remote,omitempty"`
+	Missing bool `json:"missing,omitempty"`
+	// Bait: it's one of ABA's baits (its ID): not hashed or checked.
+	Bait      string             `json:"bait,omitempty"`
+	SHA256    string             `json:"sha256,omitempty"`
+	Signature *provenance.Result `json:"signature,omitempty"` // nil: not checked
+	Origin    *origin.Origin     `json:"origin,omitempty"`
+}
+
+// File reports whether h names a file on this computer that ABA looked at.
+func (h *Hosted) File() bool {
+	return h != nil && h.Path != "" && !h.Remote && !h.Missing && h.Bait == "" && h.Kind != "url" && h.Kind != "code"
+}
+
+// Module is one add-on (DLL) loaded in a caught program.
+type Module struct {
+	Path      string            `json:"path"`
+	SHA256    string            `json:"sha256,omitempty"`
+	Signature provenance.Result `json:"signature"`
 }
 
 type ActionResult struct {

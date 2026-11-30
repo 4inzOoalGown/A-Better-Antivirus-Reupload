@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+**What a caught Windows host program really ran (#78)**
+
+- **When ABA catches rundll32.exe, regsvr32.exe, mshta.exe, wscript/cscript or PowerShell**, the report, the app, the
+  popup, `aba alerts show` and the phone alert now name what it was told to run, not just Windows' own file: "Ran
+  this DLL: C:\…\helper.dll, function Start (not signed)", with the DLL's fingerprint, signature and download mark,
+  like the program's. Worked out from the command line the way Windows would (quotes, `dll,Function`, `#ordinal`,
+  names looked up in Windows' folders and the folder it ran in, `Control_RunDLL x.cpl`, `-sta {CLSID}`,
+  `regsvr32 /i:`, `-File`, `-EncodedCommand`, `javascript:`); a path on another computer or one of ABA's baits is
+  named, never opened.
+- **The other add-ons (DLLs) it had loaded** that aren't Windows' own or its own maker's, unsigned first (up to 20),
+  listed while it's frozen, after the alert is out (it never holds the freeze up).
+- **The whole chain that started it** ("Started by: explorer.exe → avscanner.exe (pid 812) → rundll32.exe"), and
+  who signed each. When a security company signed the program, what it ran or what started it, the report says so
+  plainly: an antivirus scanning a file can trip a bait this way. ABA trusts nothing for it; you decide.
+- `aba alerts show <id> --json` now gives the whole alert. The app's read model has `program.payload`,
+  `program.modules`, `program.startChain` and `program.security` (CONTRACT.md).
+
 **Ransomware undo (Windows, macOS)**
 
 - **Get your files back after ransomware.** With it on, the system keeps a copy of your disk every few hours

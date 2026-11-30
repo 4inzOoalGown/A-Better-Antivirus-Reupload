@@ -263,11 +263,35 @@ export function createReport(app) {
     // The program's size isn't known yet (absent: programSize)
     return panel('r-prog', 'The program', copyAll, h('dl',
       row('File', p.path), row('Signature', p.signature, p.signed ? '' : 'redt'),
-      row('Started by', p.startedBy), p.commandLine && p.commandLine.replace(/"/g, '') !== p.path ? row('Command line', p.commandLine, 'mono') : null,
+      payload(p.payload),
+      row('Started by', p.startChain || p.startedBy),
+      p.security && p.security.length ? h('div.r-secv', h('dt', 'Worth knowing'), h('dd.sel', p.security.join(' '))) : null,
+      modules(p), p.commandLine && p.commandLine.replace(/"/g, '') !== p.path ? row('Command line', p.commandLine, 'mono') : null,
       row('Ran as', p.user), p.origin && p.origin.line ? h('div', h('dt', 'Came from'), h('dd.sel', p.origin.line, h('small', 'What the browser recorded: a lead, not proof.'))) : null,
       row('Process', `${p.pid}${p.exited ? ' (it has ended)' : ''}`),
       sha ? h('div', h('dt', 'Fingerprint'), h('dd.mono.sel', sha, copyButton(app.bridge, () => p.sha256, 'Copy', 'sm ghost'))) : null,
       a.baits.length ? row(a.baits.length > 1 ? 'Baits' : 'Bait', a.baits.map(b => b.label).join(', ')) : null));
+  }
+
+  // What a Windows host program (rundll32, regsvr32, mshta, a script host,
+  // PowerShell) was told to run: that, not Windows' own file, is the payload.
+  function payload(pl) {
+    if (!pl) return null;
+    const what = pl.kind === 'code' ? pl.code : pl.path;
+    const sub = [pl.entry ? 'Function ' + pl.entry + '.' : '', pl.note ? dot(cap(pl.note)) : pl.signature ? dot(cap(pl.signature)) : ''].filter(Boolean).join(' ');
+    const sha = pl.sha256 ? pl.sha256.replace(/(.{4})/g, '$1 ').trim() : '';
+    return [
+      h('div.r-payload', h('dt', pl.label), h('dd', { class: 'sel' + (pl.kind === 'code' ? ' mono' : '') }, what || '', sub ? h('small', { class: pl.signed || pl.note ? '' : 'redt' }, sub) : null)),
+      sha ? h('div', h('dt', 'Its fingerprint'), h('dd.mono.sel', sha, copyButton(app.bridge, () => pl.sha256, 'Copy', 'sm ghost'))) : null,
+      pl.origin && pl.origin.line ? h('div', h('dt', 'It came from'), h('dd.sel', pl.origin.line, h('small', 'What the browser recorded: a lead, not proof.'))) : null];
+  }
+  const dot = t => /[.!?]$/.test(t) ? t : t + '.';
+  // The add-ons (DLLs) it had loaded that aren't Windows' own.
+  function modules(p) {
+    if (!p.modules || !p.modules.length) return null;
+    return h('div.r-mods', h('dt', 'Other add-ons it loaded'), h('dd',
+      h('ul', p.modules.map(m => h('li', h('span.mono.sel', m.path), h('small', { class: m.signed ? '' : 'redt' }, dot(cap(m.signature)))))),
+      p.modulesMore ? h('small', `…and ${p.modulesMore} more not listed.`) : null));
   }
 
   /* ---- evidence, what ABA did, what it could see ---- */

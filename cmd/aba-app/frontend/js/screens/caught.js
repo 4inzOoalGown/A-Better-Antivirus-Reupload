@@ -76,6 +76,17 @@ export function createCaught(app) {
     last = ''; update(app.currentAlert()); // the alert changed (or didn't): draw it again from fresh data
   }
 
+  // A host program's payload in a few words: " It ran helper.dll (not signed)."
+  function payloadWords(pl) {
+    if (!pl) return '';
+    if (pl.kind === 'code') return ' It ran code written into its command line.';
+    const name = pl.kind === 'url' ? pl.path : (pl.path || '').split(/[\\/]/).pop();
+    if (!name) return '';
+    const how = pl.kind === 'file' || pl.kind === 'url' ? 'It was told to open ' : 'It ran ';
+    const t = how + name + (pl.note ? '' : pl.signature ? ` (${pl.signature})` : '');
+    return ' ' + t + (/[.!?]$/.test(t) ? '' : '.');
+  }
+
   function update(a) {
     if (!a) return;
     const key = JSON.stringify(a); if (key === last || working) return; last = key;
@@ -102,7 +113,7 @@ export function createCaught(app) {
     // the program
     const [ic, c] = alertIcon(a.test ? 'test' : a.outcome === 'trusted' ? 'trusted' : a.outcome === 'noted' ? 'quiet' : a.category === 'miner' ? 'miner' : a.category === 'clipper' ? 'clipper' : p ? 'stealer' : 'system');
     prog.hidden = !p;
-    if (p) fill(prog, tile(ic, c, 't-lg', { live: true }), h('div', h('strong', p.name), h('span', (p.signed ? (p.signer ? `Signed by ${p.signer}.` : 'Signed.') : 'Unsigned.') + (p.folder ? ` Ran from ${p.folder}.` : ''))));
+    if (p) fill(prog, tile(ic, c, 't-lg', { live: true }), h('div', h('strong', p.name), h('span', (p.signed ? (p.signer ? `Signed by ${p.signer}.` : 'Signed.') : 'Unsigned.') + (p.folder ? ` Ran from ${p.folder}.` : '') + payloadWords(p.payload))));
 
     // did it take real data?
     const r = a.report; let tn = 'info', body = null, vicon = 'ask';
