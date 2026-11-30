@@ -53,12 +53,12 @@ func TestMain(m *testing.M) {
 			} else {
 				c.Close()
 			}
-			os.WriteFile(os.Getenv("ABA_MARKER"), []byte(fmt.Sprintf("%s %d", out, i)), 0o666)
+			writeMarker(os.Getenv("ABA_MARKER"), fmt.Sprintf("%s %d", out, i))
 			time.Sleep(100 * time.Millisecond)
 		}
 	case "tick":
 		for i := 0; ; i++ {
-			os.WriteFile(os.Getenv("ABA_MARKER"), []byte(strconv.Itoa(i)), 0o666)
+			writeMarker(os.Getenv("ABA_MARKER"), strconv.Itoa(i))
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
@@ -136,6 +136,15 @@ func helper(t *testing.T, cred *syscall.Credential, mode, path, marker string, d
 func read(p string) string {
 	b, _ := os.ReadFile(p)
 	return string(b)
+}
+
+// writeMarker replaces a helper's marker file whole (a new file renamed over
+// it): rewritten in place, a read between the truncate and the write saw ""
+// (TestCutOffProgram failed on CI "before anything is cut off" that way).
+func writeMarker(path, s string) {
+	if os.WriteFile(path+".part", []byte(s), 0o666) == nil {
+		os.Rename(path+".part", path)
+	}
 }
 
 func waitFor(d time.Duration, cond func() bool) bool {
