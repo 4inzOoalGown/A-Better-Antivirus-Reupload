@@ -769,8 +769,16 @@ func Checklist(a *Alert) []string {
 			platform.CleanupStep,
 		}
 	}
-	if a.Process != nil && a.Process.SHA256 != "" {
-		steps = append(steps, "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/"+a.Process.SHA256)
+	switch p := a.Process; {
+	case p != nil && p.Hosted.File() && p.Hosted.SHA256 != "":
+		// A host program's own file is Windows': what it ran is the one to look up.
+		n := p.Hosted.Noun()
+		if n != "DLL" {
+			n = strings.ToLower(n)
+		}
+		steps = append(steps, "Look the "+n+" it ran up on VirusTotal from another device: https://www.virustotal.com/gui/file/"+p.Hosted.SHA256)
+	case p != nil && p.SHA256 != "":
+		steps = append(steps, "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/"+p.SHA256)
 	}
 	return steps
 }

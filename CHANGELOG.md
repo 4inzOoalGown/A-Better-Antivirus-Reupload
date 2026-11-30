@@ -16,6 +16,8 @@
 - **The whole chain that started it** ("Started by: explorer.exe → avscanner.exe (pid 812) → rundll32.exe"), and
   who signed each. When a security company signed the program, what it ran or what started it, the report says so
   plainly: an antivirus scanning a file can trip a bait this way. ABA trusts nothing for it; you decide.
+- The checklist's VirusTotal step and `aba export-ioc` (new `payload`) use the fingerprint of the DLL or script it
+  ran, not Windows' own rundll32.exe.
 - `aba alerts show <id> --json` now gives the whole alert. The app's read model has `program.payload`,
   `program.modules`, `program.startChain` and `program.security` (CONTRACT.md).
 

@@ -50,3 +50,22 @@ func TestProgramLinesHostProgram(t *testing.T) {
 		t.Errorf("one parent:\n%s", got)
 	}
 }
+
+// The shareable record and the checklist point at what a host program ran.
+func TestHostProgramIOCAndChecklist(t *testing.T) {
+	a := &alerts.Alert{Kind: alerts.KindRead, Tier: "critical", Process: &alerts.Process{Image: `C:\Windows\System32\rundll32.exe`, SHA256: "aaaa",
+		Signature: provenance.Result{Valid: true, Signer: "Microsoft Windows"},
+		Hosted:    &alerts.Hosted{Kind: "dll", Path: `C:\Users\bob\Downloads\x\helper.dll`, SHA256: "bbbb", Signature: &provenance.Result{}}}}
+	ioc := MakeIOC(a, `C:\Users\bob`)
+	if ioc.Payload == nil || ioc.Payload.SHA256 != "bbbb" || ioc.Payload.Path != `~\Downloads\x\helper.dll` || ioc.File.SHA256 != "aaaa" {
+		t.Fatalf("ioc = %+v / %+v", ioc.File, ioc.Payload)
+	}
+	steps := alerts.Checklist(a)
+	if last := steps[len(steps)-1]; !strings.Contains(last, "Look the DLL it ran up on VirusTotal") || !strings.HasSuffix(last, "/bbbb") {
+		t.Errorf("last step = %q", last)
+	}
+	a.Process.Hosted.Bait = "desktop-passwords" // never looked at: no lookup either
+	if ioc := MakeIOC(a, ""); ioc.Payload != nil {
+		t.Error("a bait was shared as the payload")
+	}
+}
