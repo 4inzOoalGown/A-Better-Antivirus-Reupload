@@ -103,7 +103,8 @@ func (s *Source) Snapshot() *Snapshot {
 	out.Preset = presetView(cfg)
 	out.Traps = Traps{Baits: out.Baits.Total, Instant: cfg.InstantFreeze, Recorder: !cfg.NoRecorder,
 		Clipboard: Switchable{On: cfg.ClipboardBait, Supported: s.ClipboardSupported},
-		Miners:    Switchable{On: cfg.MinerTrap, Supported: s.MinersSupported}, NetShield: s.netShieldSummary()}
+		Miners:    Switchable{On: cfg.MinerTrap, Supported: s.MinersSupported}, NetShield: s.netShieldSummary(),
+		Undo: Switchable{On: cfg.Undo.On, Supported: undoSupport{s.UndoSupported}.Supported() == nil}}
 	out.Update = s.updateView()
 	out.Waiting, out.RecentQuiet, out.Frozen = []AlertRow{}, []AlertRow{}, []FrozenItem{}
 	for _, f := range st.Frozen {

@@ -135,6 +135,8 @@ type Traps struct {
 	Clipboard Switchable       `json:"clipboard"`
 	Miners    Switchable       `json:"miners"`
 	NetShield NetShieldSummary `json:"netshield"`
+	// Undo is ransomware undo (Settings has the rest).
+	Undo Switchable `json:"undo"`
 }
 
 // Switchable is a trap that may not exist on this system.

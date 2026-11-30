@@ -829,6 +829,23 @@ html[data-still] .rt-line path{stroke-dashoffset:0}
 .uh-list li{display:flex;gap:16px;align-items:flex-start}
 .uh-list b{display:block;font:600 18px var(--disp)}.uh-list p{color:var(--ink2);font-size:14px;margin-top:3px}
 
+/* Ransomware undo */
+.r-undo .ud-top{display:flex;gap:16px;align-items:flex-start;margin-bottom:12px}
+.r-undo .ud-top p{color:var(--ink2);font-size:15px}
+.ud-done{color:var(--green)!important;display:flex;gap:8px;align-items:center;margin-top:6px}
+.ud-sum{font:600 18px var(--disp);display:flex;gap:8px;align-items:center;margin:8px 0}
+.ud-note{display:flex;gap:8px;align-items:flex-start;color:var(--amber);font-size:14px;margin:4px 0}
+.ud-files{max-height:260px;overflow-y:auto;scrollbar-width:thin}
+.ud-files li{overflow-wrap:anywhere}
+.ud-files small{color:var(--ink3)}
+.ud-btns{display:flex;gap:10px;margin-top:14px}
+.ud-un{display:flex;gap:10px;align-items:center;margin-top:8px;font-size:14px}
+.ud-disk{font-size:14.5px;color:var(--ink3);margin-top:6px}
+.s-undo .sp-problem{position:static;box-shadow:none;margin-top:14px}
+.ud-sets{display:flex;flex-direction:column;gap:14px;margin-top:24px}
+.ud-set{display:flex;align-items:center;gap:18px}
+.ud-set h4{width:170px;flex:none;font:600 15px var(--disp);color:var(--ink2)}
+
 /* Upkeep */
 .s-doctor{left:48px;top:126px;width:810px;height:470px;display:flex;flex-direction:column}
 .dc-top{display:flex;gap:16px;align-items:center}
