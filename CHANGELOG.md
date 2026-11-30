@@ -25,14 +25,21 @@
   restored one as "(damaged copy)", your own changes from before it started or after it was stopped are left alone,
   and the encrypted copies and the ransom note are listed for you to delete. `aba undo preview|restore <alert>`
   in the terminal (`--path`, `--from`), `aba undo list`.
-- **Off until you turn it on** (it uses disk space): the welcome tour, the "What's new" card, Settings › Undo,
-  `aba undo on`, Setup's `/UNDO=1`, `aba install --undo`, the terminal setup. Defaults: a copy every 4 hours, kept 3
-  days (a Mac: a day, macOS's limit), at most 10% of the disk, none while less than 10% is free; all changeable.
+- **Off until you turn it on yourself** (it uses disk space): Settings › Undo or `aba undo on`. Nothing offers it or
+  turns it on for you: the welcome tour and the terminal setup don't ask, and the "What's new" card only says it
+  exists and opens Settings › Undo. For IT, Setup's `/UNDO=1` (`aba install --undo`) is an explicit opt-in.
+  Defaults: a copy every 4 hours, kept 3 days (a Mac: a day, macOS's limit), ABA's copies at most 3% of the disk
+  (Windows; 2, 3 or 5%), none while less than 10% is free; all changeable.
 - **Only ABA's own copies are ever deleted**, known by ID and kept in a journal: System Restore points, Time Machine
   and backup programs' copies are never touched. Turned off, ABA's copies age out by themselves and ABA warns that
   undo went off (whatever turned it off can't take the copies along); uninstalling deletes them. Windows' shadow
-  storage limit is only raised to the cap, follows it, never goes below what it was or what the copies hold, is left
-  alone once an administrator changes it, and is put back afterwards. ABA's cap counts only its own share.
+  storage limit, shared with System Restore, is never made smaller than what the person, System Restore or Windows
+  had set: ABA raises it by its own cap (so its copies never push restore points out; this includes a limit
+  already above the cap, such as an administrator's 12 %, which becomes 15 %), leaves an unlimited one alone, lowers
+  what it raised only when the copies fit well under the new limit (Windows would delete copies otherwise), leaves
+  it once an administrator changes it, and puts it back only once ABA's last copy on that disk is gone (turned off,
+  ABA's copies stay up to 3 days, and the limit with them) and the copies left fit well under it. If ABA's state
+  can't be read or saved, the limit isn't touched. ABA's cap counts only its own share.
 - After a catch, the copy its restore would use is kept 14 days whatever the "keep" setting; after a stealer's catch
   one more copy is taken (ransomware often comes second). If ABA's copies vanish without ABA (ransomware with
   administrator rights deletes them first), a critical alert says so at once; Windows dropping them itself (a full

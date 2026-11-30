@@ -56,7 +56,6 @@ export function createHome(app) {
     if (left.includes('phone') && !app.phoneOn()) { w.push(t('setup.phone')); plural = true; }
     const both = ['clipboard', 'miners'].filter(it => left.includes(it) && tr[it].supported && !tr[it].on);
     if (both.length) { w.push(both.length === 2 ? t('setup.twoTraps') : both[0] === 'clipboard' ? t('setup.clipboard') : t('setup.miners')); plural = plural || both.length === 2; }
-    if (left.includes('undo') && tr.undo && tr.undo.supported && !tr.undo.on) w.push(t('setup.undo'));
     if (left.includes('netshield') && tr.netshield.supported && !tr.netshield.on) w.push(t('setup.netshield'));
     if (!w.length) return null;
     const one = w.length === 1 && !plural;

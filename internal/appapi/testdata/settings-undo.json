@@ -228,7 +228,7 @@
     "on": true,
     "everyHours": 4,
     "keepDays": 3,
-    "capPercent": 10,
+    "capPercent": 3,
     "copies": 3,
     "held": 2,
     "newest": "2026-11-27T13:40:00Z",
@@ -258,10 +258,9 @@
         7
       ],
       "capPercent": [
-        10,
-        5,
-        15,
-        20
+        3,
+        2,
+        5
       ]
     }
   }

@@ -27,7 +27,7 @@ func cp(id string, at time.Time) config.UndoCopy {
 
 func TestDue(t *testing.T) {
 	p := PolicyOf(config.Undo{On: true})
-	if p.Every != 4*time.Hour || p.CapPercent != 10 {
+	if p.Every != 4*time.Hour || p.CapPercent != 3 {
 		t.Fatalf("defaults: %+v", p)
 	}
 	if !Due(p, nil, "C", t0) {
@@ -46,7 +46,7 @@ func TestDue(t *testing.T) {
 	if !Due(p, []config.UndoCopy{cp("a", t0.Add(48*time.Hour))}, "C", t0) {
 		t.Error("from the future (clock put back): due")
 	}
-	if got := PolicyOf(config.Undo{EveryHours: 3, KeepDays: 9, CapPercent: 50}); got.Every != 4*time.Hour || got.CapPercent != 10 {
+	if got := PolicyOf(config.Undo{EveryHours: 3, KeepDays: 9, CapPercent: 50}); got.Every != 4*time.Hour || got.CapPercent != 3 {
 		t.Errorf("unknown choices fall back to the defaults: %+v", got)
 	}
 }
@@ -56,10 +56,10 @@ func TestRoom(t *testing.T) {
 	if why := Room(p, Space{Total: 1000, Free: 99}); !strings.Contains(why, "free") {
 		t.Errorf("under the floor: %q", why)
 	}
-	if why := Room(p, Space{Total: 1000, Free: 500, Known: true, Used: 100}); !strings.Contains(why, "limit") {
+	if why := Room(p, Space{Total: 1000, Free: 500, Known: true, Used: 30}); !strings.Contains(why, "limit") {
 		t.Errorf("at the cap: %q", why)
 	}
-	if why := Room(p, Space{Total: 1000, Free: 500, Known: true, Used: 50}); why != "" {
+	if why := Room(p, Space{Total: 1000, Free: 500, Known: true, Used: 20}); why != "" {
 		t.Errorf("room: %q", why)
 	}
 }
@@ -129,14 +129,14 @@ func TestHold(t *testing.T) {
 // ABA's cap counts only ABA's share: System Restore's copies (the baseline
 // before ABA had any) don't starve it.
 func TestRoomCountsOnlyABA(t *testing.T) {
-	p := PolicyOf(config.Undo{On: true})
-	sp := Space{Total: 1000, Free: 500, Known: true, Used: 150, Others: 120}
+	p := PolicyOf(config.Undo{On: true}) // 3%
+	sp := Space{Total: 1000, Free: 500, Known: true, Used: 145, Others: 120}
 	if why := Room(p, sp); why != "" {
-		t.Errorf("ABA uses 30 of 1000: %q", why)
+		t.Errorf("ABA uses 25 of 1000: %q", why)
 	}
-	sp.Used = 230
+	sp.Used = 150
 	if why := Room(p, sp); why == "" {
-		t.Error("ABA uses 110 of 1000: over its 10%")
+		t.Error("ABA uses 30 of 1000: at its 3%")
 	}
 	own := []config.UndoCopy{cp("a", t0.Add(-3*time.Hour)), cp("b", t0.Add(-time.Hour))}
 	if d := Prune(p, own, "C", Space{Total: 1000, Free: 500, Known: true, Used: 150, Others: 120}, t0); len(d) != 0 {
@@ -587,35 +587,56 @@ func TestRestoreRootSwapped(t *testing.T) {
 
 func TestFitLimit(t *testing.T) {
 	const G = int64(1) << 30
-	want := 6 * G // 10% of 60 GB
-	sp := func(used, max int64) Space { return Space{Known: true, Total: 60 * G, Used: used, Max: max} }
-	// First look, smaller than the cap (System Restore's own): raised, and
+	const total = 100 * G
+	want := 3 * G // the default, 3% of 100 GB
+	sp := func(used, max int64) Space { return Space{Known: true, Total: total, Used: used, Max: max} }
+	// First look, a maximum there already (System Restore's 5%): raised by
+	// ABA's cap, so ABA's copies never push System Restore's points out;
 	// what it was remembered.
-	if tg, ch, r := FitLimit(nil, sp(G/2, G), want); !ch || tg != want || r.Before != G || r.Set != want {
+	if tg, ch, r := FitLimit(nil, sp(2*G, 5*G), want); !ch || tg != 8*G || r.Before != 5*G || r.Set != 8*G || r.Created {
 		t.Fatalf("raise: %d %v %+v", tg, ch, r)
 	}
-	// Bigger or unlimited: left alone, and remembered as it is.
-	if _, ch, r := FitLimit(nil, sp(G, 9*G), want); ch || r == nil || r.Before != 9*G || r.Set != 9*G {
-		t.Fatalf("bigger: %v %+v", ch, r)
+	// One bigger than the cap is raised too (never lowered): 10% -> 13%.
+	if tg, ch, r := FitLimit(nil, sp(G, 10*G), want); !ch || tg != 13*G || r.Before != 10*G {
+		t.Fatalf("bigger: %d %v %+v", tg, ch, r)
 	}
-	if _, ch, r := FitLimit(&config.UndoStorage{Before: Unlimited, Set: Unlimited}, sp(G, Unlimited), want); ch || r.Theirs {
-		t.Fatal("unlimited")
+	// Unlimited, or half the disk or more: left alone, remembered as it is.
+	for _, m := range []int64{Unlimited, total / 2, total} {
+		if _, ch, r := FitLimit(nil, sp(G, m), want); ch || r == nil || r.Before != m || r.Set != m {
+			t.Fatalf("%d: %v %+v", m, ch, r)
+		}
+		if _, ch, r := FitLimit(&config.UndoStorage{Before: m, Set: m}, sp(G, m), want); ch || r.Theirs {
+			t.Fatalf("%d again: changed", m)
+		}
 	}
-	rec := &config.UndoStorage{Before: G, Set: want}
-	// The cap lowered: down to it, never below what it was before ABA, never
-	// below what the copies hold.
-	if tg, ch, r := FitLimit(rec, sp(G/2, want), 3*G); !ch || tg != 3*G || r.Set != 3*G || r.Before != G {
+	// No shadow storage before ABA's first copy (Windows made it with its
+	// own default, 10% in the lab): ABA's, set to the cap right after.
+	created := &config.UndoStorage{Created: true, Set: 10 * G}
+	if tg, ch, r := FitLimit(created, sp(G/10, 10*G), want); !ch || tg != want || r.Set != want || !r.Created {
+		t.Fatalf("created: %d %v %+v", tg, ch, r)
+	}
+	rec := &config.UndoStorage{Before: 5 * G, Set: 8 * G}
+	// The cap lowered (5% -> 2%): Before plus the new cap, never below
+	// Before, and only while the copies hold well under it.
+	if tg, ch, r := FitLimit(rec, sp(4*G, 8*G), 2*G); !ch || tg != 7*G || r.Set != 7*G || r.Before != 5*G {
 		t.Fatalf("lower: %d %v %+v", tg, ch, r)
 	}
-	if tg, ch, _ := FitLimit(rec, sp(G/2, want), G/2); !ch || tg != G {
-		t.Fatalf("not below before: %d %v", tg, ch)
+	if _, ch, _ := FitLimit(rec, sp(7*G, 8*G), 2*G); ch {
+		t.Fatal("lowered below what the copies hold")
 	}
-	if _, ch, _ := FitLimit(rec, sp(4*G, want), 3*G); ch {
-		t.Fatal("below what it holds")
+	if _, ch, _ := FitLimit(rec, sp(7*G-total/200+1, 8*G), 2*G); ch {
+		t.Fatal("lowered to within the margin of what the copies hold")
 	}
-	// The cap raised: up, Before kept.
-	if tg, ch, r := FitLimit(rec, sp(G, want), 12*G); !ch || tg != 12*G || r.Before != G {
+	if _, ch, _ := FitLimit(rec, sp(7*G-total/200, 8*G), 2*G); !ch {
+		t.Fatal("not lowered with the margin free")
+	}
+	// The cap raised: up at once, whatever the copies hold, Before kept.
+	if tg, ch, r := FitLimit(rec, sp(8*G, 8*G), 5*G); !ch || tg != 10*G || r.Before != 5*G {
 		t.Fatalf("raise again: %d %v %+v", tg, ch, r)
+	}
+	// As it should be: nothing to do.
+	if _, ch, _ := FitLimit(rec, sp(G, 8*G), want); ch {
+		t.Fatal("changed for nothing")
 	}
 	// An administrator lowered it since: theirs, and never raised again.
 	_, ch, r := FitLimit(rec, sp(G/2, 2*G), want)
@@ -629,19 +650,63 @@ func TestFitLimit(t *testing.T) {
 		t.Fatal("theirs is never put back")
 	}
 	// Putting it back.
-	if ok, why := LimitBack(*rec, sp(G/2, want)); !ok || why != nil {
+	if ok, why := LimitBack(*rec, sp(4*G, 8*G)); !ok || why != nil {
 		t.Fatal("back")
 	}
-	if ok, why := LimitBack(*rec, sp(2*G, want)); ok || why != ErrStorageGrew {
+	if ok, why := LimitBack(*rec, sp(6*G, 8*G)); ok || why != ErrStorageGrew {
 		t.Fatal("grew")
 	}
-	if ok, _ := LimitBack(*rec, sp(G/2, 8*G)); ok {
+	if ok, _ := LimitBack(*rec, sp(G/2, 9*G)); ok {
 		t.Fatal("changed since")
 	}
 	if ok, _ := LimitBack(config.UndoStorage{Created: true, Set: want}, sp(0, want)); ok {
 		t.Fatal("none before")
 	}
-	if ok, _ := LimitBack(config.UndoStorage{Before: 9 * G, Set: 9 * G}, sp(0, 9*G)); ok {
+	if ok, _ := LimitBack(config.UndoStorage{Before: Unlimited, Set: Unlimited}, sp(0, Unlimited)); ok {
 		t.Fatal("left alone: nothing to put back")
+	}
+}
+
+// Someone who turned undo on when the default was 10% (zero in their
+// config) gets 3% from the next check, and nothing of anyone's is deleted
+// for it: the maximum ABA raised comes down only as far as Before plus 3%,
+// and only once the copies hold well under that. An explicit earlier
+// choice (10, 15, 20) is kept.
+func TestCapLoweredFromTheOldDefault(t *testing.T) {
+	const G = int64(1) << 30
+	const total = 100 * G
+	if got := (config.Undo{On: true}).Cap(); got != 3 {
+		t.Fatalf("default cap %d%%, want 3%%", got)
+	}
+	for _, c := range []struct{ set, want int }{{0, 3}, {2, 2}, {3, 3}, {5, 5}, {10, 10}, {15, 15}, {20, 20}, {7, 3}, {-1, 3}} {
+		if got := (config.Undo{CapPercent: c.set}).Cap(); got != c.want {
+			t.Errorf("cap %d: %d, want %d", c.set, got, c.want)
+		}
+	}
+	want := total / 100 * int64((config.Undo{}).Cap())
+	sp := func(used, max int64) Space { return Space{Known: true, Total: total, Used: used, Max: max} }
+	// Raised from System Restore's 5% to the old 10% cap, copies holding 9%:
+	// left as it is (it would delete copies), whatever the check.
+	old := &config.UndoStorage{Before: 5 * G, Set: 10 * G}
+	if _, ch, _ := FitLimit(old, sp(9*G, 10*G), want); ch {
+		t.Fatal("lowered below what the copies hold")
+	}
+	// Once ABA's own pruning got them under: down to 5% + 3%.
+	if tg, ch, r := FitLimit(old, sp(5*G, 10*G), want); !ch || tg != 8*G || r.Before != 5*G {
+		t.Fatalf("down: %d %v %+v", tg, ch, r)
+	}
+	// Created by ABA's first copy and fitted to the old 10%: down to 3% once
+	// the copies hold under 2.5%.
+	made := &config.UndoStorage{Created: true, Set: 10 * G}
+	if _, ch, _ := FitLimit(made, sp(3*G, 10*G), want); ch {
+		t.Fatal("created: lowered too soon")
+	}
+	if tg, ch, _ := FitLimit(made, sp(2*G, 10*G), want); !ch || tg != want {
+		t.Fatalf("created: %d %v", tg, ch)
+	}
+	// Left alone under the old rule because it was 12% already: now raised
+	// by the cap (never lowered).
+	if tg, ch, _ := FitLimit(&config.UndoStorage{Before: 12 * G, Set: 12 * G}, sp(G, 12*G), want); !ch || tg != 15*G {
+		t.Fatalf("left alone before: %d %v", tg, ch)
 	}
 }
