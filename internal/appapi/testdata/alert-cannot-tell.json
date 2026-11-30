@@ -124,14 +124,16 @@
         "offsetMs": 0,
         "kind": "bait",
         "label": "Opened the Discord login bait",
-        "bad": false
+        "bad": false,
+        "bait": "Discord login"
       },
       {
         "at": "2026-11-26T22:15:30Z",
         "offsetMs": 120,
         "kind": "frozen",
         "label": "Frozen",
-        "bad": false
+        "bad": false,
+        "what": "frozen"
       }
     ],
     "reads": [],

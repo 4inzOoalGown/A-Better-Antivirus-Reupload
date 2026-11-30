@@ -106,7 +106,8 @@ build), `lastCheck`, `lastResult` (words), `updatedAt`.
 (`info|warn|critical`), `outcome` (below), `program` (file name, "" for an
 alert about ABA itself), `title` (ABA's full title), `line` (one short
 sentence: "Stealer. Opened the Discord login bait."), `bait` (first bait's
-label), `icon` (`stealer|miner|clipper|trusted|quiet|test|system`), `test`.
+label), `access` (what was done to it: `read|delete|write|swap|mine`; the
+page writes `line` in the app's language from it), `icon` (`stealer|miner|clipper|trusted|quiet|test|system`), `test`.
 
 `outcome`: `frozen` (frozen now, waiting), `cut-off` (internet cut, not
 frozen, waiting), `killed`, `trusted` ("It's mine"), `resumed` (let run once,

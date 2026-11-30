@@ -43,6 +43,14 @@ type Info struct {
 	// WhatsNew is the "What's new" card's items (package whatsnew, from
 	// ABA's service); WhatsNewSeen says they were shown.
 	WhatsNew []whatsnew.Item `json:"whatsNew"`
+	// Prefs: the theme, language and text size picked in Settings ›
+	// Display; Lang the language the app speaks now (the picked one, or
+	// the system's if ABA has it).
+	Prefs Prefs  `json:"prefs"`
+	Lang  string `json:"lang"`
+	// SystemTheme: the system's light or dark where the page can't tell
+	// (Linux: WebKitGTK may not follow the desktop's setting).
+	SystemTheme string `json:"systemTheme,omitempty"`
 	// OS is "darwin" or "linux": the page's wording and paths follow it.
 	OS string `json:"os"`
 	// Service: why ABA's service didn't answer ("" when it did).
@@ -60,7 +68,11 @@ func (p *API) Info() Info {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	in := Info{Mode: a.mode, Elevated: a.mode == "full", Version: a.version, Alert: a.alert, Runtime: engineName(),
-		Guard: a.guard.status(), Selftest: a.selftest, Tour: []string{}, WhatsNew: []whatsnew.Item{}, OS: goruntime.GOOS}
+		Guard: a.guard.status(), Selftest: a.selftest, Tour: []string{}, WhatsNew: []whatsnew.Item{}, OS: goruntime.GOOS,
+		Prefs: a.looks.prefs(), Lang: a.looks.lang()}
+	if goruntime.GOOS == "linux" {
+		in.SystemTheme = a.looks.theme
+	}
 	if a.serviceErr != nil {
 		in.Service = a.serviceErr.Error()
 	}
@@ -75,6 +87,13 @@ func (p *API) Info() Info {
 		}
 	}
 	return in
+}
+
+// SetPrefs keeps the page's look (Settings › Display) in the person's own
+// settings folder: the app runs as them, so whatever it writes there they
+// could have written themselves.
+func (p *API) SetPrefs(theme, lang string, zoom int) PrefsResult {
+	return p.a.looks.set(theme, lang, zoom, true)
 }
 
 func (p *API) raw(op, id string) (json.RawMessage, error) {
