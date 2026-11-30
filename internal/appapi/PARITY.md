@@ -73,7 +73,7 @@ command line (where any program on the PC can read them).
 | `aba undo now` | `Settings().undo.newest` | `undo-now` | |
 | `aba undo set --every/--keep/--cap` | `Settings().undo.everyHours`, `.keepDays`, `.capPercent` | `undo-every` / `undo-keep` / `undo-cap` | |
 | `aba undo preview <alert>` | `Alert().undo` | `undo-preview` (id: the alert) | the report's "Undo the damage" |
-| `aba undo restore <alert> [--unsure]` | `Alert().undo.restored` | `undo-restore` (id: the alert, arg `""`/`unsure`) | `--path` and `--from` are terminal only |
+| `aba undo restore <alert> [--plan <digest>] [--unsure]` | `Alert().undo.restored` | `undo-restore` (id: the alert, arg the preview's digest, `,unsure`) | `--path` and `--from` are terminal only |
 | `aba undo list` | | | terminal only (every copy on the disk, ABA's and the system's) |
 | `aba update` | `Settings().update` | `update` | |
 | `aba update --check` | | `update-check` | |

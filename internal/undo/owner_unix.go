@@ -10,7 +10,7 @@ import (
 // sameAs gives dst (a file or folder ABA just made) src's owner and
 // permissions (and on a Mac its extended attributes: Finder tags and the
 // like), through the open files, never the paths.
-func sameAs(dst, src *os.File, _ Meta) error {
+func sameAs(dst, src *os.File, _ string) error {
 	fi, err := src.Stat()
 	if err != nil {
 		return nil

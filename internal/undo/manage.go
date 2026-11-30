@@ -767,7 +767,9 @@ func PlanFor(sys System, cfg *config.Config, st *config.State, req Request) (*Pl
 		return c, rd
 	}
 	bait := BaitTest(st)
-	MakePlan(Input{Roots: roots, Skip: skip, Bait: bait, BaitIDs: BaitIDs(st), BaitPaths: BaitPaths(st), From: p.From, To: p.To, Manual: p.Manual, Only: req.Only, Open: open}, p)
+	prof := filepath.Clean(cfg.User.Profile)
+	moved := func(root string) bool { return !strings.EqualFold(filepath.Clean(root), prof) }
+	MakePlan(Input{Roots: roots, Person: cfg.User.SID, Moved: moved, Skip: skip, Bait: bait, BaitIDs: BaitIDs(st), BaitPaths: BaitPaths(st), From: p.From, To: p.To, Manual: p.Manual, Only: req.Only, Open: open}, p)
 	if len(p.Copies) == 0 {
 		op.Close()
 		if len(failed) > 0 {

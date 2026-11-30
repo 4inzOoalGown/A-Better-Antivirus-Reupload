@@ -114,7 +114,7 @@ test('undo: after a ransomware catch, the report previews what it changed, then 
   assert.match(await dlg.innerText(), /Restore 12 files\?[\s\S]*\(damaged copy\)[\s\S]*Nothing is overwritten/);
   await dlg.getByRole('button', { name: 'Restore them' }).click();
   await o.page.waitForFunction(() => /Restored 12 files\./.test(document.querySelector('.r-undo')?.innerText || ''));
-  assert.deepEqual(await o.calls(['Act']), ['Act undo-preview 20261127-134109-5e21', 'Act undo-restore 20261127-134109-5e21']);
+  assert.deepEqual(await o.calls(['Act']), ['Act undo-preview 20261127-134109-5e21', 'Act undo-restore 20261127-134109-5e21 ' + plan.digest]);
   await o.done();
 });
 
@@ -129,7 +129,7 @@ test('undo: "Also restore these" sends unsure; a path a program chose is shown a
   await panel.getByRole('button', { name: 'Restore these files' }).click();
   await o.page.getByRole('dialog').getByRole('button', { name: 'Restore them' }).click();
   await o.page.waitForFunction(() => /Restored 13 files\./.test(document.querySelector('.r-undo')?.innerText || ''));
-  assert.deepEqual((await o.calls(['Act'])).slice(-1), ['Act undo-restore 20261127-134109-5e21 unsure']);
+  assert.deepEqual((await o.calls(['Act'])).slice(-1), ['Act undo-restore 20261127-134109-5e21 ' + plan.digest + ',unsure']);
   await o.done();
 });
 

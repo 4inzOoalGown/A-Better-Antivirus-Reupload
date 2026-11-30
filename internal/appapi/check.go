@@ -229,6 +229,9 @@ func actionsFlag(what string, acts []string) (string, error) {
 }
 
 // prepareMore checks and builds the actions of PARITY.md.
+// digestRe: a plan digest (undo.Plan.Digest).
+var digestRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
 func prepareMore(kind, id, arg string, ex Exists) (args []string, stdin []byte, err error) {
 	alert := func() error {
 		if !ValidAlertID(id) {
@@ -524,13 +527,16 @@ func prepareMore(kind, id, arg string, ex Exists) (args []string, stdin []byte, 
 			}
 			return []string{"undo", "preview", "--", id}, nil, nil
 		}
-		switch arg {
-		case "":
-			return []string{"undo", "restore", "--", id}, nil, nil
-		case "unsure":
-			return []string{"undo", "restore", "--unsure", "--", id}, nil, nil
+		// arg: the preview's digest, and ",unsure" to also restore those.
+		digest, extra, _ := strings.Cut(arg, ",")
+		if !digestRe.MatchString(digest) || (extra != "" && extra != "unsure") {
+			return nil, nil, fmt.Errorf("undo-restore takes the preview's digest (and ,unsure), not %q", arg)
 		}
-		return nil, nil, fmt.Errorf("undo-restore takes \"\" or unsure, not %q", arg)
+		args := []string{"undo", "restore", "--plan=" + digest}
+		if extra == "unsure" {
+			args = append(args, "--unsure")
+		}
+		return append(args, "--", id), nil, nil
 	case ActUninstall:
 		switch {
 		case id != "":

@@ -143,6 +143,7 @@ func undoCmd() *cobra.Command {
 		c.Flags().String("from", "", "restore from this copy (see aba undo list) instead of the automatic choice")
 		if restore {
 			c.Flags().Bool("unsure", false, "also restore the files that changed while it ran without looking encrypted")
+			c.Flags().String("plan", "", "the preview's digest: restore only if a fresh look finds exactly that (the app passes it)")
 		}
 		return c
 	}
@@ -374,6 +375,12 @@ func undoPlan(cmd *cobra.Command, args []string, restore bool) error {
 		return nil
 	}
 	unsure, _ := cmd.Flags().GetBool("unsure")
+	// The restore is the preview it was asked from: if a fresh look finds
+	// anything different (a file, a folder, the copy), nothing is done.
+	if want, _ := cmd.Flags().GetString("plan"); want != "" && want != plan.Digest {
+		setDetails(plan)
+		return exitf("your files changed since the preview, so nothing was restored: look again (aba undo preview), then restore")
+	}
 	n := plan.Counts.Restore
 	if unsure {
 		n += plan.Counts.Unsure
@@ -393,7 +400,7 @@ func undoPlan(cmd *cobra.Command, args []string, restore bool) error {
 		}
 	}
 	last := time.Time{}
-	out := undo.Restore(plan, undo.Env{Roots: opened.Roots, Readers: opened.Readers, Bait: undoBait(st), Unsure: unsure,
+	out := undo.Restore(plan, undo.Env{Person: cfg.User.SID, Readers: opened.Readers, Bait: undoBait(st), Unsure: unsure,
 		Progress: func(done, total int) {
 			if time.Since(last) > 2*time.Second || done == total {
 				last = time.Now()

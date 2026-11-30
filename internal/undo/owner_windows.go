@@ -11,18 +11,21 @@ import (
 
 var privOnce sync.Once
 
-// sameAs gives dst (a file or folder ABA just made) src's owner: the
-// person, not the administrator who ran the restore. It goes through the
-// open handle, never the path.
-func sameAs(dst, src *os.File, _ Meta) error {
+// sameAs makes dst (a file or folder ABA just made) the person's (sid),
+// not the administrator's who ran the restore; without a person, the copy's
+// owner. Its permissions are what its folder passes on. Through the open
+// handle, never the path.
+func sameAs(dst, src *os.File, person string) error {
 	privOnce.Do(func() { enablePrivilege("SeRestorePrivilege") })
-	sd, err := windows.GetSecurityInfo(windows.Handle(src.Fd()), windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	owner, err := windows.StringToSid(person)
 	if err != nil {
-		return nil // unknown: it stays the restorer's
-	}
-	owner, _, err := sd.Owner()
-	if err != nil || owner == nil {
-		return nil
+		sd, err := windows.GetSecurityInfo(windows.Handle(src.Fd()), windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+		if err != nil {
+			return nil // unknown: it stays the restorer's
+		}
+		if owner, _, err = sd.Owner(); err != nil || owner == nil {
+			return nil
+		}
 	}
 	h, _, e := procReOpenFile.Call(dst.Fd(), windows.WRITE_OWNER|windows.READ_CONTROL,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, windows.FILE_FLAG_BACKUP_SEMANTICS)

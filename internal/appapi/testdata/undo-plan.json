@@ -189,5 +189,12 @@
     "skipped": 0
   },
   "notes": [],
-  "scanned": 103
+  "scanned": 103,
+  "roots": [
+    {
+      "path": "C:\\Users\\sam",
+      "id": "6330a1b200050000000a41c7"
+    }
+  ],
+  "digest": "4be1d0c7a93f2e86b5d41f0a6c9e3b72d8a5f1c06e4b9d3a7f2c8e1b5d0a6c94"
 }
