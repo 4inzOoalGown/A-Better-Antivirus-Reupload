@@ -390,6 +390,72 @@ approve them in System Settings).
   network). Noted; not handled.
 - Programs that hard-code a DNS server or connect by IP address.
 
+## VPNs
+
+The rule: with a VPN connected, NetShield asks the servers the system itself
+would ask (the VPN's, in a full tunnel), blocks what's on the lists, and
+never sends a question outside the tunnel that the VPN alone wouldn't have.
+Where it can't filter without fighting the VPN (another program in charge of
+all of DNS, or a Windows kill switch that lets DNS reach only the VPN's
+server), it stands back, says why (app, `aba netshield status`,
+`aba doctor`), and is back within 5 seconds of the VPN disconnecting.
+
+Tested 30 Nov 2026 with real VPN software against a VPN server of our own in
+the lab (Ubuntu VM: WireGuard, OpenVPN 2.6 full and split with pushed DNS,
+dnsmasq answering a private `corp.test` and forwarding the rest). Each row:
+connect; `corp.test` names (the VPN's DNS); an ad host six times
+(`0.0.0.0` each time); a public name; DNS packets on the real network card
+outside the tunnel (tcpdump / pktmon); ABA's service killed with the VPN up;
+disconnect; reconnect. "Before" is the code before these fixes.
+
+| System | VPN, mode | Before | After |
+|---|---|---|---|
+| Windows 11 | WireGuard for Windows 0.5.3, full tunnel with its kill switch ("Block untunneled traffic", on by default) | **fails**: nothing blocked, every lookup ~1 s slower, NetShield said it was on | stands back, says so; lookups fast, only to the VPN; back on disconnect |
+| Windows 11 | WireGuard, full tunnel, kill switch off | blocks; fallback list had the LAN's DNS (leak when ABA stops or the VPN's DNS is slow); blocking didn't resume for minutes after a service restart | **passes** |
+| Windows 11 | WireGuard, split tunnel (DNS + `corp.test` suffix) | blocks; `corp.test` failed for 10 minutes after a reconnect | **passes** |
+| Windows 11 | OpenVPN 2.6.15 (community, service, DCO), full tunnel with `block-outside-dns` | **fails** like WireGuard's kill switch | stands back, as above |
+| Windows 11 | OpenVPN, full tunnel without `block-outside-dns` | blocks; LAN's DNS in the fallback | **passes** |
+| Windows 11 | OpenVPN, split (`dns … resolve-domains corp.test`: an NRPT rule) | blocks; same reconnect problem | **passes** |
+| Windows 11 | Tailscale-style MagicDNS: NRPT `.ts.net` rule / "Override local DNS" `.` rule (emulated, 100.100.100.100) | split passes; `.` stands back, back up to 60 s after | split passes; `.` stands back, back within 5 s |
+| Ubuntu 24.04 (systemd 255) | wg-quick (sets `~.` on its tunnel), full and split | blocks; asked the LAN's DNS past the tunnel whenever the VPN's took 400 ms (14 packets in one test) | **passes**, 0 packets outside the tunnel, also with the VPN's DNS slowed by 600 ms |
+| Ubuntu 24.04 | `openvpn` + `update-systemd-resolved`, full tunnel | asked the LAN's DNS first: every name past the tunnel | **passes**: the VPN's DNS first (resolved itself still asks the LAN too with this script; add `dhcp-option DOMAIN-ROUTE .` to stop that) |
+| Ubuntu 24.04 | the same, split | passes | passes |
+| Ubuntu 24.04 | wg-quick / OpenVPN full tunnel + an nftables kill switch (loopback, tunnel and server only, as VPN apps make one) | — | **passes** |
+| Fedora 45 (systemd 262) | NetworkManager WireGuard, full tunnel (`~.`) | **fails**: ads blocked on the first lookup only (the VPN's cached answer won after) | **passes**, six of six blocked |
+| Fedora 45 | NetworkManager WireGuard split; NetworkManager OpenVPN full and split | passes | passes |
+| macOS 26.6 | wg-quick (wireguard-tools, `networksetup` DNS), full and split | passes | passes |
+| macOS 26.6 | OpenVPN 2.7.9 (`dns-updown`), full tunnel | **fails**: nothing blocked, NetShield said it was on | **passes** |
+| macOS 26.6 | OpenVPN 2.7.9, split | passes | passes |
+| macOS 26.6 | Tailscale-style "every name" resolver (emulated) | stands back; back up to 60 s after | stands back; back within 5 s |
+
+Everywhere: killing ABA's service with a VPN up kept lookups working
+(unfiltered, through the VPN) until it was back (Linux: about a second
+without answers while resolved restarts, as without a VPN); disconnecting
+restored the network's own DNS; uninstalling with a VPN connected left the
+VPN's DNS settings exactly as the VPN set them and nothing of ABA's.
+
+Not tested (they need accounts, licences or a person to approve a system
+extension): commercial VPN apps (NordVPN, Mullvad, Proton VPN, ExpressVPN …),
+OpenVPN Connect, Tunnelblick, the WireGuard app from the Mac App Store,
+real Tailscale, Cisco AnyConnect / GlobalProtect, IPv6 inside the tunnel.
+What they do to DNS is one of the cases above: settings on the tunnel's
+network (passes), a catch-all of their own (NetShield stands back), or a
+Windows kill switch (stands back). The one thing NetShield can't tell is a
+VPN app with its own encrypted DNS inside the app; then its check fails and
+it steps out of the way (see "fail open").
+
+**The DNS bypass list and VPN apps.** That list (off by default) blocks VPN
+providers' and proxies' sites, so a VPN app can't sign in, pick a server or
+connect while it's on; the app, `aba netshield lists`, the terminal setup and
+ABA-Setup.exe say so next to its switch. NetShield doesn't unblock the
+domains of a VPN that's connected: the lookups that break a VPN app happen
+before its tunnel exists (signing in, finding a server), nothing in a
+lookup says which app asked (on Windows every lookup comes from the DNS
+Client service), and opening the list for whatever looks like a VPN would
+open it for the very programs it's there to stop. Instead: leave it off if
+you use a VPN app, or unblock your VPN's site in one click from Lately
+blocked (it shows there, under "DNS bypass").
+
 ## App, CLI, Setup
 
 - **App**: Settings › NetShield (a tab): a hero (switch, state, today's blocks
