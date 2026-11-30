@@ -72,6 +72,9 @@ type server struct {
 	// retireLater: decoys to retire once their genuine app has closed (bait
 	// ID -> why). Their files are the app's open profile meanwhile.
 	retireLater map[string]string
+	// holds: bait opens held while the same program's first one is decided
+	// (see decideOpenOp).
+	holds openHolds
 
 	watchers // this operating system's way of noticing bait opens: service_<os>.go
 	recorderState
@@ -647,6 +650,87 @@ func (s *server) decideOpen(path string, at time.Time, pid uint32) bool {
 // for: to read the bait (OpRead), only to change it (OpWrite), or only to
 // delete it (OpDelete).
 func (s *server) decideOpenOp(path string, op detect.Op, at time.Time, pid uint32) bool {
+	// A stealer reads with several threads at once: while its first bait
+	// open is being decided (hashing it, checking its signature: up to
+	// seconds on a slow PC), its other threads open more baits. Letting those
+	// through meanwhile handed a real one (the doxbin.cy stub, lab
+	// 2026-11-30) eight more baits, wallets and seed phrases among them,
+	// before it was frozen. So they're held until that decision, and the
+	// freeze that may follow it, are done: frozen by then, the thread never
+	// gets to use what it opened.
+	first, wait, done := s.holds.begin(pid)
+	if !first {
+		timedOut := false
+		select {
+		case <-wait.done:
+		case <-time.After(holdOtherOpens):
+			timedOut = true
+		}
+		if s.holds.frozen(wait) {
+			s.log.Printf("instant: pid %d opened %s while its first bait open was being decided: held until it was frozen", pid, path)
+			return true
+		}
+		if timedOut {
+			return s.decideOpenAlone(path, op, at, pid)
+		}
+		return s.decideOpenOp(path, op, at, pid) // not frozen: this open is judged on its own
+	}
+	frozen := false
+	defer func() { done(frozen) }()
+	frozen = s.decideOpenAlone(path, op, at, pid)
+	return frozen
+}
+
+// holdOtherOpens is how long another bait open by a program is held while
+// its first one is being decided (Windows gives up on an oplock break that
+// isn't answered in about 35 s; a decision takes well under a second).
+const holdOtherOpens = 10 * time.Second
+
+// openHolds tracks, per process, the bait open being decided right now.
+type openHolds struct {
+	mu sync.Mutex
+	m  map[uint32]*openHold
+}
+
+// openHold is one decision in progress: done is closed when it ends, and
+// frozen then says whether the process was frozen.
+type openHold struct {
+	done   chan struct{}
+	frozen bool
+}
+
+// begin starts deciding about pid's open. The first caller gets first=true
+// and must call end with the outcome; while that's pending, others get
+// first=false and the hold to wait on.
+func (h *openHolds) begin(pid uint32) (first bool, wait *openHold, end func(frozen bool)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.m == nil {
+		h.m = map[uint32]*openHold{}
+	}
+	if w := h.m[pid]; w != nil {
+		return false, w, nil
+	}
+	w := &openHold{done: make(chan struct{})}
+	h.m[pid] = w
+	return true, w, func(frozen bool) {
+		h.mu.Lock()
+		w.frozen = frozen
+		delete(h.m, pid)
+		h.mu.Unlock()
+		close(w.done)
+	}
+}
+
+// frozen reports how w ended (false while it's still pending).
+func (h *openHolds) frozen(w *openHold) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return w.frozen
+}
+
+// decideOpenAlone decides one bait open by pid (see decideOpenOp).
+func (s *server) decideOpenAlone(path string, op detect.Op, at time.Time, pid uint32) bool {
 	ok, why := s.eng.DecideInstantOpWhy(pid, path, op)
 	if !ok {
 		s.log.Printf("instant: pid %d let through: %s", pid, why)
