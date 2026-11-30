@@ -83,7 +83,7 @@ export function createBaits(app) {
   // "Replant": the same bait again, with fresh fake content (Act bait-replant).
   // Only one whose files are all ABA's, as ABA left them (it.replantWhy says why not).
   function replantBtn(it) {
-    const b = button('Replant', { icon: 'refresh', cls: 'sm', title: it.replant ? 'Plant it again with fresh fake content' : it.replantWhy || 'It can’t be replanted', onClick: () => replant(it) });
+    const b = button('Replant', { icon: 'refresh', cls: 'sm', title: it.replant ? 'Plant it again with fresh fake content' : it.replantWhy || 'It can’t be replanted', onClick: () => { replant(it); } }); // (the question shows it working)
     if (!it.replant) b.disabled = true;
     return b;
   }

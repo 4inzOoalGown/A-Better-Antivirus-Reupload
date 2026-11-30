@@ -320,7 +320,7 @@ export function createSettings(app) {
         on ? button('Send a test', { icon: 'bell', cls: 'sm', onClick: async () => { const r = await app.bridge.act('phone-test'); toast(r.message || (r.ok ? 'Sent. Check your phone.' : "Couldn't send it."), r.ok ? 'ok' : 'bad'); } }) : null));
     fill(weeklyBox, weeklyRow(ph));
     if (on && ph.weekly) $('.phone', phonePanel).append(h('div.push.p3', { data: { via: v } }, tile(app_[1], v === 'discord' ? COLORS.ice : COLORS.green, 't-sm'),
-      h('div', h('em', app_[0].toUpperCase() + ' · Sunday 18:00'), h('b', 'ABA weekly summary'), h('p', 'All quiet this week: 14 baits armed, 0 catches.'))));
+      h('div', h('em', app_[0].toUpperCase() + ' · Sunday 18:00'), h('b', 'ABA weekly summary'), h('p', 'All quiet this week: every bait armed, 0 catches.'))));
   }
   // The weekly summary (Act weekly-summary): off unless switched on, and only with phone alerts.
   function weeklyRow(ph) {
