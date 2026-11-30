@@ -1,7 +1,11 @@
 name: Idea or new bait
-description: Suggest a feature, or a place stealers look that ABA should cover
+description: Suggest something ABA should do, or a place stealers look that ABA should cover
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        ABA is a tripwire: it builds traps and deception, and leaves scanning and blocking to your antivirus. Ideas along those lines fit best. [How ABA compares](https://github.com/vulnix0x4/a-better-antivirus/blob/main/docs/comparison.md) explains the split.
   - type: textarea
     id: idea
     attributes:
@@ -11,4 +15,14 @@ body:
   - type: textarea
     id: why
     attributes:
-      label: Why? Links to malware analyses are great.
+      label: Why would it help?
+      description: What problem does it solve for you? For a new bait, which stealers look there? Links to malware analyses are great.
+  - type: dropdown
+    id: system
+    attributes:
+      label: Which systems?
+      multiple: true
+      options:
+        - Windows
+        - macOS
+        - Linux

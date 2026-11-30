@@ -58,7 +58,7 @@ func TestDownloadBringsTheApp(t *testing.T) {
 	dir := t.TempDir()
 	// A leftover from an earlier download of the same version mustn't count.
 	os.WriteFile(AppBeside(filepath.Join(dir, "aba-v9.9.9.exe")), []byte("stale"), 0o644)
-	out, err := Download(context.Background(), rel, dir)
+	out, err := Download(context.Background(), rel, dir, Stable)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestDownloadRefusesATamperedApp(t *testing.T) {
 	app := AppAssetName("v9.9.9")
 	_, rel := fakeReleases(t, map[string][]byte{AssetName("v9.9.9"): []byte("new program"), app: []byte("new app")}, app)
 	dir := t.TempDir()
-	if _, err := Download(context.Background(), rel, dir); err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
+	if _, err := Download(context.Background(), rel, dir, Stable); err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
 		t.Errorf("an app that isn't the signed one was taken: %v", err)
 	}
 	if files, _ := filepath.Glob(filepath.Join(dir, "*")); len(files) != 0 {
@@ -83,7 +83,7 @@ func TestDownloadRefusesATamperedApp(t *testing.T) {
 func TestDownloadLeavesOutAnAppNotWanted(t *testing.T) {
 	fakeApp(t, false)
 	_, rel := fakeReleases(t, map[string][]byte{AssetName("v9.9.9"): []byte("new program"), AppAssetName("v9.9.9"): []byte("new app")}, "")
-	out, err := Download(context.Background(), rel, t.TempDir())
+	out, err := Download(context.Background(), rel, t.TempDir(), Stable)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestDownloadFromAReleaseWithoutTheApp(t *testing.T) {
 	// Releases from before the app.
 	fakeApp(t, true)
 	_, rel := fakeReleases(t, map[string][]byte{AssetName("v9.9.9"): []byte("new program")}, "")
-	out, err := Download(context.Background(), rel, t.TempDir())
+	out, err := Download(context.Background(), rel, t.TempDir(), Stable)
 	if err != nil {
 		t.Fatal(err)
 	}

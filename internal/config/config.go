@@ -226,8 +226,12 @@ type Config struct {
 	CanaryEnabled bool              `json:"canaryEnabled"`
 	InstantFreeze bool              `json:"instantFreeze"` // freeze readers mid-open, before they read (oplocks)
 	AutoUpdate    bool              `json:"autoUpdate"`    // install signed releases automatically (config v2+)
-	InstalledAt   time.Time         `json:"installedAt"`
-	Extra         map[string]any    `json:"extra,omitempty"`
+	// UpdateChannel is "beta" to also take pre-releases (betas), a few days
+	// before everyone else; "" (or "stable") for releases only. Both are
+	// signed and checked the same way (package update, docs/beta.md).
+	UpdateChannel string         `json:"updateChannel,omitempty"`
+	InstalledAt   time.Time      `json:"installedAt"`
+	Extra         map[string]any `json:"extra,omitempty"`
 
 	// ClipboardBait puts a fake wallet address on the clipboard now and then,
 	// while nobody is using the PC, to catch clippers (package clipbait).
