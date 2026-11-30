@@ -53,7 +53,7 @@ func CurrentDir(pid uint32) string {
 // Limits on listing a process's modules: what it costs can't depend on
 // what the process put in its memory.
 const (
-	maxModules = 1024
+	maxModules        = 1024
 	modulesForDefault = 2 * time.Second
 )
 
