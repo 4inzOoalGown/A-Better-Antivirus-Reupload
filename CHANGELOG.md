@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+**A caught program can't stall or slow its own freeze (Windows)**
+
+- Before its alert, ABA no longer reads the caught program's file by name: its signature, its fingerprint and
+  whether it's ABA's own program are looked up without following links, never waiting on a file the program holds
+  open with an oplock, and within a time limit; what couldn't be checked is never trusted. Its download mark and
+  fingerprint are read after the alert. A program that held its own file used to stop its alert (or its freeze)
+  for good; one padded to 1.5 GB used to get 6-7 seconds before the freeze, now about 0.1 s like any other.
+- The autopsy and "Kill it" read the program's files the same way, so a held file can't make them wait.
+- Sideloading is judged from the DLLs Windows says are loaded, not the program's own list; a DLL from its folder
+  that couldn't be checked counts against it.
+
 **What a caught Windows host program really ran (#78)**
 
 - **When ABA catches rundll32.exe, regsvr32.exe, mshta.exe, wscript/cscript or PowerShell**, the report, the app, the
