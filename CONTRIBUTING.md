@@ -123,6 +123,12 @@ Push a `vX.Y.Z` tag. GitHub Actions runs the tests, builds with GoReleaser and s
 release key (secret `ABA_SIGNING_KEY`). Then a Linux runner adds the Linux files (`.goreleaser-linux.yaml`),
 with their own signed `SHA256SUMS-linux.txt`, and checks them (`scripts/packages-linux.sh`). Installed copies with automatic updates on pick it up within a day.
 
-Windows programs are code-signed (Authenticode, Microsoft's Artifact Signing) when the `release` environment has
-the signing settings, and built unsigned until then: see [docs/windows-signing.md](docs/windows-signing.md). To
-check the settings without releasing, run the **Windows signing (dry run)** workflow by hand.
+Windows programs are code-signed (Authenticode, Microsoft's Artifact Signing) only when the repository variable
+`ABA_CODE_SIGNING` is `on` and the `release` environment has the signing settings; otherwise they're built
+unsigned: see [docs/windows-signing.md](docs/windows-signing.md). To check the settings without releasing, run the
+**Windows signing (dry run)** workflow by hand.
+
+Right after a release, the owner sends the new `ABA-Setup.exe` and `aba.exe` to Microsoft as a software developer,
+and checks the release's hashes on VirusTotal a few days later: see
+[docs/false-positive-reports.md](docs/false-positive-reports.md#on-release-day-tell-microsoft-first). A new
+unsigned installer has no reputation yet, and v0.10.2's was flagged by Defender after release.
