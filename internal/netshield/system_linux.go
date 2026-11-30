@@ -184,6 +184,7 @@ func resolvedState() (*resolved, error) {
 	}
 	return st, nil
 }
+
 // Engage puts the drop-in in place (or repairs it).
 func Engage(fallback []netip.Addr) (bool, error) {
 	if !svcctl.HasNetShieldGuard() {

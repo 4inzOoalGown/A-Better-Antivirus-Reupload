@@ -611,7 +611,7 @@ begin
   ShieldIDs[4] := 'gambling';  ShieldNames[4] := 'Gambling';
   ShieldIDs[5] := 'social';    ShieldNames[5] := 'Social media';
   ShieldIDs[6] := 'piracy';    ShieldNames[6] := 'Piracy';
-  ShieldIDs[7] := 'bypass';    ShieldNames[7] := 'DNS bypass (encrypted DNS, VPNs)';
+  ShieldIDs[7] := 'bypass';    ShieldNames[7] := 'DNS bypass (encrypted DNS, VPNs): can stop VPN apps';
 end;
 
 // ShieldParam is /NETSHIELD= as given ('' when it isn't): lists separated by
