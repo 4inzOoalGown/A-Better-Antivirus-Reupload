@@ -146,7 +146,8 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
   screen frozen whole because what started it (`startedBy`, in
   `startedWhere`: "downloads", "desktop", "temp" or a folder's path) is
   untrusted; "resume" gives it back (`alert-browser-kept.json`,
-  `alert-browser-onscreen.json`).
+  `alert-browser-onscreen.json`: new fixtures with these fields, written
+  with Windows' wording like the others).
 - `undo` (`alert-ransomware.json`; absent unless it's a critical catch of a
   program that went at files): {ransomware (it went to overwrite or delete
   baits: "Undo the damage"; else it read one: "Did it change your files?"),
