@@ -632,6 +632,33 @@ type injector struct {
 	image string
 	why   string // its own verdict, in words
 	stop  bool   // ABA would stop it for reading a bait: it's frozen with the alert
+	// copy: it runs the browser's own program but isn't part of the browser
+	// you're using (a second copy a stealer started and runs its code in);
+	// its instance, and what started that, are its own facts.
+	copy *hostPlan
+}
+
+// inInstance reports whether pid is part of the browser instance p (its main
+// process, or started by it, however deep): judged by the processes'
+// parents and creation times now, not by the program they run (a stealer
+// can start its own copy of the genuine browser) nor by the list gathered
+// earlier (the browser starts new processes all the time).
+func (e *Engine) inInstance(p hostPlan, pid uint32) bool {
+	if p.inst == nil {
+		return false
+	}
+	if pid == p.inst.Main {
+		return e.Ops.CreateTime(pid) == p.inst.MainCreate || p.inst.MainCreate == 0
+	}
+	if hasPID(p.inst.PIDs, pid) {
+		return true // (gathered moments ago, with the browser's facts)
+	}
+	for _, a := range e.Ops.Ancestors(pid) {
+		if a.PID == p.inst.Main && (a.CreateTime == p.inst.MainCreate || p.inst.MainCreate == 0) {
+			return true
+		}
+	}
+	return false
 }
 
 // injectors finds who has their hands in the browser you're using, once it
@@ -640,13 +667,19 @@ type injector struct {
 // of the browser's main process), map into it, or start a thread in it.
 // Code put into a browser hands what it reads back to the program that put
 // it there, which waits for it, handle in hand, and sends it on itself:
-// cutting the browser's internet doesn't stop that program. Left out: the
-// browser's own processes (and anything running its program), ABA, what ABA
-// never touches (Windows' core processes), and programs in no person's
-// session (services, which hold such handles to every process). One ABA
-// would stop for reading a bait is the program that put the code there,
-// elevated or not (stealers elevate); a signed one, or Windows' own, is only
-// named, as usually normal. Best effort: a program that has already closed
+// cutting the browser's internet doesn't stop that program.
+//
+// Left out: the browser instance's own processes (by who started them, not
+// by their program), ABA, and what ABA never touches (Windows' core
+// processes). Everything else is judged as if it had read the bait: one ABA
+// would stop is the program that put the code there, elevated or not, in a
+// person's session or not (a stealer that made itself a scheduled task runs
+// as SYSTEM); a signed one is named, as usually normal; Windows' own
+// programs outside a person's session (services, which hold such handles to
+// every process) aren't mentioned. A second copy of the genuine browser
+// that isn't part of the instance is always one: nothing makes the browser
+// open another copy of itself with such rights; a stealer runs its code in
+// one, started by itself. Best effort: a program that has already closed
 // its handle, or only holds one of the browser's threads, isn't found.
 func (e *Engine) injectors(cls *classify.Classifier, p hostPlan, opener uint32) []injector {
 	targets := []uint32{opener}
@@ -656,22 +689,39 @@ func (e *Engine) injectors(cls *classify.Classifier, p hostPlan, opener uint32) 
 	seen := map[uint32]bool{}
 	var out []injector
 	for _, h := range e.Ops.HandleHolders(targets) {
-		if seen[h.PID] || hasPID(targets, h.PID) || (p.inst != nil && hasPID(p.inst.PIDs, h.PID)) {
+		if seen[h.PID] || hasPID(targets, h.PID) {
 			continue
 		}
 		seen[h.PID] = true
 		ct := e.Ops.CreateTime(h.PID)
 		img, err := e.Ops.ImagePath(h.PID)
-		if ct == 0 || err != nil || !strings.ContainsAny(img, `\/`) || (p.inst != nil && sameImage(img, p.inst.Image)) {
+		if ct == 0 || err != nil || !strings.ContainsAny(img, `\/`) || e.inInstance(p, h.PID) {
 			continue // gone, or the browser itself
 		}
-		if !e.touchable(h.PID, img) || !e.Ops.UserSession(h.PID) || e.Ops.IsSelf(img) {
+		if !e.touchable(h.PID, img) || e.Ops.IsSelf(img) {
 			continue
 		}
+		if p.inst != nil && sameImage(img, p.inst.Image) {
+			cp := e.hostPlanFor(cls, h.PID, img, false)
+			why := "a second copy of " + alerts.BrowserName(img) + ", not part of the one you're using"
+			if cp.inst != nil {
+				how := "started by " + cp.starterName()
+				switch {
+				case cp.inst.CreatedSuspended:
+					how = "started suspended by " + cp.starterName()
+				case len(cp.inst.Hidden) > 0:
+					how = "started hidden by " + cp.starterName()
+				}
+				why += ", " + how
+			}
+			out = append(out, injector{pid: h.PID, ct: ct, image: img, why: why, stop: true, copy: &cp})
+			continue
+		}
+		session := e.Ops.UserSession(h.PID)
 		sig := e.Ops.Verify(img)
 		v := cls.Final(img, h.PID, classify.Bait{}, sig)
 		stop := v.Tier == config.TierCritical && !v.Ignored
-		if !stop && (v.Ignored || v.Tier == config.TierInfo || cls.SystemBinary(img)) {
+		if !stop && (v.Ignored || v.Tier == config.TierInfo || cls.SystemBinary(img) || (!session && sig.Valid)) {
 			continue
 		}
 		why := ""
@@ -681,24 +731,37 @@ func (e *Engine) injectors(cls *classify.Classifier, p hostPlan, opener uint32) 
 		if !stop && sig.Valid {
 			why = "signed by " + sig.Signer
 		}
+		if !session {
+			why += "; it runs outside your session (a service or scheduled task)"
+		}
 		out = append(out, injector{pid: h.PID, ct: ct, image: img, why: why, stop: stop})
 	}
 	return out
 }
 
 // spareForInjector says which processes freezing an injector's tree must
-// leave alone: the browser you're using (any process of it, or anything
-// running its program: a launcher that started the browser holds a handle
-// to it, and the browser is in its tree), what ABA never touches, and what
-// is already frozen.
-func (e *Engine) spareForInjector(p hostPlan, opener uint32, frozen []uint32) func(pid uint32, image string) bool {
+// leave alone: the browser you're using (any process of its instance: a
+// launcher that started the browser holds a handle to it, and the browser
+// is in its tree), what ABA never touches, and what is already frozen. A
+// second copy of the browser's program outside the instance isn't spared.
+func (e *Engine) spareForInjector(p hostPlan, opener uint32, frozen *[]uint32) func(pid uint32, image string) bool {
 	return func(pid uint32, image string) bool {
-		if pid == opener || hasPID(frozen, pid) || image == "" || !e.touchable(pid, image) || e.Ops.IsSelf(image) {
+		if pid == opener || hasPID(*frozen, pid) || image == "" || !e.touchable(pid, image) || e.Ops.IsSelf(image) {
 			return true
 		}
-		if p.inst != nil && (pid == p.inst.Main || hasPID(p.inst.PIDs, pid) || sameImage(image, p.inst.Image)) {
-			return true
-		}
-		return false
+		return e.inInstance(p, pid)
 	}
+}
+
+// starterWords names what started a browser for the person: the script it
+// ran when it's one in Downloads, the Desktop or Temp ("open-browser.bat in
+// your Downloads folder"), else the program and its folder.
+func (e *Engine) starterWords(p *hostPlan) string {
+	if p.inst == nil || p.starter == starterGone {
+		return "a program that has since exited"
+	}
+	if script, where := classify.DroppedScript(e.Ops.CommandLine(p.inst.Starter)); script != "" {
+		return filepath.Base(script) + " in your " + where
+	}
+	return filepath.Base(p.inst.StarterImage) + " (in " + filepath.Dir(p.inst.StarterImage) + ")"
 }

@@ -278,6 +278,11 @@ type Alert struct {
 	Test     bool      `json:"test"`
 	Learning bool      `json:"learning"`
 
+	// KeptRunning: it's the browser you're using, left running (its internet
+	// cut instead); FrozenNow is then about Injectors, the programs frozen for
+	// putting their code into it, never the browser.
+	KeptRunning bool     `json:"keptRunning,omitempty"`
+	Injectors   []string `json:"injectors,omitempty"`
 	// FrozenNow: ABA holds it frozen right now; FrozenSince since when.
 	FrozenNow   bool       `json:"frozenNow"`
 	FrozenSince *time.Time `json:"frozenSince,omitempty"`

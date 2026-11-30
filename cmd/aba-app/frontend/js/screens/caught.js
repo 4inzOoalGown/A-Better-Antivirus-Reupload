@@ -15,6 +15,7 @@ const BTN = {
 const OUTCOME = { killed: 'Killed', trusted: 'Trusted', resumed: 'Let go once', stopped: 'Stopped', alerted: 'Told you', noted: 'Noted quietly', answered: 'Answered', frozen: 'Frozen', 'cut-off': 'Cut off' };
 
 export function headWord(a) {
+  if (a.keptRunning && a.cutOff) return ['Cut off.', 'ice'];
   if (a.frozenNow) return ['Frozen.', 'ice'];
   if (a.test) return ['Test passed.', 'ok'];
   if (a.isolated) return ['Offline.', 'ice'];
@@ -45,7 +46,7 @@ function moments(a) {
   let bait = tl.find(e => e.kind === 'bait'), fz = tl.find(e => e.kind === 'frozen');
   const start = tl.find(e => e.kind === 'start');
   if (!bait && a.baits[0]) bait = { kind: 'bait', offsetMs: 0, label: cap(didWhat(a).trim().replace(/^(\w+) your /, '$1 the ').replace(/\.$/, '')) };
-  if (!fz && (a.frozenNow || a.did.some(d => d.action === 'freeze' && d.ok))) fz = { kind: 'frozen', offsetMs: a.latencyMs || 0, label: 'Frozen', guess: !a.latencyMs };
+  if (!fz && (a.frozenNow || a.did.some(d => d.action === 'freeze' && d.ok))) fz = { kind: 'frozen', offsetMs: a.latencyMs || 0, label: a.keptRunning ? 'Kept running, cut off' : 'Frozen', guess: !a.latencyMs };
   const rest = tl.filter(e => e.kind === 'read' || e.kind === 'send');
   const bad = rest.filter(e => e.bad), other = rest.filter(e => !e.bad);
   const pick = [...bad.slice(0, 2), ...other.slice(0, Math.max(0, 2 - bad.length))].sort((x, y) => x.offsetMs - y.offsetMs);
@@ -87,7 +88,10 @@ export function createCaught(app) {
     // what happened, in two sentences
     const l1 = p ? [h('b', p.name), didWhat(a)] : [a.title];
     let l2 = [];
-    if (a.frozenNow) {
+    if (a.keptRunning) {
+      // the browser you're using: never frozen; what put its code in may be
+      l2 = ['ABA left it running (it’s the browser you’re using)', a.cutOff ? ' and cut its internet' : '', a.injectors && a.injectors.length ? '; it froze ' + a.injectors.join(', ') + ', the program that put its code in' : '', '.'];
+    } else if (a.frozenNow) {
       l2 = ['ABA froze it', a.latencyMs ? [' ', h('b.icet', span(a.latencyMs)), ' later'] : '', a.cutOff ? ' and cut its internet' : '', a.isolated ? PC(' and took this PC offline') : '', '.'];
     } else if (a.test) l2 = ['The safe test. ABA caught the fake stealer the way it would a real one', a.latencyMs ? [', ', h('b.icet', span(a.latencyMs)), ' after it opened the bait'] : '', '.'];
     else {

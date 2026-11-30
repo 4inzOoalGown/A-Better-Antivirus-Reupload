@@ -34,8 +34,10 @@ func CaseFrom(a *alerts.Alert, cfg *config.Config, st *config.State) (Case, erro
 	if a.Process == nil || a.Process.PID == 0 {
 		return Case{}, errors.New("this alert isn't about a program")
 	}
+	// Only the CLI rebuilds a case (the service has its own): it must never
+	// open a bait (see Case.NoBaitReads).
 	c := Case{AlertID: a.ID, Test: a.Test, PID: a.Process.PID, Image: a.Process.Image, Tree: a.Process.TreePIDs, Conns: a.Process.Connections,
-		BaitFiles: map[string]string{}, Blocked: a.Did(config.ActionBlockProgram)}
+		BaitFiles: map[string]string{}, Blocked: a.Did(config.ActionBlockProgram), NoBaitReads: true}
 	if len(a.Baits) > 0 {
 		c.BaitAt = a.Baits[0].Time
 	}

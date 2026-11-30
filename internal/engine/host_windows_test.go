@@ -40,6 +40,9 @@ func browserUser(t *testing.T, preset string, starter uint32, starterImage strin
 	for _, p := range b.PIDs {
 		f.browsers[p] = b
 		f.images[p] = b.Image
+		if p != b.Main {
+			f.parents[p] = []procinfo.Ancestor{{PID: b.Main, Image: b.Image, CreateTime: b.MainCreate}}
+		}
 	}
 	signed(f, b.Image, "Google LLC")
 	signed(f, explorerExe, "Microsoft Windows")
@@ -327,6 +330,96 @@ func TestInjectorGoneOrAlertOnly(t *testing.T) {
 	a := only(f)
 	if a == nil || len(f.suspended) != 0 || len(a.Actions) != 0 || !strings.Contains(strings.Join(a.Verdict.Reasons, "\n"), ghostExe+" holds a handle") {
 		t.Fatalf("alert only: %+v, suspended %v", a, f.suspended)
+	}
+}
+
+// A stealer starts its own copy of the genuine browser (the same program
+// file), runs its code in it, and has that copy write into the browser
+// you're using: the copy isn't part of your browser (it isn't started by
+// it), so it's an injector, frozen with what started it, and the browser you
+// use is still spared.
+func TestASecondCopyOfTheBrowserIsAnInjector(t *testing.T) {
+	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, nil)
+	f.visible[1000] = true
+	cp := &procinfo.BrowserInstance{Main: 2000, MainCreate: 1, Image: chromeExe, PIDs: []uint32{2000}, Starter: 900, StarterImage: ghostExe, StarterCreate: 1}
+	f.browsers[2000], f.images[2000], f.images[900] = cp, chromeExe, ghostExe
+	f.parents[2000] = []procinfo.Ancestor{{PID: 900, Image: ghostExe, CreateTime: 1}}
+	f.children = map[uint32][]uint32{900: {2000}}
+	f.holders = map[uint32][]procinfo.Holder{1000: {{PID: 1001, Access: 0x1fffff}, {PID: 2000, Access: 0x1fffff}}}
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	a := only(f)
+	if a == nil || !a.Verdict.KeepRunning {
+		t.Fatalf("alert %+v", a)
+	}
+	if !hasP(f.suspended, 2000) || !hasP(f.suspended, 900) || hasP(f.suspended, 1000) || hasP(f.suspended, 1001) {
+		t.Fatalf("suspended %v", f.suspended)
+	}
+	inj := strings.Join(alerts.InjectorNames(a), "|")
+	why := strings.Join(a.Verdict.Reasons, "\n")
+	if !strings.Contains(inj, "chrome.exe (pid 2000)") || !strings.Contains(inj, "ghost.exe (pid 900), which started it") || !strings.Contains(why, "a second copy of Chrome, not part of the one you're using, started by ghost.exe") {
+		t.Fatalf("injectors %q\nreasons:\n%s", inj, why)
+	}
+	if got := strings.Join(f.blocked, "|"); got != chromeExe+"|"+ghostExe {
+		t.Fatalf("blocked %v (Chrome's own file is never cut off for the copy)", f.blocked)
+	}
+}
+
+// A program running outside your session (a stealer made into a SYSTEM
+// scheduled task) holding such a handle is named and, if ABA would stop it
+// for reading a bait, frozen; a signed service isn't even named.
+func TestInjectorOutsideYourSession(t *testing.T) {
+	const svcExe = `C:\ProgramData\Updater\svc.exe`
+	const avExe = `C:\Program Files\Some AV\avsvc.exe`
+	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, nil)
+	f.visible[1000] = true
+	f.images[3100], f.images[3200] = svcExe, avExe
+	f.session0 = map[uint32]bool{3100: true, 3200: true}
+	signed(f, avExe, "Some AV Ltd")
+	f.holders = map[uint32][]procinfo.Holder{1000: {{PID: 3100, Access: 0x1fffff}, {PID: 3200, Access: 0x1fffff}}}
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	a := only(f)
+	why := strings.Join(a.Verdict.Reasons, "\n")
+	if !hasP(f.suspended, 3100) || hasP(f.suspended, 3200) || !strings.Contains(why, svcExe+" holds a handle") || !strings.Contains(why, "outside your session") || strings.Contains(why, "avsvc") {
+		t.Fatalf("suspended %v\nreasons:\n%s", f.suspended, why)
+	}
+}
+
+// An injector already frozen for another alert isn't frozen twice (a second
+// suspension would outlive resuming the first alert): it's named with that
+// alert.
+func TestInjectorAlreadyFrozen(t *testing.T) {
+	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, nil)
+	f.visible[1000] = true
+	f.images[900] = ghostExe
+	f.state.Frozen = append(f.state.Frozen, config.FrozenProcess{PID: 900, CreateTime: 1, Image: ghostExe, AlertID: "20261130-120000-abcd"})
+	f.holders = map[uint32][]procinfo.Holder{1000: {{PID: 900, Access: 0x1fffff}}}
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	var a *alerts.Alert
+	for _, x := range f.saved {
+		a = x
+	}
+	if a == nil || hasP(f.suspended, 900) || !strings.Contains(strings.Join(a.Verdict.Reasons, "\n"), "already frozen by alert abcd") {
+		t.Fatalf("suspended %v, alert %+v", f.suspended, a)
+	}
+}
+
+// A browser with a window on your screen, frozen whole because a script in
+// Downloads started it: the alert says so plainly, and that Resume gives it
+// back.
+func TestBrowserOnScreenFrozenBecauseAScriptStartedIt(t *testing.T) {
+	const cmdExe = `C:\Windows\System32\cmd.exe`
+	e, f, bait, _ := browserUser(t, "balanced", 900, cmdExe, nil)
+	signed(f, cmdExe, "Microsoft Windows")
+	f.cmdlines[900] = `C:\Windows\System32\cmd.exe /c "C:\Users\bob\Downloads\open-browser.bat"`
+	f.visible[1000] = true
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	a := only(f)
+	if a == nil || a.Verdict.KeepRunning || !a.Verdict.OnScreen || !hasP(f.suspended, 1000) {
+		t.Fatalf("alert %+v, suspended %v", a, f.suspended)
+	}
+	want := "Your Chrome window froze because open-browser.bat in your Downloads folder started it, and then it opened ABA's fake profile. Resume gives it back."
+	if !strings.HasPrefix(a.Summary, want) || a.Verdict.Reasons[0] != want {
+		t.Fatalf("summary %q, reasons %q", a.Summary, a.Verdict.Reasons)
 	}
 }
 

@@ -59,6 +59,10 @@ type Verdict struct {
 	// tier says (it's the browser you're using: its internet is cut instead).
 	// Only the engine sets it, for a Host verdict.
 	KeepRunning bool `json:"keepRunning,omitempty"`
+	// OnScreen: a browser frozen whole because an untrusted program or
+	// script started it had a window on your screen (it may have been your
+	// own): the alert says so plainly. Only the engine sets it.
+	OnScreen bool `json:"onScreen,omitempty"`
 }
 
 // ScriptHost reports whether name (an executable's file name) runs code it's
