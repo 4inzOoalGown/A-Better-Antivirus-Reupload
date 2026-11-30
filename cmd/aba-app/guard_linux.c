@@ -92,6 +92,24 @@ const char *aba_guard_trouble(void) { return aba_trouble; }
 static int aba_debug = 0;
 void aba_guard_debug(int on) { aba_debug = on; }
 
+// Debug (--debug-log): what state the page is in, a few seconds after load.
+static void aba_probe_done(GObject *o, GAsyncResult *res, gpointer u) {
+	GError *err = NULL;
+	JSCValue *v = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(o), res, &err);
+	if (v == NULL) { printf("ABA-PROBE error: %s\n", err ? err->message : "?"); if (err) g_error_free(err); fflush(stdout); return; }
+	char *s = jsc_value_to_string(v);
+	printf("ABA-PROBE %s\n", s);
+	fflush(stdout);
+	g_free(s);
+	g_object_unref(v);
+}
+
+static gboolean aba_probe(gpointer data) {
+	const char *js = "JSON.stringify({ready: document.readyState, url: location.href, started: !!window.__abaStarted, errors: window.__abaErrors || null, go: typeof window.go, wails: typeof window.wails, runtime: typeof window.runtime, mode: document.body && document.body.dataset.mode, scripts: [...document.scripts].map(s => (s.type || 'classic') + ' ' + (s.src || 'inline'))})";
+	webkit_web_view_evaluate_javascript(WEBKIT_WEB_VIEW(data), js, -1, NULL, NULL, NULL, aba_probe_done, NULL);
+	return G_SOURCE_CONTINUE;
+}
+
 static WebKitWebView *aba_find(GtkWidget *w) {
 	if (WEBKIT_IS_WEB_VIEW(w)) return WEBKIT_WEB_VIEW(w);
 	if (!GTK_IS_CONTAINER(w)) return NULL;
@@ -110,6 +128,8 @@ static gboolean aba_attach(gpointer u) {
 	g_list_free(tops);
 	if (v == NULL) return G_SOURCE_REMOVE; // not made yet: Go asks again
 	WebKitSettings *s = webkit_web_view_get_settings(v);
+	// (Not "enable-javascript-markup": that takes every <script> out of the
+	// page, the app's own too.)
 	g_object_set(G_OBJECT(s),
 		"enable-developer-extras", FALSE,
 		"javascript-can-open-windows-automatically", FALSE,
@@ -118,7 +138,6 @@ static gboolean aba_attach(gpointer u) {
 		"enable-media-stream", FALSE,
 		"enable-webrtc", FALSE,
 		"enable-encrypted-media", FALSE,
-		"enable-javascript-markup", FALSE,
 		NULL);
 	if (aba_debug) g_object_set(G_OBJECT(s), "enable-write-console-messages-to-stdout", TRUE, NULL);
 	g_signal_connect(v, "web-process-terminated", G_CALLBACK(aba_crashed), NULL);
@@ -136,6 +155,7 @@ static gboolean aba_attach(gpointer u) {
 			return G_SOURCE_REMOVE;
 		}
 	}
+	if (aba_debug) g_timeout_add_seconds(4, aba_probe, v);
 	aba_state = 1;
 	return G_SOURCE_REMOVE;
 }
