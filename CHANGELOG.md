@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+**Fixes from testing against real malware**
+
+- **"Alert only" now really only alerts.** Read back from its settings file, Alert only (and a custom setup with
+  nothing for critical readers) picked up Balanced's response again: programs caught were frozen and cut off from
+  the internet anyway, and `aba status` showed "Alert only" next to "critical frozen + internet cut". After this
+  update, ABA tells you and leaves programs running, as Alert only promises. Nothing else changes for Balanced and
+  Strict.
+- **A miner's watchdog is frozen with the miner.** A real miner loader (SilentCryptoMiner) hollowed out two Windows
+  console hosts, a miner and a watchdog, and exited. ABA froze the miner; the watchdog started a new one 18 seconds
+  after "Kill it". Programs running hidden code that the same, now finished, program started alongside the caught
+  one are frozen with it, and ABA now recognises a hollowed-out program however small its hidden code is.
+- **A stealer's other threads wait while ABA decides.** A stealer that opens several baits at once had them all let
+  through while ABA was still deciding about the first. Opens by a program being decided right now are held until
+  that decision (Windows: those Windows still has paused; Linux: at most 2 seconds, under fanotify's limit).
+- **The report no longer contradicts itself** about a connection that was already sending when the program opened
+  your data: it says it went on sending past that moment, instead of "after it opened your data … at" an earlier
+  time.
+
 **The ABA app on macOS and Linux**
 
 - **The same app as on Windows, now on a Mac and on Linux** (GNOME, KDE and others; Wayland and X11): Home, the
