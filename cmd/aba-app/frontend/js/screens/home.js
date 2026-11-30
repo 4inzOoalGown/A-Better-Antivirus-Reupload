@@ -39,10 +39,25 @@ export function createHome(app) {
     return h('div.pill', { class: main ? 'main' : (value === 'Off' ? 'off' : '') }, tile(icon, color, '', { live: true }), h('b', String(value)), h('em', label));
   }
 
+  // "Finish setting up": what the install left for the welcome tour and is still off, until the
+  // tour is gone through (Setup asks nothing; skipping the tour leaves the extras off).
+  function setupNote(sn) {
+    const left = app.tourLeft(), t = sn.traps, w = [];
+    if (!left.length || sn.waiting.length) return null;
+    if (left.includes('phone') && !app.phoneOn()) w.push('phone alerts');
+    const traps = ['clipboard', 'miners'].filter(it => left.includes(it) && t[it].supported && !t[it].on);
+    if (traps.length) w.push(traps.length === 2 ? 'two more traps' : traps[0] === 'clipboard' ? 'the clipboard bait' : 'the miner trap');
+    if (left.includes('netshield') && t.netshield.supported && !t.netshield.on) w.push('NetShield');
+    if (!w.length) return null;
+    const list = w.length === 1 ? w[0] : w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1];
+    return h('li.soft.h-setup', line('star'), h('span', h('button.lnk', { type: 'button', on: { click: () => app.openWelcome() } }, 'Finish setting up', line('chev')),
+      h('em', ` ${list[0].toUpperCase() + list.slice(1)} ${w.length === 1 && !/s$/.test(list) ? 'is' : 'are'} still off.`)));
+  }
+
   let last = '';
-  function update(sn) {
+  function update(sn, force) {
     if (!sn) return;
-    const key = JSON.stringify({ ...sn, now: 0 }); if (key === last) return; last = key;
+    const key = JSON.stringify({ ...sn, now: 0, tour: app.tourLeft() }); if (key === last && !force) return; last = key;
     const p = sn.protection, tone = STATE_TONE[p.state] || 'warn';
     el.dataset.tone = tone;
     hText.textContent = p.headline; hText.parentElement.classList.toggle('long', p.headline.length > 20);
@@ -59,6 +74,7 @@ export function createHome(app) {
     fill(sub, parts);
     const notes = p.problems.slice(0, 3).map(t => h('li', line('warn'), h('span', t)));
     if (p.learning) notes.push(h('li.soft', line('eye'), h('span', 'Learning mode: for now ABA only notes what touches the baits' + (p.learningUntil ? `, until ${day(p.learningUntil)}.` : '.'))));
+    const setup = setupNote(sn); if (setup) notes.push(setup);
     if (sn.update && sn.update.available) notes.push(h('li.soft', line('update'), h('button.lnk', { type: 'button', on: { click: () => app.go('settings') } }, `Version ${sn.update.latest} is ready`, line('chev'))));
     fill(probs, notes);
     drawShield(sn.traps.netshield, sn.waiting.length > 0);

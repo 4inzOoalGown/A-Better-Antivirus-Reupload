@@ -1,10 +1,18 @@
 ; ABA-Setup.exe: the "Next, Next, Finish" way to install A Better Antivirus.
 ;
-; This is a front end for ABA's own installer, not a second one. It asks the
-; questions of the terminal setup's "Recommended" path (phone alerts, the
-; clipper and miner traps, updates), then runs
+;
+; This is a front end for ABA's own installer, not a second one. It asks no
+; questions: it runs
 ;
 ;     aba.exe install --yes --keep-settings ...
+;
+; which protects the PC with the recommended baits, the Balanced response and
+; automatic updates. The optional extras (phone alerts, the clipboard and
+; miner traps, NetShield) stay off: the ABA app's welcome tour offers them
+; the first time it opens, which is what Setup's last page does (aba install
+; leaves it what to ask: internal/tour). Options on Setup's command line
+; (/NTFYTOPIC=, /MINERS=, ...: for IT) are passed on, and the tour doesn't
+; ask those again.
 ;
 ; from the copy it carries. ABA does everything itself: it copies itself to
 ; Program Files, creates the service, plants the baits, and adds its own entry
@@ -119,7 +127,7 @@ WizardSmallImageFile=art\header-58.png,art\header-77.png,art\header-97.png,art\h
 WizardSmallImageBackColor=none
 SetupIconFile=art\aba-setup.ico
 DisableWelcomePage=no
-DisableReadyPage=no
+DisableReadyPage=yes
 ShowLanguageDialog=no
 SetupMutex=ABA-Setup-Running,Global\ABA-Setup-Running
 Compression=lzma2/max
@@ -133,9 +141,6 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 SetupAppTitle={#AppName} Setup
 SetupWindowTitle={#AppName} Setup
 WelcomeLabel1=Set up [name]
-ReadyLabel1=Setup is ready. This is what it will do:
-ReadyLabel2a=Click Install to go ahead, or Back to change your answers.
-ReadyLabel2b=Click Install to go ahead.
 WizardPreparing=Setup didn't finish
 PreparingDesc=[name] could not be set up on this PC.
 CannotContinue=Click Cancel to close Setup.
@@ -160,26 +165,26 @@ Source: "{#AddBackslash(BinDir)}aba-app-amd64.exe"; Flags: dontcopy
 Source: "{#AddBackslash(BinDir)}aba-app-arm64.exe"; Flags: dontcopy
 
 [Run]
-; Offered on the last page. --elevated-pause keeps the test's window open at
-; the end so the result can be read. The test needs administrator rights, which
-; Setup already has; the dashboard doesn't, so it opens as the person signed in.
-Filename: "{#InstalledExe}"; Parameters: "test --elevated-pause"; Description: "Run the safe test: watch ABA catch a harmless fake stealer"; Flags: postinstall nowait skipifsilent runascurrentuser
+; Offered on the last page. A first install opens the app: its welcome tour
+; shows ABA, offers the extras Setup left off, and ends with the safe test.
 ; The app needs administrator rights, which Setup has: it opens without
-; another prompt. Without the app (or WebView2), the dashboard instead.
-Filename: "{#InstalledApp}"; Description: "Open ABA"; Flags: postinstall nowait skipifsilent unchecked runascurrentuser; Check: AppReady
+; another prompt.
+Filename: "{#InstalledApp}"; Description: "Open ABA"; Flags: postinstall nowait skipifsilent runascurrentuser; Check: AppReady and Fresh
+Filename: "{#InstalledApp}"; Description: "Open ABA"; Flags: postinstall nowait skipifsilent unchecked runascurrentuser; Check: AppReady and not Fresh
+; Without the app (or WebView2): the safe test in a terminal window
+; (--elevated-pause keeps it open to read the result), and the dashboard.
+Filename: "{#InstalledExe}"; Parameters: "test --elevated-pause"; Description: "Run the safe test: watch ABA catch a harmless fake stealer"; Flags: postinstall nowait skipifsilent runascurrentuser; Check: not AppReady
 Filename: "{#InstalledExe}"; Description: "Open the dashboard"; Flags: postinstall nowait skipifsilent unchecked; Check: not AppReady
 #else
 [Run]
-; Look-only build: the same two boxes, wired to nothing.
-Filename: "{sys}\cmd.exe"; Parameters: "/c rem"; Description: "Run the safe test: watch ABA catch a harmless fake stealer"; Flags: postinstall nowait skipifsilent runhidden
-Filename: "{sys}\cmd.exe"; Parameters: "/c rem"; Description: "Open ABA"; Flags: postinstall nowait skipifsilent runhidden unchecked
+; Look-only build: the same boxes, wired to nothing.
+Filename: "{sys}\cmd.exe"; Parameters: "/c rem"; Description: "Open ABA"; Flags: postinstall nowait skipifsilent runhidden; Check: AppReady
+Filename: "{sys}\cmd.exe"; Parameters: "/c rem"; Description: "Run the safe test: watch ABA catch a harmless fake stealer"; Flags: postinstall nowait skipifsilent runhidden; Check: not AppReady
 #endif
 
 [Code]
 const
   BundledVersion = '{#AppVersion}';
-  // The letters ABA's own setup makes ntfy topics from (no 0/o or 1/l).
-  TopicLetters = 'abcdefghijkmnpqrstuvwxyz23456789';
   // Microsoft Edge WebView2, which draws the app's window: its client key
   // (the same for every channel of the Evergreen runtime), and Microsoft's
   // link to the Evergreen bootstrapper, a small installer that fetches the
@@ -192,27 +197,11 @@ const
 
 var
   // What's on this PC already (worked out once, in InitializeSetup).
-  Existing: Boolean;        // ABA is set up here: keep its settings, ask nothing
+  Existing: Boolean;        // ABA is set up here: keep its settings, change nothing
   ExistingVersion: String;  // '' if there is no aba.exe, '?' if it wouldn't say
   IsUpgrade: Boolean;       // the installed version is older than this one
 
-  ChangesPage: TOutputMsgMemoWizardPage;
-  PhonePage: TWizardPage;
-  PhoneOffRadio, PhoneNtfyRadio: TNewRadioButton;
-  PhoneSteps, TopicLabel, TopicHint: TNewStaticText;
-  TopicEdit: TNewEdit;
-  TrapsPage: TWizardPage;
-  ClippersCheck, MinersCheck: TNewCheckBox;
-  // NetShield: on/off, and its lists behind an expander (the "Choose" button).
-  ShieldPage: TWizardPage;
-  ShieldCheck: TNewCheckBox;
-  ShieldChoose: TNewButton;
-  ShieldSummary, ShieldNote: TNewStaticText;
-  ShieldBoxes: array of TNewCheckBox;
-  ShieldIDs, ShieldNames: array of String;
-  ShieldOpen: Boolean;
-  UpdatesPage: TInputOptionWizardPage;
-  WebView2Page: TInputOptionWizardPage;
+  ChangesLink: TNewStaticText; // "What Setup changes on your PC", on the first page
   ProgressPage: TOutputProgressWizardPage;
   NeedWebView2: Boolean;    // no machine-wide WebView2 runtime (worked out in InitializeSetup)
 
@@ -256,30 +245,6 @@ end;
 function ValidTopic(const S: String): Boolean;
 begin
   Result := OnlyChars(S, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_', 64);
-end;
-
-// RandomTopic makes a hard-to-guess ntfy topic like aba-k3v9xw2mfp, from the
-// system's secure random numbers. '' if those aren't available: the box is
-// then left empty to type one, rather than filled with something guessable.
-function RandomTopic: String;
-var
-  R: Cardinal;
-  I, J: Integer;
-  Letters: String;
-begin
-  Letters := TopicLetters;
-  Result := 'aba-';
-  for I := 1 to 2 do begin
-    R := 0;
-    if BCryptGenRandom(0, R, 4, 2 { use the system's preferred generator }) <> 0 then begin
-      Result := '';
-      Exit;
-    end;
-    for J := 1 to 5 do begin
-      Result := Result + Letters[(R and 31) + 1];
-      R := R shr 5;
-    end;
-  end;
 end;
 
 // ParseVersion reads vX.Y.Z (the only form releases use). Anything else, like
@@ -544,74 +509,23 @@ begin
   IsUpgrade := Comparable and (Order < 0);
 end;
 
-// ---- the answers ----
 
-function WantNtfy: Boolean;
+// Fresh: nothing is set up here yet (the last page opens the app's tour).
+function Fresh: Boolean;
 begin
-  Result := PhoneNtfyRadio.Checked;
+  Result := not Existing;
 end;
 
-function Topic: String;
-begin
-  Result := Trim(TopicEdit.Text);
-end;
+// ---- what Setup passes on ----
+// Setup asks nothing. Whatever is on its command line (for IT: silent
+// installs, but a double-click with options counts the same) is passed on;
+// what isn't, aba install leaves off, and the app's welcome tour asks.
 
-function WantAutoUpdate: Boolean;
-begin
-  Result := UpdatesPage.SelectedValueIndex = 0;
-end;
-
-// WantWebView2: Setup is to fetch WebView2 for the app (only asked when it
-// is missing). Silent installs do, unless /WEBVIEW2=0.
+// WantWebView2: Setup fetches WebView2 for the app when it's missing, unless
+// /WEBVIEW2=0.
 function WantWebView2: Boolean;
 begin
-  if WizardSilent then
-    Result := Param('WEBVIEW2', '1') = '1'
-  else
-    Result := WebView2Page.Values[0];
-end;
-
-// The two traps. On a silent install nobody sees the page, so a trap is on
-// only when asked for (/CLIPPERS=1, /MINERS=1): Setup never switches one on
-// by itself.
-function TrapParamGiven(const Name: String): Boolean;
-begin
-  Result := Param(Name, '') <> '';
-end;
-
-function WantTrap(const Name: String; Box: TNewCheckBox): Boolean;
-begin
-  if WizardSilent then
-    Result := Param(Name, '') = '1'
-  else
-    Result := Box.Checked;
-end;
-
-function WantClippers: Boolean;
-begin
-  Result := WantTrap('CLIPPERS', ClippersCheck);
-end;
-
-function WantMiners: Boolean;
-begin
-  Result := WantTrap('MINERS', MinersCheck);
-end;
-
-// ---- NetShield ----
-// The lists, as `aba netshield lists` names them (internal/netshield/catalog.go;
-// a Go test keeps the two the same).
-procedure ShieldCatalog;
-begin
-  SetArrayLength(ShieldIDs, 8);
-  SetArrayLength(ShieldNames, 8);
-  ShieldIDs[0] := 'malware';   ShieldNames[0] := 'Malware, phishing && scams';
-  ShieldIDs[1] := 'ads';       ShieldNames[1] := 'Ads && trackers';
-  ShieldIDs[2] := 'telemetry'; ShieldNames[2] := 'Device telemetry';
-  ShieldIDs[3] := 'adult';     ShieldNames[3] := 'Adult content (NSFW)';
-  ShieldIDs[4] := 'gambling';  ShieldNames[4] := 'Gambling';
-  ShieldIDs[5] := 'social';    ShieldNames[5] := 'Social media';
-  ShieldIDs[6] := 'piracy';    ShieldNames[6] := 'Piracy';
-  ShieldIDs[7] := 'bypass';    ShieldNames[7] := 'DNS bypass (encrypted DNS, VPNs)';
+  Result := Param('WEBVIEW2', '1') = '1';
 end;
 
 // ShieldParam is /NETSHIELD= as given ('' when it isn't): lists separated by
@@ -625,118 +539,18 @@ begin
     Result := 'off';
 end;
 
-// ShieldWants reports whether list ID is in a /NETSHIELD= value.
-function ShieldWants(const Value, ID: String): Boolean;
-begin
-  if (Value = '') or (Value = 'default') or (Value = 'recommended') then
-    Result := (ID = 'malware') or (ID = 'ads')
-  else if Value = 'all' then
-    Result := True
-  else if Value = 'off' then
-    Result := False
-  else
-    Result := Pos(',' + ID + ',', ',' + Value + ',') > 0;
-end;
-
-// ShieldLists is the lists picked on the page, separated by commas ('' if none).
-function ShieldLists: String;
-var
-  I: Integer;
+// OnOffArgument is --Flag=true or --Flag=false for /Name=1 or 0, and ''
+// when /Name isn't given: left as it is (off on a first install, and the
+// app's tour asks).
+function OnOffArgument(const Flag, Name: String): String;
 begin
   Result := '';
-  for I := 0 to GetArrayLength(ShieldBoxes) - 1 do
-    if ShieldBoxes[I].Checked then begin
-      if Result <> '' then
-        Result := Result + ',';
-      Result := Result + ShieldIDs[I];
-    end;
-end;
-
-function WantShield: Boolean;
-begin
-  if WizardSilent then
-    Result := (ShieldParam <> '') and (ShieldParam <> 'off')
-  else
-    Result := ShieldCheck.Checked and (ShieldLists <> '');
-end;
-
-function ShieldArgument: String;
-begin
-  Result := '';
-  if WizardSilent then begin
-    if ShieldParam <> '' then
-      Result := ' --netshield=' + ShieldParam; // not given: left as it is (off on a first install)
-    Exit;
-  end;
-  if WantShield then
-    Result := ' --netshield=' + ShieldLists
-  else
-    Result := ' --netshield=off';
-end;
-
-// ShieldWords is what the lists picked block, for the page (with "&&",
-// which a label shows as "&") or the summary (Plain).
-function ShieldWords(Plain: Boolean): String;
-var
-  I: Integer;
-begin
-  Result := '';
-  for I := 0 to GetArrayLength(ShieldBoxes) - 1 do
-    if ShieldBoxes[I].Checked then begin
-      if Result <> '' then
-        Result := Result + ', ';
-      Result := Result + ShieldNames[I];
-    end;
-  if Plain then
-    StringChangeEx(Result, '&&', '&', True);
-end;
-
-// The page's switches: the lists follow the master box, and the summary
-// follows the lists.
-procedure ShieldChanged(Sender: TObject);
-var
-  I: Integer;
-begin
-  for I := 0 to GetArrayLength(ShieldBoxes) - 1 do
-    ShieldBoxes[I].Enabled := ShieldCheck.Checked;
-  ShieldChoose.Enabled := ShieldCheck.Checked;
-  if not ShieldCheck.Checked then
-    ShieldSummary.Caption := 'Off: nothing is blocked.'
-  else if ShieldLists = '' then
-    ShieldSummary.Caption := 'No list picked: NetShield stays off.'
-  else
-    ShieldSummary.Caption := 'Blocks: ' + ShieldWords(False);
-  if ShieldOpen then
-    ShieldChoose.Caption := 'Done  ' + #$25B2
-  else
-    ShieldChoose.Caption := 'Choose what to block  ' + #$25BC;
-end;
-
-// The expander: the lists show instead of the note, and back.
-procedure ShieldExpand(Sender: TObject);
-var
-  I: Integer;
-begin
-  ShieldOpen := not ShieldOpen;
-  for I := 0 to GetArrayLength(ShieldBoxes) - 1 do
-    ShieldBoxes[I].Visible := ShieldOpen;
-  ShieldNote.Visible := not ShieldOpen;
-  ShieldChanged(nil);
-end;
-
-function TrapArgument(const Flag, Name: String; Want: Boolean): String;
-begin
-  Result := '';
-  if WizardSilent and not TrapParamGiven(Name) then
-    Exit; // not asked for: left as it is (off on a first install)
-  if Want then
+  if Param(Name, '') = '1' then
     Result := ' --' + Flag + '=true'
-  else
+  else if Param(Name, '') = '0' then
     Result := ' --' + Flag + '=false';
 end;
 
-// These are for silent installs (/VERYSILENT), where nobody can pick them in
-// the window. '' means "not given": ABA's default applies.
 function ParamPreset: String;
 begin
   Result := Lowercase(Param('PRESET', 'balanced'));
@@ -755,13 +569,13 @@ end;
 function AbaArguments: String;
 begin
   Result := 'install --yes --keep-settings --preset ' + ParamPreset + ' --learning ' + ParamLearning;
-  if WantAutoUpdate then
-    Result := Result + ' --auto-update=true'
-  else
-    Result := Result + ' --auto-update=false';
-  if WantNtfy then
-    Result := Result + ' --ntfy-topic ' + Topic;
-  Result := Result + TrapArgument('clippers', 'CLIPPERS', WantClippers) + TrapArgument('miners', 'MINERS', WantMiners) + ShieldArgument;
+  // Automatic updates are on unless /AUTOUPDATE=0 (given: the tour doesn't ask).
+  Result := Result + OnOffArgument('auto-update', 'AUTOUPDATE');
+  if Param('NTFYTOPIC', '') <> '' then
+    Result := Result + ' --ntfy-topic ' + Param('NTFYTOPIC', '');
+  Result := Result + OnOffArgument('clippers', 'CLIPPERS') + OnOffArgument('miners', 'MINERS');
+  if ShieldParam <> '' then
+    Result := Result + ' --netshield=' + ShieldParam;
   if Param('CANARYEMAIL', '') <> '' then
     Result := Result + ' --canary-email ' + Param('CANARYEMAIL', '');
   if Param('BAITS', '') <> '' then
@@ -785,8 +599,8 @@ begin
     Result := '/PRESET must be alert, balanced or strict.';
   if not OnlyChars(ParamLearning, '0123456789', 3) then
     Result := '/LEARNING must be a number of days, like 0 or 3.';
-  P := Param('AUTOUPDATE', '1');
-  if (P <> '0') and (P <> '1') then
+  P := Param('AUTOUPDATE', '');
+  if (P <> '') and (P <> '0') and (P <> '1') then
     Result := '/AUTOUPDATE must be 1 (on) or 0 (off).';
   P := Param('CLIPPERS', '');
   if (P <> '') and (P <> '0') and (P <> '1') then
@@ -814,42 +628,7 @@ begin
     Result := '/USER must be an account name on this PC, like alex or PC\alex.';
 end;
 
-// ---- the pages ----
-
-function AddText(Page: TWizardPage; Left, Top: Integer; const S: String): TNewStaticText;
-begin
-  Result := TNewStaticText.Create(Page);
-  Result.Parent := Page.Surface;
-  Result.AutoSize := False;
-  Result.WordWrap := True;
-  Result.Left := Left;
-  Result.Top := Top;
-  Result.Width := Page.SurfaceWidth - Left;
-  Result.Caption := S;
-  Result.AdjustHeight;
-end;
-
-function AddRadio(Page: TWizardPage; Top: Integer; const S: String): TNewRadioButton;
-begin
-  Result := TNewRadioButton.Create(Page);
-  Result.Parent := Page.Surface;
-  Result.Left := 0;
-  Result.Top := Top;
-  Result.Width := Page.SurfaceWidth;
-  Result.Height := ScaleY(21);
-  Result.Caption := S;
-end;
-
-procedure PhoneChoiceChanged(Sender: TObject);
-var
-  On: Boolean;
-begin
-  On := PhoneNtfyRadio.Checked;
-  PhoneSteps.Enabled := On;
-  TopicLabel.Enabled := On;
-  TopicEdit.Enabled := On;
-  TopicHint.Enabled := On;
-end;
+// ---- what changes ----
 
 function RtfText(const S: String): String;
 begin
@@ -889,9 +668,10 @@ begin
     RtfItem('Name lookups, if you turn NetShield on',
       'A Windows name rule sends DNS lookups to ABA''s filter on this PC, which passes every name that isn''t blocked to the DNS servers you use now. Windows drops the rule at every restart and whenever ABA stops; turning NetShield off, or uninstalling, removes it.') +
     RtfItem('Internet',
-      'ABA sends nothing about you anywhere. It uses the internet only for phone alerts, update checks and NetShield''s block lists (downloaded from GitHub), and only if you turn them on in the next steps.') +
+      'ABA sends nothing about you anywhere. It uses the internet for update checks (on to start with) and, only if you turn them on in the ABA app, for phone alerts and NetShield''s block lists (downloaded from GitHub).') +
     RtfText('Keep Windows Defender, or the antivirus you have, switched on. ABA works next to it.') + '\par }';
 end;
+
 
 // ---- the look (the colors and pictures are in [Setup]) ----
 
@@ -923,21 +703,61 @@ begin
   L.Font.Color := $A0E76E; // #6ee7a0, written blue-green-red
 end;
 
-procedure InitializeWizard;
+
+// ShowChanges is the "What Setup changes on your PC" window: the README's
+// table of the same name in sentences.
+procedure ShowChanges(Sender: TObject);
 var
-  Y, I: Integer;
-  T: TNewStaticText;
-  Given: String;
+  Form: TSetupForm;
+  Memo: TRichEditViewer;
+  CloseButton: TNewButton;
 begin
-  // ---- welcome ----
-  if not Existing then
+  Form := CreateCustomForm(ScaleX(560), ScaleY(460), False, True);
+  try
+    Form.Caption := 'What Setup changes on your PC';
+    CloseButton := TNewButton.Create(Form);
+    CloseButton.Parent := Form;
+    CloseButton.Caption := 'Close';
+    CloseButton.ModalResult := mrOk;
+    CloseButton.Default := True;
+    CloseButton.Cancel := True;
+    CloseButton.Width := ScaleX(90);
+    CloseButton.Height := ScaleY(26);
+    CloseButton.Left := Form.ClientWidth - CloseButton.Width - ScaleX(12);
+    CloseButton.Top := Form.ClientHeight - CloseButton.Height - ScaleY(12);
+    Memo := TRichEditViewer.Create(Form);
+    Memo.Parent := Form;
+    Memo.Left := ScaleX(12);
+    Memo.Top := ScaleY(12);
+    Memo.Width := Form.ClientWidth - ScaleX(24);
+    Memo.Height := CloseButton.Top - ScaleY(24);
+    Memo.ReadOnly := True;
+    Memo.ScrollBars := ssVertical;
+    Memo.UseRichEdit := True;
+    Memo.RTFText := ChangesText;
+    Form.ActiveControl := CloseButton;
+    Form.ShowModal;
+  finally
+    Form.Free;
+  end;
+end;
+
+procedure InitializeWizard;
+begin
+  // ---- welcome: the only page before Setup works ----
+  if not Existing then begin
     WizardForm.WelcomeLabel2.Caption :=
       'ABA puts fake passwords, wallets and app data around your PC. Nothing normal ever reads them. ' +
       'When something does, ABA freezes it, cuts its internet and tells you, before your real data leaves.' + #13#10#13#10 +
-      'Setup takes about a minute and asks a few questions.' + #13#10#13#10 +
+      'Setup takes about a minute and asks nothing. ABA protects this PC as soon as it''s done, then opens to show you around ' +
+      'and to offer phone alerts, two more traps and NetShield.' + #13#10#13#10;
+    if NeedWebView2 and WantWebView2 then
+      WizardForm.WelcomeLabel2.Caption := WizardForm.WelcomeLabel2.Caption +
+        'The ABA app needs Microsoft Edge WebView2, which this PC doesn''t have yet: Setup downloads it from microsoft.com.' + #13#10#13#10;
+    WizardForm.WelcomeLabel2.Caption := WizardForm.WelcomeLabel2.Caption +
       'Keep Windows Defender on. ABA works next to your antivirus. It doesn''t replace it.' + #13#10#13#10 +
-      'This is version ' + BundledVersion + '. Click Next to continue.'
-  else begin
+      'This is version ' + BundledVersion + '. Click Install to start.';
+  end else begin
     if IsUpgrade then begin
       WizardForm.WelcomeLabel1.Caption := 'Update {#AppName}';
       WizardForm.WelcomeLabel2.Caption :=
@@ -949,168 +769,30 @@ begin
     end;
     WizardForm.WelcomeLabel2.Caption := WizardForm.WelcomeLabel2.Caption + #13#10#13#10 +
       'Nothing you chose is changed: your baits, your response, phone alerts, updates, trusted programs and alert history all stay.' + #13#10#13#10 +
-      'To change settings, open ABA from the Start menu and go to Settings.' + #13#10#13#10 +
-      'Click Next to continue.';
+      'To change settings, open ABA from the Start menu and go to Settings.';
+    if NeedWebView2 and WantWebView2 then
+      WizardForm.WelcomeLabel2.Caption := WizardForm.WelcomeLabel2.Caption + #13#10#13#10 +
+        'The ABA app needs Microsoft Edge WebView2, which this PC doesn''t have yet: Setup downloads it from microsoft.com.';
   end;
 
-  // ---- what changes ----
-  ChangesPage := CreateOutputMsgMemoPage(wpWelcome,
-    'What Setup changes on your PC', 'Please read this before you continue.',
-    'When you''re ready, click Next.', ChangesText);
-
-  // ---- phone alerts ----
-  PhonePage := CreateCustomPage(ChangesPage.ID,
-    'Phone alerts', 'Get alerts on your phone too?');
-  T := AddText(PhonePage, 0, 0,
-    'They reach you when you''re away from this PC. They still get out when ABA has cut the PC off from the network.');
-  Y := T.Top + T.Height + ScaleY(10);
-  PhoneOffRadio := AddRadio(PhonePage, Y, 'Not now');
-  Y := Y + PhoneOffRadio.Height + ScaleY(2);
-  PhoneNtfyRadio := AddRadio(PhonePage, Y, 'Yes, with ntfy (a free app, no account needed)');
-  Y := Y + PhoneNtfyRadio.Height + ScaleY(6);
-  PhoneSteps := AddText(PhonePage, ScaleX(18), Y,
-    '1.  Install the free ntfy app from the App Store or Google Play.' + #13#10 +
-    '2.  In the app, tap + and subscribe to the topic below.' + #13#10 +
-    '3.  That''s it. Setup ends by sending a test, so you''ll know it works.');
-  Y := PhoneSteps.Top + PhoneSteps.Height + ScaleY(10);
-  TopicLabel := AddText(PhonePage, ScaleX(18), Y + ScaleY(3), 'Topic:');
-  TopicLabel.WordWrap := False;
-  TopicLabel.AutoSize := True;
-  TopicEdit := TNewEdit.Create(PhonePage);
-  TopicEdit.Parent := PhonePage.Surface;
-  TopicEdit.Left := ScaleX(70);
-  TopicEdit.Top := Y;
-  TopicEdit.Width := ScaleX(240);
-  TopicEdit.MaxLength := 64;
-  TopicLabel.FocusControl := TopicEdit;
-  Y := Y + TopicEdit.Height + ScaleY(6);
-  TopicHint := AddText(PhonePage, ScaleX(18), Y,
-    'Anyone who knows the topic can read your alerts, so keep it hard to guess.');
-  Y := TopicHint.Top + TopicHint.Height + ScaleY(14);
-  AddText(PhonePage, 0, Y,
-    'Discord, Pushover, email or your own ntfy server can be set up afterwards in the ABA app: Settings > Phone alerts.');
-
-  Given := Param('NTFYTOPIC', '');
-  if Given <> '' then begin
-    TopicEdit.Text := Given;
-    PhoneNtfyRadio.Checked := True;
-  end else begin
-    TopicEdit.Text := RandomTopic;
-    PhoneOffRadio.Checked := True;
+  // "What Setup changes on your PC": a link under the text (placed in
+  // CurPageChanged, once the text is laid out). An update or a repair
+  // changes nothing new.
+  ChangesLink := TNewStaticText.Create(WizardForm);
+  ChangesLink.Parent := WizardForm.WelcomePage;
+  ChangesLink.Caption := 'What Setup changes on your PC';
+  ChangesLink.Cursor := crHand;
+  ChangesLink.Font.Style := [fsUnderline];
+  ChangesLink.TabStop := True;
+  ChangesLink.OnClick := @ShowChanges;
+  ChangesLink.Visible := not Existing;
+  if IsDarkInstallMode then begin
+    ChangesLink.StyleElements := ChangesLink.StyleElements - [seFont];
+    ChangesLink.Font.Color := $FFDBA6; // ABA's ice blue, #a6dbff, written blue-green-red
   end;
-  PhoneOffRadio.OnClick := @PhoneChoiceChanged;
-  PhoneNtfyRadio.OnClick := @PhoneChoiceChanged;
-  PhoneChoiceChanged(nil);
-
-  // ---- clippers and miners (the terminal setup's words) ----
-  TrapsPage := CreateCustomPage(PhonePage.ID,
-    'Clippers and miners', 'Detect two more kinds of malware?');
-  T := AddText(TrapsPage, 0, 0,
-    'Two traps for malware that doesn''t go after your files. Both are recommended.');
-  Y := T.Top + T.Height + ScaleY(12);
-  ClippersCheck := TNewCheckBox.Create(TrapsPage);
-  ClippersCheck.Parent := TrapsPage.Surface;
-  ClippersCheck.Top := Y;
-  ClippersCheck.Width := TrapsPage.SurfaceWidth;
-  ClippersCheck.Height := ScaleY(21);
-  ClippersCheck.Caption := 'Detect clippers (recommended)';
-  Y := Y + ClippersCheck.Height + ScaleY(2);
-  T := AddText(TrapsPage, ScaleX(18), Y,
-    'Clippers swap a crypto wallet address you copy for the attacker''s. When you''re away from your PC, ABA puts a fake address on the clipboard and freezes any program that swaps it. Your clipboard is put back.');
-  Y := T.Top + T.Height + ScaleY(14);
-  MinersCheck := TNewCheckBox.Create(TrapsPage);
-  MinersCheck.Parent := TrapsPage.Surface;
-  MinersCheck.Top := Y;
-  MinersCheck.Width := TrapsPage.SurfaceWidth;
-  MinersCheck.Height := ScaleY(21);
-  MinersCheck.Caption := 'Detect hidden crypto miners (recommended, unless you mine yourself)';
-  Y := Y + MinersCheck.Height + ScaleY(2);
-  T := AddText(TrapsPage, ScaleX(18), Y,
-    'Hidden crypto miners use your PC to make money for someone else. ABA points the known mining pools at a fake one on this PC and freezes any program that tries to mine there. Turn it off if you mine crypto on this PC on purpose.');
-  Y := T.Top + T.Height + ScaleY(14);
-  AddText(TrapsPage, 0, Y,
-    'Change either later in the ABA app: Settings > Traps. Each has its own test there.');
-  ClippersCheck.Checked := Param('CLIPPERS', '1') <> '0';
-  MinersCheck.Checked := Param('MINERS', '1') <> '0';
-
-  // ---- NetShield, its lists behind an expander ----
-  ShieldCatalog;
-  ShieldPage := CreateCustomPage(TrapsPage.ID,
-    'NetShield', 'Block harmful sites for every app?');
-  T := AddText(ShieldPage, 0, 0,
-    'NetShield blocks sites on public block lists (updated daily) before any app on this PC reaches them: in browsers, games, everything. If ABA ever stops, your internet works as before.');
-  Y := T.Top + T.Height + ScaleY(12);
-  ShieldCheck := TNewCheckBox.Create(ShieldPage);
-  ShieldCheck.Parent := ShieldPage.Surface;
-  ShieldCheck.Top := Y;
-  ShieldCheck.Width := ShieldPage.SurfaceWidth;
-  ShieldCheck.Height := ScaleY(21);
-  ShieldCheck.Caption := 'Turn on NetShield (recommended)';
-  ShieldCheck.OnClick := @ShieldChanged;
-  Y := Y + ShieldCheck.Height + ScaleY(8);
-  ShieldChoose := TNewButton.Create(ShieldPage);
-  ShieldChoose.Parent := ShieldPage.Surface;
-  ShieldChoose.Left := ScaleX(18);
-  ShieldChoose.Top := Y;
-  ShieldChoose.Width := ScaleX(170);
-  ShieldChoose.Height := ScaleY(26);
-  ShieldChoose.OnClick := @ShieldExpand;
-  ShieldSummary := AddText(ShieldPage, ScaleX(200), Y + ScaleY(4), '');
-  ShieldSummary.Width := ShieldPage.SurfaceWidth - ScaleX(200);
-  ShieldSummary.Height := ScaleY(30); // two lines: several lists don't fit on one
-  Y := Y + ShieldChoose.Height + ScaleY(10);
-  SetArrayLength(ShieldBoxes, GetArrayLength(ShieldIDs));
-  for I := 0 to GetArrayLength(ShieldIDs) - 1 do begin
-    ShieldBoxes[I] := TNewCheckBox.Create(ShieldPage);
-    ShieldBoxes[I].Parent := ShieldPage.Surface;
-    ShieldBoxes[I].Left := ScaleX(18) + (I mod 2) * ((ShieldPage.SurfaceWidth - ScaleX(18)) div 2);
-    ShieldBoxes[I].Top := Y + (I div 2) * ScaleY(24);
-    ShieldBoxes[I].Width := (ShieldPage.SurfaceWidth - ScaleX(18)) div 2 - ScaleX(8);
-    ShieldBoxes[I].Height := ScaleY(21);
-    ShieldBoxes[I].Caption := ShieldNames[I];
-    ShieldBoxes[I].Checked := ShieldWants(ShieldParam, ShieldIDs[I]);
-    ShieldBoxes[I].OnClick := @ShieldChanged;
-    ShieldBoxes[I].Visible := False;
-  end;
-  ShieldNote := AddText(ShieldPage, 0, Y,
-    'Malware and ads are blocked to start with; adult sites, gambling and the rest only if you choose them. A site you need can be unblocked with one click in the ABA app: Settings > NetShield.');
-  ShieldCheck.Checked := (ShieldParam <> 'off');
-  ShieldOpen := False;
-  ShieldChanged(nil);
-
-  // ---- automatic updates ----
-  UpdatesPage := CreateInputOptionPage(ShieldPage.ID,
-    'Automatic updates', 'Keep {#AppName} up to date automatically?',
-    'Once a day ABA checks GitHub for a new version. It installs one only if the release is signed with ABA''s release key and the download matches its signed checksum.',
-    True, False);
-  UpdatesPage.Add('Yes, automatically (recommended)');
-  UpdatesPage.Add('No, I''ll update it myself');
-  if Param('AUTOUPDATE', '1') = '0' then
-    UpdatesPage.SelectedValueIndex := 1
-  else
-    UpdatesPage.SelectedValueIndex := 0;
-
-  // ---- WebView2, only if it's missing ----
-  WebView2Page := CreateInputOptionPage(UpdatesPage.ID,
-    'The ABA app', 'Get Microsoft Edge WebView2 for it?',
-    'ABA''s window is drawn by Microsoft Edge WebView2, a part of Windows that this PC doesn''t have yet. ' +
-    'Setup can download Microsoft''s installer for it from microsoft.com and run it. That takes a few minutes.' + #13#10#13#10 +
-    'Without it ABA protects you just the same: it shows what it caught in a small window instead of the app.',
-    False, False);
-  WebView2Page.Add('Download and install WebView2 from Microsoft (recommended)');
-  WebView2Page.Values[0] := Param('WEBVIEW2', '1') <> '0';
 
   // ---- progress, shown while aba.exe works ----
   ProgressPage := CreateOutputProgressPage('Setting up {#AppName}', 'This takes about a minute. Please wait.');
-end;
-
-function ShouldSkipPage(PageID: Integer): Boolean;
-begin
-  // Already set up: nothing new changes on the PC, and nothing is asked.
-  Result := Existing and ((PageID = ChangesPage.ID) or (PageID = PhonePage.ID) or (PageID = TrapsPage.ID) or (PageID = ShieldPage.ID) or (PageID = UpdatesPage.ID));
-  // Asked about whenever it's missing, also on an update: the app is new.
-  if PageID = WebView2Page.ID then
-    Result := not NeedWebView2;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -1127,78 +809,6 @@ begin
       Result := False;
     end;
   end;
-  if (CurPageID = PhonePage.ID) and WantNtfy and not ValidTopic(Topic) then begin
-    if Topic = '' then
-      Problem := 'Type a topic for your phone alerts, or choose "Not now".'
-    else
-      Problem := 'A topic may only have letters, digits, - and _ in it, without spaces.';
-    SuppressibleMsgBox(Problem, mbError, MB_OK, IDOK);
-    Result := False;
-  end;
-end;
-
-function AppMemo(Space, NewLine: String): String;
-begin
-  Result := 'The ABA app:' + NewLine + Space + 'in the Start menu as "ABA"';
-  if NeedWebView2 then begin
-    if WantWebView2 then
-      Result := Result + NewLine + Space + 'Microsoft Edge WebView2 is downloaded from microsoft.com and installed for it'
-    else
-      Result := Result + NewLine + Space + 'without WebView2: what ABA catches shows in a small window instead';
-  end;
-end;
-
-function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
-begin
-  if Existing then begin
-    if IsUpgrade then
-      Result := 'Update:' + NewLine + Space + 'from version ' + ExistingVersion + ' to ' + BundledVersion + NewLine
-    else
-      Result := 'Repair:' + NewLine + Space + 'program files, the background service, the Windows setting and your baits' + NewLine;
-    Result := Result + NewLine +
-      'Your settings:' + NewLine + Space + 'kept as they are' + NewLine + NewLine +
-      'Protection:' + NewLine + Space + 'pauses for a few seconds while the service restarts' + NewLine + NewLine +
-      AppMemo(Space, NewLine);
-    Exit;
-  end;
-  Result :=
-    'Install:' + NewLine + Space + '{#AppName} ' + BundledVersion + NewLine + Space + 'in ' + ProgramDir + NewLine + NewLine +
-    'Baits:' + NewLine + Space + 'the recommended set of fake files and app data' + NewLine + NewLine +
-    'When something takes a bait:' + NewLine;
-  if ParamPreset = 'alert' then
-    Result := Result + Space + 'you get an alert, and nothing else happens' + NewLine
-  else if ParamPreset = 'strict' then
-    Result := Result + Space + 'it is frozen, and this PC is cut off from the network until you say so' + NewLine
-  else
-    Result := Result + Space + 'it is frozen and cut off from the internet, and you get an alert' + NewLine;
-  Result := Result + NewLine + 'Phone alerts:' + NewLine;
-  if WantNtfy then
-    Result := Result + Space + 'ntfy, topic ' + Topic + NewLine + Space + 'a test is sent at the end' + NewLine
-  else
-    Result := Result + Space + 'off (turn on later in ABA: Settings > Phone alerts)' + NewLine;
-  Result := Result + NewLine + 'Clippers:' + NewLine;
-  if WantClippers then
-    Result := Result + Space + 'detected: a fake wallet address when you''re away from your PC' + NewLine
-  else
-    Result := Result + Space + 'not watched (turn on later in ABA: Settings > Traps)' + NewLine;
-  Result := Result + NewLine + 'Hidden crypto miners:' + NewLine;
-  if WantMiners then
-    Result := Result + Space + 'detected: a fake mining pool on this PC' + NewLine
-  else
-    Result := Result + Space + 'not watched (turn on later in ABA: Settings > Traps)' + NewLine;
-  Result := Result + NewLine + 'NetShield:' + NewLine;
-  if WantShield and WizardSilent then
-    Result := Result + Space + 'on: ' + ShieldParam + NewLine
-  else if WantShield then
-    Result := Result + Space + 'blocks ' + ShieldWords(True) + NewLine
-  else
-    Result := Result + Space + 'off (turn on later in ABA: Settings > NetShield)' + NewLine;
-  Result := Result + NewLine + 'Updates:' + NewLine;
-  if WantAutoUpdate then
-    Result := Result + Space + 'automatic, signed releases only' + NewLine
-  else
-    Result := Result + Space + 'you update it yourself (with: aba update)' + NewLine;
-  Result := Result + NewLine + AppMemo(Space, NewLine);
 end;
 
 // ---- running aba.exe install ----
@@ -1272,7 +882,7 @@ begin
   Lines[0] := 'Setting up A Better Antivirus';
   Lines[1] := Ok + ' Checking this PC protecting PC\you';
   Lines[2] := Ok + ' Installing program files ' + ProgramDir;
-  Lines[3] := Ok + ' Saving your settings Balanced (recommended), 14 baits, automatic updates, clipper and miner traps on, NetShield on';
+  Lines[3] := Ok + ' Saving your settings Balanced (recommended), 14 baits, automatic updates';
   Lines[4] := Ok + ' Turning on Windows file auditing how ABA sees who opens a bait';
   Lines[5] := Ok + ' Planting baits 14 in place';
   if Ending = 'fail' then
@@ -1281,9 +891,9 @@ begin
     Lines[6] := Ok + ' Starting the background service "File Access Monitor", starts with Windows';
   Lines[7] := Ok + ' Installing the ABA app in the Start menu as "ABA"';
   if Ending = 'warn' then
-    Lines[8] := '! Sending a test to your phone: couldn''t reach ntfy (preview)'
+    Lines[8] := '! Adding ABA to Installed apps and the Start menu: access is denied (preview)'
   else
-    Lines[8] := Ok + ' Adding ABA to Installed apps and the Start menu listed as "A Better Antivirus"';
+    Lines[8] := Ok + ' Optional extras phone alerts, the clipboard and miner traps, NetShield and updates: the app asks when it opens';
   for I := 0 to GetArrayLength(Lines) - 1 do begin
     Sleep(350);
     OnAbaOutput(Lines[I], False, I = 0);
@@ -1508,8 +1118,8 @@ begin
   Warnings := '';
   Problem := '';
   // About how many steps ABA will report, for the bar (it grows if there are more).
-  StepsExpected := 12;
-  if not Existing and WantNtfy then
+  StepsExpected := 13;
+  if not Existing and (Param('NTFYTOPIC', '') <> '') then
     StepsExpected := StepsExpected + 1;
   if not Existing and (Param('CANARYEMAIL', '') <> '') then
     StepsExpected := StepsExpected + 1;
@@ -1539,23 +1149,124 @@ begin
     Log('Setup did not finish: ' + Problem);
 end;
 
-// ---- the last page ----
+
+// ---- the first and the last page ----
+
+// ---- the last page's words, from what was given ----
+
+// WhatItDoes is what ABA does now: the response chosen (/PRESET) and updates (/AUTOUPDATE).
+function WhatItDoes: String;
+begin
+  Result := 'It watches the recommended baits';
+  if Param('BAITS', '') <> '' then
+    Result := 'It watches the baits you chose';
+  if ParamPreset = 'alert' then
+    Result := Result + ' and tells you what goes for them (Alert only)'
+  else if ParamPreset = 'strict' then
+    Result := Result + ', freezes what goes for them and cuts this PC off the network (Strict)'
+  else
+    Result := Result + ', freezes what goes for them (Balanced)';
+  if Param('AUTOUPDATE', '') = '0' then
+    Result := Result + '. You update it yourself (aba update).'
+  else
+    Result := Result + ' and updates itself.';
+end;
+
+// ExtrasOff names the optional extras left to the app's welcome tour: off,
+// and not given on the command line (what was given, on or off, the tour
+// doesn't ask: see internal/tour). Plural says whether it's more than one.
+function ExtrasOff(var Plural: Boolean): String;
+var
+  Items: array of String;
+  N, I: Integer;
+begin
+  SetArrayLength(Items, 4);
+  N := 0;
+  Plural := False;
+  if Param('NTFYTOPIC', '') = '' then begin
+    Items[N] := 'phone alerts';
+    N := N + 1;
+    Plural := True;
+  end;
+  if (Param('CLIPPERS', '') = '') and (Param('MINERS', '') = '') then begin
+    Items[N] := 'two more traps';
+    N := N + 1;
+    Plural := True;
+  end else if Param('CLIPPERS', '') = '' then begin
+    Items[N] := 'the clipboard bait';
+    N := N + 1;
+  end else if Param('MINERS', '') = '' then begin
+    Items[N] := 'the miner trap';
+    N := N + 1;
+  end;
+  if ShieldParam = '' then begin
+    Items[N] := 'NetShield';
+    N := N + 1;
+  end;
+  Result := '';
+  for I := 0 to N - 1 do begin
+    if I > 0 then begin
+      if I = N - 1 then
+        Result := Result + ' and '
+      else
+        Result := Result + ', ';
+    end;
+    Result := Result + Items[I];
+  end;
+  if N > 1 then
+    Plural := True;
+end;
+
+function Capital(const S: String): String;
+begin
+  Result := Uppercase(Copy(S, 1, 1)) + Copy(S, 2, Length(S));
+end;
+
+function IsAre(Plural: Boolean): String;
+begin
+  if Plural then Result := 'are' else Result := 'is';
+end;
+
+function ItThem(Plural: Boolean): String;
+begin
+  if Plural then Result := 'them' else Result := 'it';
+end;
 
 procedure CurPageChanged(CurPageID: Integer);
 var
-  Text: String;
+  Text, Off: String;
   Bottom: Integer;
+  Plural: Boolean;
 begin
-  if CurPageID = wpWelcome then
+  if CurPageID = wpWelcome then begin
     Headline(WizardForm.WelcomeLabel1, WizardForm.WelcomeLabel2);
+    // The only page before Setup works: its button says what happens.
+    if not Existing then
+      WizardForm.NextButton.Caption := 'Install'
+    else if IsUpgrade then
+      WizardForm.NextButton.Caption := 'Update'
+    else
+      WizardForm.NextButton.Caption := 'Repair';
+    // The link right under the text.
+    WizardForm.AdjustLabelHeight(WizardForm.WelcomeLabel2);
+    ChangesLink.Left := WizardForm.WelcomeLabel2.Left;
+    ChangesLink.Top := WizardForm.WelcomeLabel2.Top + WizardForm.WelcomeLabel2.Height + ScaleY(4);
+  end;
   if CurPageID <> wpFinished then
     Exit;
-  if not Existing then
-    Text :=
-      '{#AppName} is installed and running. It starts with Windows.' + #13#10#13#10 +
-      'Open it from the Start menu: "ABA". In a terminal, the command is aba.' + #13#10#13#10 +
-      'Don''t open the bait files yourself: that counts as a read.'
-  else begin
+  if not Existing then begin
+    Text := '{#AppName} is installed and running, and starts with Windows. ' + WhatItDoes + #13#10#13#10;
+    Off := ExtrasOff(Plural);
+    if AppReady and (Off <> '') then
+      Text := Text + 'ABA opens next, to show you around. ' + Capital(Off) + ' ' + IsAre(Plural) + ' off until you turn ' + ItThem(Plural) + ' on there. ' +
+        'Later: "ABA" in the Start menu.'
+    else if AppReady then
+      Text := Text + 'ABA opens next, to show you around and to run the safe test. Later: "ABA" in the Start menu.'
+    else if Off <> '' then
+      Text := Text + Capital(Off) + ' ' + IsAre(Plural) + ' off. The ABA app offers ' + ItThem(Plural) + ' once it can open (it needs Microsoft Edge WebView2); ' +
+        'until then, run aba configure in a terminal as administrator.';
+    Text := Text + #13#10#13#10 + 'Don''t open the bait files yourself: that counts as a read.';
+  end else begin
     WizardForm.FinishedHeadingLabel.Caption := 'All set';
     if IsUpgrade then
       Text := '{#AppName} was updated to ' + BundledVersion + ' and is running. Your settings were kept.'
@@ -1564,7 +1275,7 @@ begin
   end;
   if Warnings <> '' then
     Text := Text + #13#10#13#10 + 'One thing didn''t work:' + #13#10 + Warnings
-  else if not Existing and WantNtfy then
+  else if not Existing and (Param('NTFYTOPIC', '') <> '') then
     Text := Text + #13#10#13#10 + 'A test alert was sent to your phone. Check that it arrived.';
   WizardForm.FinishedLabel.Caption := Text;
   Headline(WizardForm.FinishedHeadingLabel, WizardForm.FinishedLabel);

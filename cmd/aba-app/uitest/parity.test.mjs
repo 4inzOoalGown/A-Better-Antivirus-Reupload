@@ -369,65 +369,177 @@ test('report: a shareable file (where it went + Copy), the raw alert, look again
 });
 
 /* ---------------- the welcome tour ---------------- */
-test('welcome tour: first run only, six steps, quick phone setup, traps, skip, the safe test', async () => {
-  let o = await open('home=protected&welcome=1&nophone=1');
-  assert.equal(await o.page.locator('#welcome').isVisible(), true, 'shown the first time');
+// Setup asks nothing: the tour asks what it left (the extras, off until chosen), with the
+// recommended choices made, and ends with the safe test.
+const calls = (o, names) => o.page.evaluate(n => window.__abaDev.calls.filter(c => n.includes(c[0])).map(c => c.slice(0, 3).filter(x => x !== undefined && x !== '').join(' ')), names);
+const tourShown = o => o.page.locator('#welcome').isVisible();
+const tourGone = o => o.page.waitForFunction(() => document.querySelector('#welcome').hidden);
+const nextLabel = o => o.page.locator('.wl-foot .btn.primary').innerText();
+// Next, and wait for the step after it (Next may first turn things on)
+async function nextStep(o, sel = '.wl-foot .btn.primary') {
+  const c = await text(o.page, '.wl-count');
+  await o.page.locator(sel).click();
+  await o.page.waitForFunction(c0 => document.querySelector('#welcome').hidden || document.querySelector('.wl-count').textContent !== c0, c);
+}
+
+test('welcome tour after Setup: six steps, recommended extras ready, Next turns them on, ends with the safe test', async () => {
+  let o = await open('home=protected&welcome=1');
+  assert.equal(await tourShown(o), true, 'shown the first time');
   assert.match(await text(o.page, '.wl-card'), /Welcome to ABA[\s\S]*14[\s\S]*baits planted/);
+  assert.match(await text(o.page, '.wl-count'), /1 of 6/);
   assert.equal(await o.page.evaluate(() => document.querySelector('#rail').inert), true, 'nothing behind it can be used');
-  // focus stays in the tour
   for (let i = 0; i < 8; i++) { await o.page.keyboard.press('Tab'); assert.ok(await o.page.evaluate(() => !!document.activeElement.closest('.wl-card')), 'focus in the tour'); }
-  const next = () => o.page.locator('.wl-foot .btn.primary').click();
+  const next = () => nextStep(o);
+  // phone: optional, nothing pre-chosen; a quick ntfy setup
   await next(); assert.match(await text(o.page, '.wl-card'), /Alerts on your phone/);
+  assert.equal(await nextLabel(o), 'Next');
   const topic = await o.page.locator('.wl-card input').inputValue(); assert.match(topic, /^aba-[a-z2-9]{14}$/, 'a topic nobody will guess');
   await o.page.locator('.wl-btns .btn').click(); await toast(o.page, /test is on its way/);
   assert.match(await text(o.page, '.wl-card'), /Phone alerts are on/);
   assert.ok(!(await o.page.evaluate(() => [...document.querySelectorAll('input')].map(i => i.value).join('|'))).includes(topic), 'the topic is cleared once sent');
-  await next(); assert.match(await text(o.page, '.wl-card'), /Two more traps/);
-  await o.page.locator('.wl-trap .tog').first().click(); await o.page.waitForFunction(() => document.querySelector('.wl-trap .tog').getAttribute('aria-checked') === 'false');
-  await next(); assert.match(await text(o.page, '.wl-card'), /Block bad sites[\s\S]*Malware[\s\S]*Ads/);
-  assert.equal(await o.page.locator('.wl-lists li.on').count(), 2, 'malware and ads on');
+  // traps: both shown on, but nothing is on until Next
+  await next(); assert.match(await text(o.page, '.wl-card'), /Two more traps[\s\S]*turns on when you continue/);
+  assert.deepEqual(await o.page.locator('.wl-trap .tog').evaluateAll(t => t.map(x => x.getAttribute('aria-checked'))), ['true', 'true'], 'recommended: both on');
+  assert.equal(await o.page.evaluate(() => window.__abaDev.state().settings.clipboard.on || window.__abaDev.state().settings.miners.on), false, 'still off');
+  assert.equal(await nextLabel(o), 'Turn on and continue');
+  await o.page.locator('.wl-trap .tog').first().click(); // "not the clipboard bait"
+  await o.page.waitForFunction(() => document.querySelector('.wl-trap .tog').getAttribute('aria-checked') === 'false');
+  assert.deepEqual(await calls(o, ['Act']), ['Act phone-set'], 'a switch here only changes what Next does');
+  await next(); assert.match(await text(o.page, '.wl-card'), /Block bad sites[\s\S]*Blocks malware[\s\S]*ads/);
+  assert.equal(await o.page.evaluate(() => window.__abaDev.state().settings.miners.on && !window.__abaDev.state().settings.clipboard.on), true, 'Next turned on the miner trap only');
+  // NetShield: malware and ads ready, off until Next
+  assert.equal(await o.page.locator('.wl-lists li.on').count(), 2, 'malware and ads chosen');
+  assert.equal(await o.page.evaluate(() => window.__abaDev.state().settings.netshield.on), false);
+  assert.equal(await nextLabel(o), 'Turn on and continue');
   await next(); assert.match(await text(o.page, '.wl-card'), /Stay up to date/);
-  await o.page.locator('.wl-foot .btn', { hasText: 'Back' }).click(); assert.match(await text(o.page, '.wl-card'), /Block bad sites/);
+  assert.equal(await o.page.evaluate(() => window.__abaDev.state().settings.netshield.lists.filter(l => l.on).map(l => l.id).join()), 'malware,ads');
+  // Back: what's decided shows as it is now (live switches)
+  await nextStep(o, '.wl-foot .btn:has-text("Back")'); assert.match(await text(o.page, '.wl-card'), /Block bad sites[\s\S]*On: /);
+  assert.equal(await nextLabel(o), 'Next');
   await next(); await next(); assert.match(await text(o.page, '.wl-card'), /See it work/);
+  assert.equal(await o.page.evaluate(() => window.__abaDev.state().tourLeft.length), 0, 'everything asked and turned on: nothing left');
   await o.page.locator('.wl-test .play').click();
-  await o.page.waitForFunction(() => document.querySelector('#welcome').hidden);
+  await tourGone(o);
   await o.page.waitForFunction(() => document.body.dataset.screen === 'caught', null, { timeout: 30000 });
-  const calls = await o.page.evaluate(() => window.__abaDev.calls.filter(c => c[0] === 'Act' || c[0] === 'WelcomeDone').map(c => c.slice(0, 2).join(' ')));
-  assert.deepEqual(calls, ['Act phone-set', 'Act clipboard', 'WelcomeDone', 'Act test']);
+  assert.deepEqual(await calls(o, ['Act', 'WelcomeDone', 'SetupLeft']),
+    ['Act phone-set', 'Act miners', 'Act netshield-list malware', 'Act netshield-list ads', 'SetupLeft', 'WelcomeDone', 'Act test']);
   assert.equal(JSON.parse(await o.page.evaluate(() => window.__abaDev.calls.find(c => c[1] === 'phone-set')[3])).ntfy.topic, topic);
+  await o.page.locator('#rail button[data-nav=home]').click(); await o.settle(9, 11);
+  assert.equal(await o.page.locator('.h-setup').count(), 0, 'no "Finish setting up" once it is');
   await o.done();
-  // Skip, and Escape, end it and say so; it doesn't come back by itself
-  o = await open('home=protected&welcome=1');
-  await o.page.locator('.wl-skip').click(); await o.page.waitForFunction(() => document.querySelector('#welcome').hidden);
-  assert.equal(await o.page.evaluate(() => window.__abaDev.calls.filter(c => c[0] === 'WelcomeDone').length), 1);
+});
+
+test('welcome tour: skipped, Home says "Finish setting up" until it is; Settings opens it too', async () => {
+  let o = await open('home=protected&welcome=1');
+  await o.page.locator('.wl-skip', { hasText: 'Skip for now' }).click(); await tourGone(o);
+  assert.deepEqual(await calls(o, ['Act', 'WelcomeDone', 'SetupLeft']), ['WelcomeDone'], 'nothing turned on');
   assert.equal(await o.page.evaluate(() => document.querySelector('#rail').inert), false);
-  // Settings › Upkeep opens it again; Escape closes it
+  await o.settle(9, 11);
+  assert.match(await text(o.page, '.h-setup'), /Finish setting up[\s\S]*Phone alerts, two more traps and NetShield are still off\./);
+  // Settings › Upkeep says the same
   await o.page.evaluate(() => window.__aba.go('settings', { tab: 'upkeep' })); await o.settle(9, 11);
+  assert.match(await text(o.page, '.s-tour'), /Finish setting up/);
+  await o.page.evaluate(() => window.__aba.go('home')); await o.settle(9, 11);
+  // the nudge opens the tour, still with the recommended choices ready; Escape closes it, still owed
+  await o.page.locator('.h-setup .lnk').click(); await o.page.waitForSelector('#welcome:not([hidden])');
+  await o.page.keyboard.press('Escape'); await tourGone(o);
+  assert.equal(await o.page.locator('.h-setup').count(), 1, 'still owed');
+  // going through it, all Next: the recommended extras are on, and the nudge is gone
+  await o.page.locator('.h-setup .lnk').click(); await o.page.waitForSelector('#welcome:not([hidden])');
+  for (let i = 0; i < 5; i++) await nextStep(o);
+  await o.page.waitForFunction(() => /See it work/.test(document.querySelector('.wl-card').innerText));
+  await o.page.locator('.wl-foot .btn.primary', { hasText: 'Finish' }).click(); await tourGone(o);
+  const st = await o.page.evaluate(() => window.__abaDev.state());
+  assert.equal(st.settings.clipboard.on && st.settings.miners.on && st.settings.netshield.on, true, 'clipper, miner and NetShield on');
+  assert.equal(st.settings.phone.on, false, 'phone alerts stay optional');
+  assert.equal(st.tourLeft.length, 0);
+  await o.settle(9, 11);
+  assert.equal(await o.page.locator('.h-setup').count(), 0);
+  await o.page.evaluate(() => window.__aba.go('settings', { tab: 'upkeep' })); await o.settle(9, 11);
+  assert.match(await text(o.page, '.s-tour'), /Welcome tour[\s\S]*Show it again/);
+  // "Show it again": the tour as a tour, with live switches (nothing owed)
   await o.page.locator('.s-tour .btn').click(); await o.page.waitForSelector('#welcome:not([hidden])');
-  await o.page.keyboard.press('Escape'); await o.page.waitForFunction(() => document.querySelector('#welcome').hidden);
+  assert.match(await text(o.page, '.wl-skip'), /Skip the tour/);
+  await o.page.keyboard.press('Escape'); await tourGone(o);
   await o.done();
-  // not on later starts, and not over a catch (that comes first; the tour waits)
-  o = await open('home=protected'); assert.equal(await o.page.locator('#welcome').isVisible(), false); await o.done();
+  // seen before but not finished: no tour by itself, the nudge only
+  o = await open('home=protected&tour=clipboard,miners,netshield&welcomed=1');
+  assert.equal(await tourShown(o), false);
+  assert.match(await text(o.page, '.h-setup'), /Two more traps and NetShield are still off/);
+  await o.done();
+});
+
+test('welcome tour: what Setup was told on its command line is not asked; old installs and catches', async () => {
+  // /NTFYTOPIC, /CLIPPERS, /MINERS and /AUTOUPDATE given: only NetShield is asked
+  let o = await open('home=protected&tour=netshield');
+  assert.equal(await tourShown(o), true);
+  assert.match(await text(o.page, '.wl-count'), /1 of 3/);
+  await nextStep(o); assert.match(await text(o.page, '.wl-card'), /Block bad sites/);
+  await nextStep(o); assert.match(await text(o.page, '.wl-card'), /See it work/);
+  assert.deepEqual(await calls(o, ['Act', 'SetupLeft']), ['Act netshield-list malware', 'Act netshield-list ads', 'SetupLeft']);
+  await o.done();
+  // only the traps left, one of them: just that one
+  o = await open('home=protected&tour=miners');
+  await nextStep(o);
+  assert.match(await text(o.page, '.wl-card'), /One more trap[\s\S]*Miner trap/);
+  assert.doesNotMatch(await text(o.page, '.wl-card'), /Clipboard bait/);
+  await o.done();
+  // installed before the tour asked anything (the old Setup's questions): no tour, no nudge
+  o = await open('home=protected');
+  assert.equal(await tourShown(o), false); assert.equal(await o.page.locator('.h-setup').count(), 0);
+  await o.done();
+  // not over a catch (that comes first; the tour waits)
   o = await open('home=frozen&welcome=1&open=1');
-  assert.equal(await o.page.evaluate(() => document.body.dataset.screen), 'caught'); assert.equal(await o.page.locator('#welcome').isVisible(), false);
-  assert.equal(await o.page.evaluate(() => window.__abaDev.calls.filter(c => c[0] === 'WelcomeDone').length), 0, 'still owed');
+  assert.equal(await o.page.evaluate(() => document.body.dataset.screen), 'caught'); assert.equal(await tourShown(o), false);
+  assert.equal((await calls(o, ['WelcomeDone', 'SetupLeft'])).length, 0, 'still owed');
   await o.done();
-  // opened on Setup's safe test: the tour follows once you leave the catch
   o = await open('home=protected&alert=test&welcome=1&open=1');
-  assert.equal(await o.page.evaluate(() => document.body.dataset.screen), 'caught'); assert.equal(await o.page.locator('#welcome').isVisible(), false);
+  assert.equal(await o.page.evaluate(() => document.body.dataset.screen), 'caught'); assert.equal(await tourShown(o), false);
   await o.page.locator('#rail button[data-nav=home]').click();
   await o.page.waitForSelector('#welcome:not([hidden])');
   await o.done();
   // every step fits the window at any size
   for (const [w, hgt] of [[1440, 900], [1100, 720]]) {
     o = await open('home=protected&welcome=1&nophone=1', { width: w, height: hgt });
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 6; i++) {
       const bad = await o.page.evaluate(() => { const r = document.querySelector('.wl-card').getBoundingClientRect(); const f = document.querySelector('.wl-foot').getBoundingClientRect(); return r.top < 0 || r.bottom > innerHeight || f.bottom > r.bottom + 1 || document.querySelector('.wl-card').scrollWidth > document.querySelector('.wl-card').clientWidth + 2; });
       assert.equal(bad, false, `step ${i + 1} at ${w}x${hgt}`);
-      if (i < 4) await o.page.locator('.wl-foot .btn.primary').click();
+      if (i < 5) await nextStep(o);
     }
     await o.done();
   }
+});
+
+test('welcome tour: a "Turn on" that fails stays owed; phone alerts set up elsewhere leave the nudge', async () => {
+  // NetShield can't be turned on (the action fails): the tour goes on, says so, and Home still asks for it
+  let o = await open('home=protected&welcome=1&fail=netshield-list');
+  for (let i = 0; i < 3; i++) await nextStep(o); // welcome, phone (not now), traps (turned on)
+  assert.match(await text(o.page, '.wl-card'), /Block bad sites/);
+  await nextStep(o); // NetShield: fails
+  await toast(o.page, /access is denied/);
+  await nextStep(o); // updates -> the test
+  assert.match(await text(o.page, '.wl-card'), /See it work/);
+  assert.deepEqual(await calls(o, ['SetupLeft']), ['SetupLeft netshield'], 'only what failed is still owed');
+  assert.deepEqual(await o.page.evaluate(() => window.__abaDev.state().tourLeft), ['netshield']);
+  await o.page.locator('.wl-foot .btn.primary', { hasText: 'Finish' }).click(); await tourGone(o);
+  await o.settle(9, 11);
+  assert.match(await text(o.page, '.h-setup'), /Finish setting up[\s\S]*NetShield is still off\./);
+  assert.doesNotMatch(await text(o.page, '.h-setup'), /traps|Phone/);
+  await o.done();
+  // skipped, then phone alerts set up in Settings: the nudge stops naming them
+  o = await open('home=protected&tour=phone,netshield&welcomed=1');
+  assert.match(await text(o.page, '.h-setup'), /Phone alerts and NetShield are still off/);
+  await o.done();
+  o = await open('home=protected&tour=phone&welcomed=1');
+  await o.page.evaluate(() => { window.__abaDev.state().settings.phone = { on: true, via: 'ntfy', describe: 'ntfy (https://ntfy.sh/********ab)', minTier: 'warn', ntfy: { server: 'https://ntfy.sh', topic: '********ab', hasToken: false } }; });
+  await o.page.evaluate(() => window.__aba.go('settings', { tab: 'phone' })); await o.settle(9, 11);
+  await o.page.evaluate(() => window.__aba.go('home')); await o.settle(9, 11);
+  assert.equal(await o.page.locator('.h-setup').count(), 0, 'nothing left to name');
+  await o.done();
+  // only updates left (they're on already): no tour, no nudge
+  o = await open('home=protected&tour=updates');
+  assert.equal(await tourShown(o), false); assert.equal(await o.page.locator('.h-setup').count(), 0);
+  await o.done();
 });
 
 /* ---------------- hostile strings on the new screens ---------------- */

@@ -389,9 +389,7 @@ export function createSettings(app) {
   h('div.rl-btns', button('Let go of everything', { icon: 'unlock', cls: 'sm', onClick: () => confirmDialog('Let go of everything?',
     ['Every frozen program runs again, every program ABA cut off gets its internet back, and this PC is reconnected.', 'Nothing is trusted from now on: if one goes for a bait again, ABA catches it again.'],
     { yes: 'Let go of everything', icon: 'unlock', color: COLORS.ice, doIt: async () => { const r = await app.bridge.act('release'); if (r.ok) { toast(r.message || 'Everything is let go.', 'ok'); app.reload('settings'); } return r; } }) })));
-  fill(tourPanel, h('div.ph', h('h3', 'Welcome tour')), h('div.rl-top', tile('star', COLORS.green, 't-lg', { live: true }),
-    h('p', 'The short tour from the first time ABA opened: what it does, phone alerts, the traps, updates and the safe test.')),
-  h('div.rl-btns', button('Show it again', { icon: 'play', cls: 'sm', onClick: () => app.openWelcome() })));
+  drawTour();
   const purge = tick(false, 'Also delete the alert history');
   fill(danger, h('div.dz-l', tile('power', COLORS.red, 't-lg'), h('div', h('h3', 'Danger zone'), h('b', 'Remove ABA from this PC'),
     h('p', 'Takes away the baits ABA planted, the service, the traps and this app. Nothing watches for stealers after that.'))),
@@ -444,10 +442,19 @@ export function createSettings(app) {
   drawDoctor();
   show('protection');
 
+  // The welcome tour: "Finish setting up" while it still has what the install left to ask.
+  function drawTour() {
+    const left = app.tourLeft().length > 0;
+    fill(tourPanel, h('div.ph', h('h3', left ? 'Finish setting up' : 'Welcome tour')), h('div.rl-top', tile('star', COLORS.green, 't-lg', { live: true }),
+      h('p', left ? 'Setup left phone alerts, the extra traps and NetShield for you to choose. The welcome tour asks, with the recommended choices ready, and ends with the safe test.'
+        : 'The short tour from the first time ABA opened: what it does, phone alerts, the traps, updates and the safe test.')),
+    h('div.rl-btns', button(left ? 'Finish setting up' : 'Show it again', { icon: 'play', cls: 'sm', onClick: () => app.openWelcome() })));
+  }
   return {
     el, update,
     tab: (id, replay = false) => show(id, replay),
     get current() { return tab; },
+    tourChanged: () => drawTour(),
     setTestRunning(v) { play.disabled = v; play.classList.toggle('busy', v); },
   };
 }
