@@ -2,6 +2,8 @@ package watchdog
 
 import (
 	"os"
+	"os/exec"
+	"os/user"
 	"path/filepath"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
@@ -84,11 +86,26 @@ func install() (string, error) {
 }
 
 func remove() error {
+	// Out of every logged-in person's systemd too (it keeps a loaded timer
+	// until their next login otherwise): best effort, older systemd has no
+	// --machine user@.
+	var users []string
+	if entries, err := os.ReadDir("/run/user"); err == nil {
+		for _, e := range entries {
+			if u, err := user.LookupId(e.Name()); err == nil && e.Name() != "0" {
+				exec.Command("systemctl", "--user", "--machine="+u.Username+"@", "stop", unitName+".timer", unitName+".service").Run()
+				users = append(users, u.Username)
+			}
+		}
+	}
 	var first error
 	for _, p := range []string{wantsLink(), timerFile(), serviceFile(), scriptFile()} {
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) && first == nil {
 			first = err
 		}
+	}
+	for _, name := range users { // forget the files that are gone now
+		exec.Command("systemctl", "--user", "--machine="+name+"@", "daemon-reload").Run()
 	}
 	return first
 }
