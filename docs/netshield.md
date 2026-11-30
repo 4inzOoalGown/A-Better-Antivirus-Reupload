@@ -167,7 +167,9 @@ nothing), only its servers are asked, and only they are the rule's fallback:
 the other adapters' servers are past the tunnel, and asking them would be a
 DNS leak the VPN alone doesn't have (they still answer for their own DNS
 suffixes). A split-tunnel VPN keeps Windows' order: its servers, then the
-Wi-Fi's. Checked every 5 seconds: when you join another network or a VPN
+Wi-Fi's. The same holds without a VPN: on a PC with two networks up
+(Ethernet and Wi-Fi), only the one Windows asks first and sends internet
+traffic through is asked, and only its servers are the rule's fallback. Checked every 5 seconds: when you join another network or a VPN
 connects, the resolver and the rule's fallback list follow.
 
 Failing open on Windows:
@@ -252,7 +254,13 @@ fetched again once for it). A VPN's own domains (`corp.example.com`) are
 longer still and keep going straight to its servers. A reload doesn't drop
 domains from resolved's settings (systemd 262), so they stay until the
 service stops or NetShield is switched off, harmlessly: they point at
-NetShield, which asks the right servers.
+NetShield, which asks the right servers. Names under the other top-level
+domains still go to NetShield and the VPN's server at once, and the first
+answer wins (in practice NetShield's, a block being answered on the spot,
+but not for certain once the VPN's answer is cached); the service log says
+how many of the listed names that leaves (for the HaGeZi malware and ads
+lists of 29 Nov 2026, the top 240 of their 794 top-level domains cover
+99.2 % of the names).
 
 Why the drop-in lists only ABA's address, not the real servers after it:
 resolved, when one of a scope's servers fails, moves to the next and stays
@@ -393,8 +401,11 @@ approve them in System Settings).
 ## VPNs
 
 The rule: with a VPN connected, NetShield asks the servers the system itself
-would ask (the VPN's, in a full tunnel), blocks what's on the lists, and
-never sends a question outside the tunnel that the VPN alone wouldn't have.
+would ask (the VPN's, in a full tunnel) and blocks what's on the lists; it
+doesn't send a question outside the tunnel that the system alone wouldn't
+have sent there. (One kind it does send, as Windows does by itself: names
+under a network's own DNS suffix, a router's `.lan`, go to that network's
+server during a full tunnel too, since only it knows them.)
 Where it can't filter without fighting the VPN (another program in charge of
 all of DNS, or a Windows kill switch that lets DNS reach only the VPN's
 server), it stands back, says why (app, `aba netshield status`,

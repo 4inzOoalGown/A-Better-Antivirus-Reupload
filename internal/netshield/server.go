@@ -196,9 +196,30 @@ func (s *Server) handleTCP(ctx context.Context, m []byte, sem chan struct{}) (re
 // it answered as NetShield does (the Linux service's watchdog: a resolver
 // that hangs is restarted, and its setting taken out meanwhile).
 func Probe(at string, timeout time.Duration) error {
-	c, err := net.DialTimeout("udp", at, timeout)
+	buf, err := askSelf(at, timeout)
 	if err != nil {
 		return err
+	}
+	if buf[3]&0x0F != 0 || binary.BigEndian.Uint16(buf[6:]) == 0 {
+		return errors.New("an answer that isn't NetShield's")
+	}
+	return nil
+}
+
+// Reach says whether a question gets to the listener at and an answer comes
+// back, whatever the answer says: a SERVFAIL (every slot busy while the
+// network's servers are slow) still means nothing is in the way. Only a
+// send that fails, or no answer at all, is an error (a VPN's kill switch).
+func Reach(at string, timeout time.Duration) error {
+	_, err := askSelf(at, timeout)
+	return err
+}
+
+// askSelf sends the check question to at and returns the answer with its ID.
+func askSelf(at string, timeout time.Duration) ([]byte, error) {
+	c, err := net.DialTimeout("udp", at, timeout)
+	if err != nil {
+		return nil, err
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(timeout))
@@ -208,17 +229,19 @@ func Probe(at string, timeout time.Duration) error {
 	}
 	q = append(q, 0, 0, typeA, 0, classIN)
 	if _, err := c.Write(q); err != nil {
-		return err
+		return nil, err
 	}
 	buf := make([]byte, 512)
-	n, err := c.Read(buf)
-	if err != nil {
-		return err
+	for {
+		n, err := c.Read(buf)
+		if err != nil {
+			return nil, err
+		}
+		if n >= 12 && buf[0] == 0xAB && buf[1] == 0xA0 && buf[2]&0x80 != 0 {
+			return buf[:n], nil
+		}
+		// (Not an answer to this question: keep reading until the deadline.)
 	}
-	if n < 12 || buf[0] != 0xAB || buf[1] != 0xA0 || buf[3]&0x0F != 0 || binary.BigEndian.Uint16(buf[6:]) == 0 {
-		return errors.New("an answer that isn't NetShield's")
-	}
-	return nil
 }
 
 // hasEDNS: the query has an additional record (its OPT says how big an

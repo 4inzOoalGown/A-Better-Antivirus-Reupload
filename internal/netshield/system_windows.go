@@ -70,7 +70,9 @@ func Conflict() string {
 	}
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, nrptLocal, registry.ENUMERATE_SUB_KEYS)
 	if err != nil {
-		return ""
+		// No name rules at all yet (the first switch-in): a kill switch can
+		// be on already.
+		return selfBlockedCached()
 	}
 	defer k.Close()
 	subs, _ := k.ReadSubKeyNames(-1)
@@ -88,7 +90,7 @@ func Conflict() string {
 			return "another program (a VPN, as a rule) already sends every DNS lookup to its own server, so NetShield stands back while it does"
 		}
 	}
-	return selfBlocked(Probe)
+	return selfBlockedCached()
 }
 
 var (

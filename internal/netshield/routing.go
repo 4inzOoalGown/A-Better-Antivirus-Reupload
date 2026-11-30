@@ -14,6 +14,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -192,12 +193,14 @@ const MaxRouteTLDs = 240
 var routeTLDs atomic.Pointer[[]string]
 
 // SetRouteTLDs sets the top-level domains NetShield names as its own while a
-// network claims every name (Linux; RouteTLDs).
+// network claims every name (Linux; RouteTLDs): t is most names first, the
+// first MaxRouteTLDs of it are kept, sorted.
 func SetRouteTLDs(t []string) {
 	t = slices.Clone(t)
 	if len(t) > MaxRouteTLDs {
 		t = t[:MaxRouteTLDs]
 	}
+	slices.Sort(t)
 	routeTLDs.Store(&t)
 }
 
@@ -238,6 +241,10 @@ func resolvedDropIn(claimed bool, tlds []string) string {
 // address on this PC.
 const KillSwitch = "a VPN's kill switch lets DNS reach only the VPN's own server (WireGuard's \"Block untunneled traffic\", OpenVPN's block-outside-dns), so NetShield stands back while the VPN is connected"
 
+// wsaeAccess is Windows' WSAEACCES: what a send gets when a Windows Filtering
+// Platform rule blocks it.
+const wsaeAccess = syscall.Errno(10013)
+
 // selfBlocked says why NetShield must stand back when a question to its
 // own address doesn't get through ("" when it does). A VPN's kill switch
 // (WireGuard's, OpenVPN's block-outside-dns) is a Windows Filtering
@@ -245,16 +252,14 @@ const KillSwitch = "a VPN's kill switch lets DNS reach only the VPN's own server
 // addresses included, for every program but the VPN's own. Found in the
 // lab: with the rule in place, every lookup waited about a second on ABA's
 // blocked address, then went to the VPN's server unfiltered, and nothing
-// said so. Asked twice (a resolver that missed one question isn't blocked);
-// a resolver that never answers mustn't be in the way either.
-// wsaeAccess is Windows' WSAEACCES: what a send gets when a Windows Filtering
-// Platform rule blocks it.
-const wsaeAccess = syscall.Errno(10013)
-
-func selfBlocked(probe func(string, time.Duration) error) string {
+// said so. reach is Reach: any answer counts, a SERVFAIL included (the
+// resolver busy while the network's servers are slow isn't blocked). Asked
+// twice (a missed question isn't a block); a resolver that never answers
+// mustn't be in the way either.
+func selfBlocked(reach func(string, time.Duration) error) string {
 	var err error
 	for i := 0; i < 2; i++ {
-		if err = probe(Addr+":53", 400*time.Millisecond); err == nil {
+		if err = reach(Addr+":53", 400*time.Millisecond); err == nil {
 			return ""
 		}
 	}
@@ -262,4 +267,32 @@ func selfBlocked(probe func(string, time.Duration) error) string {
 		return KillSwitch
 	}
 	return "questions to its own address on this PC don't get through: a VPN's kill switch (WireGuard's \"Block untunneled traffic\", OpenVPN's block-outside-dns) or a firewall blocks them, so NetShield stands back while it does"
+}
+
+// selfBlockedFor is how long selfBlockedCached's answer stands: the service
+// asks Conflict before it takes its lock, and again under it, in the same
+// tick; only the first asks the resolver.
+const selfBlockedFor = 2 * time.Second
+
+var selfCache struct {
+	sync.Mutex
+	at  time.Time
+	why string
+}
+
+// selfBlockedCached is selfBlocked(Reach), asked at most every
+// selfBlockedFor (a firewall that drops silently costs 0.8 s a question).
+func selfBlockedCached() string {
+	selfCache.Lock()
+	if !selfCache.at.IsZero() && time.Since(selfCache.at) < selfBlockedFor {
+		why := selfCache.why
+		selfCache.Unlock()
+		return why
+	}
+	selfCache.Unlock()
+	why := selfBlocked(Reach)
+	selfCache.Lock()
+	selfCache.at, selfCache.why = time.Now(), why
+	selfCache.Unlock()
+	return why
 }
