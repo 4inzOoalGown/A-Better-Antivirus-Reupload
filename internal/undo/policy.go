@@ -63,8 +63,13 @@ func Prune(p Policy, copies []config.UndoCopy, volume string, sp Space, now time
 		}
 	}
 	for _, c := range mine {
-		if !held(c) && now.Sub(c.Created) > p.Keep {
+		switch {
+		case !held(c) && now.Sub(c.Created) > p.Keep:
 			drop(c, fmt.Sprintf("older than %s", days(p.Keep)))
+		case c.Created.Sub(now) > 24*time.Hour:
+			// Made while the clock was wrong (a day or more ahead): its age
+			// can't be told, and it would never be let go.
+			drop(c, "made while the clock was wrong")
 		}
 	}
 	left := func() []config.UndoCopy {
