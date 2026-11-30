@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+**Fix: Chrome's own backup after an update no longer looks like a stealer (#81)**
+
+- **On a work or school PC, the first Chrome start after a version update raised "Something inside your Chrome read
+  a bait".** Chrome, Edge and Brave on a PC joined to a domain or to Microsoft Entra (or managed through Chrome's cloud
+  management) back up every "Profile N" folder into `User Data\Snapshots\<old version>` the first time they start on a
+  new version, so they could go back to it. They find the folders by listing `User Data`, so ABA's fake profile was
+  copied too, by the genuine browser you started: its Login Data and Web Data read, the alert, and every Chrome
+  window's internet cut. Nothing was running inside Chrome and nothing was taken.
+- **ABA now recognises that copy and stays quiet** (a line in ABA's log, no alert): the read is matched to a fresh
+  copy of the same file, the same size (on Windows the same time too), in the browser's snapshot folder, made within
+  seconds of the read. Each copy explains one read, so code inside the browser reading the fake profile at the same
+  moment is still caught; a browser created suspended, started hidden or by a suspect program never gets this pass,
+  and the fake profile's cookies (which the backup never copies) still alert. ChromElevator is still caught. Details:
+  docs/browser-update-snapshot.md.
+
 **Ransomware undo (Windows, macOS)**
 
 - **Get your files back after ransomware.** With it on, the system keeps a copy of your disk every few hours
