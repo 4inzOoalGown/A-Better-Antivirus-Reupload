@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/netip"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -194,10 +193,10 @@ func (r *Resolver) Decide(name string) Verdict {
 func (r *Resolver) Handle(ctx context.Context, m []byte, tcp bool) []byte {
 	q, ok := ParseQuestion(m)
 	if !ok {
-		if len(m) >= 12 && m[2]&0x80 == 0 {
-			return r.forward(ctx, m, Question{ID: binary.BigEndian.Uint16(m)}, tcp, false)
-		}
-		return nil // a reply: never answer those (no loops)
+		// Not one question NetShield can read: never passed on unfiltered
+		// (a name it can't read is a name it can't check). FORMERR, or
+		// NOTIMP for another opcode; nothing at all for a reply (no loops).
+		return refuseWith(m, rcodeFormErr)
 	}
 	if q.Class == classIN {
 		switch {
@@ -494,12 +493,12 @@ func (s *Stats) Block(name, listed, cat string) {
 	}
 	now := time.Now()
 	for i := len(s.Recent) - 1; i >= 0 && i >= len(s.Recent)-5; i-- {
-		if b := &s.Recent[i]; b.Name == name && now.Sub(b.Time) < time.Minute {
+		if b := &s.Recent[i]; b.Name == SafeName(name) && now.Sub(b.Time) < time.Minute {
 			b.Count++
 			return
 		}
 	}
-	s.Recent = append(s.Recent, Block{Time: now, Name: name, Listed: listed, Category: cat, Count: 1})
+	s.Recent = append(s.Recent, Block{Time: now, Name: SafeName(name), Listed: SafeName(listed), Category: SafeName(cat), Count: 1})
 	if len(s.Recent) > MaxRecent {
 		s.Recent = slices.Delete(s.Recent, 0, len(s.Recent)-MaxRecent)
 	}
@@ -544,9 +543,10 @@ func (s *Stats) Restore(v StatsView) {
 	if len(v.Recent) > MaxRecent {
 		v.Recent = v.Recent[len(v.Recent)-MaxRecent:]
 	}
-	s.Recent = slices.Clone(v.Recent)
-	if s.Recent == nil {
-		s.Recent = []Block{}
+	s.Recent = []Block{}
+	for _, b := range v.Recent {
+		b.Name, b.Listed, b.Category = SafeName(b.Name), SafeName(b.Listed), SafeName(b.Category)
+		s.Recent = append(s.Recent, b)
 	}
 	if v.Day != today() {
 		return
@@ -595,15 +595,25 @@ func (v StatsView) BlockedToday() int {
 }
 
 // clean is a name as it may be shown: printable, at most 253 bytes.
-func clean(s string) string {
-	s = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
-			return -1
-		}
-		return r
-	}, s)
+func clean(s string) string { return SafeName(s) }
+
+// SafeName is a name as it may be kept and shown: lower-case letters,
+// digits, "-", "_" and ".", anything else as "?", at most 253 bytes. A
+// lookup's name is chosen by whatever program made it: it must never carry
+// a terminal's escape codes, or markup, into the recent list.
+func SafeName(s string) string {
 	if len(s) > 253 {
 		s = s[:253]
 	}
-	return s
+	b := []byte(s)
+	for i, c := range b {
+		switch {
+		case c >= 'A' && c <= 'Z':
+			b[i] = c + 'a' - 'A'
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '-', c == '_', c == '.':
+		default:
+			b[i] = '?'
+		}
+	}
+	return string(b)
 }

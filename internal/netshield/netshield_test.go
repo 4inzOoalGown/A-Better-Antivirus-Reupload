@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -569,3 +570,117 @@ func TestInstallerLists(t *testing.T) {
 		t.Fatalf("aba.iss lists %v, the catalog %v", ids, want)
 	}
 }
+
+// A lookup's name is chosen by whatever program made it: nothing from it
+// may reach the recent list but plain name characters.
+func TestRecentNamesAreSafe(t *testing.T) {
+	s := NewStats()
+	s.Block("\x1b]0;pwned\x07evil.example", "", "ads")
+	s.Block("<img src=x>.example", "x.example\r\n", "ads\x1b[2J")
+	for _, b := range s.Snapshot().Recent {
+		for _, f := range []string{b.Name, b.Listed, b.Category} {
+			if strings.Trim(f, "abcdefghijklmnopqrstuvwxyz0123456789-_.?") != "" {
+				t.Fatalf("unsafe: %q", f)
+			}
+		}
+	}
+	s2 := NewStats()
+	s2.Restore(StatsView{Day: today(), Recent: []Block{{Name: "\x1b[31mred", Category: "ads"}}})
+	if n := s2.Snapshot().Recent[0].Name; n != "??31mred" {
+		t.Fatalf("restored %q", n)
+	}
+}
+
+// A question NetShield can't read is never passed on unfiltered.
+func TestUnreadableQuestionsAreRefused(t *testing.T) {
+	up, n := fakeUpstream(t, netip.MustParseAddr("10.0.0.9"), 0)
+	r := NewResolver(netip.MustParseAddr("127.0.0.1"))
+	r.SetUpstreams(Upstreams{Default: []netip.AddrPort{up}})
+	r.SetOn(true)
+	two := query(1, "a.example.com", typeA)
+	two[5] = 2 // two questions
+	if b := r.Handle(context.Background(), two, false); len(b) < 12 || b[3]&0x0F != rcodeFormErr || b[2]&0x80 == 0 {
+		t.Fatalf("two questions: %x", b)
+	}
+	notify := query(2, "a.example.com", typeA)
+	notify[2] = 0x20 // opcode NOTIFY
+	if b := r.Handle(context.Background(), notify, false); len(b) < 12 || b[3]&0x0F != rcodeNotImp {
+		t.Fatalf("notify: %x", b)
+	}
+	if n.Load() != 0 {
+		t.Fatal("an unreadable question reached the upstream")
+	}
+}
+
+// A handler that panics on TCP gives its slot back: the listener keeps
+// answering (no slot leak that would stall the UDP reader).
+func TestTCPPanicsDontLeakSlots(t *testing.T) {
+	srv := &Server{Addr: netip.MustParseAddr("127.0.0.1"), Handle: func(ctx context.Context, m []byte, tcp bool) []byte {
+		if tcp {
+			panic("boom")
+		}
+		q, _ := ParseQuestion(m)
+		return reply(m, q, 0, []byte{1, 2, 3, 4}, 5)
+	}}
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Stop()
+	at := srv.AddrPort().String()
+	for i := 0; i < maxInFlight+20; i++ {
+		c, err := net.Dial("tcp", at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := query(uint16(i), "x.example.com", typeA)
+		c.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(m))), m...))
+		c.SetDeadline(time.Now().Add(2 * time.Second))
+		c.Read(make([]byte, 2))
+		c.Close()
+	}
+	c, _ := net.Dial("udp", at)
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(2 * time.Second))
+	c.Write(query(9, "y.example.com", typeA))
+	if _, err := c.Read(make([]byte, 512)); err != nil {
+		t.Fatalf("UDP stopped answering after TCP panics: %v", err)
+	}
+}
+
+func TestProbe(t *testing.T) {
+	r := NewResolver(netip.MustParseAddr("127.0.0.1"))
+	srv := &Server{Addr: netip.MustParseAddr("127.0.0.1"), Handle: r.Handle}
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	at := srv.AddrPort().String()
+	if err := Probe(at, 2*time.Second); err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	srv.Stop()
+	if err := Probe(at, 500*time.Millisecond); err == nil {
+		t.Fatal("a stopped listener passed the probe")
+	}
+}
+
+func TestPublicSuffixesSkipped(t *testing.T) {
+	l, err := ParseList(strings.NewReader("ads.example.com\nco.uk\ngithub.io\nevil.github.io\n"), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Suffixes != 2 || len(l.Hashes) != 2 {
+		t.Fatalf("%+v", l)
+	}
+}
+
+// A download that breaks off isn't a bad list: the mirror is tried.
+func TestBrokenDownloadIsNotABadList(t *testing.T) {
+	_, err := ParseList(io.MultiReader(strings.NewReader("a.example.com\n"), errReader{}), 100)
+	if err == nil || errors.Is(err, ErrBadList) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+type errReader struct{}
+
+func (errReader) Read([]byte) (int, error) { return 0, errors.New("connection reset") }

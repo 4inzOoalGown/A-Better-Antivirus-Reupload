@@ -166,7 +166,7 @@ func (s *Source) NetShield() NetShieldView {
 	}
 	for i := len(st.Recent) - 1; i >= 0; i-- {
 		b := st.Recent[i]
-		out.Recent = append(out.Recent, NetShieldHit{Time: b.Time, Name: b.Name, Listed: b.Listed, Category: b.Category, Count: b.Count})
+		out.Recent = append(out.Recent, NetShieldHit{Time: b.Time, Name: netshield.SafeName(b.Name), Listed: netshield.SafeName(b.Listed), Category: netshield.SafeName(b.Category), Count: b.Count})
 	}
 	if out.On {
 		ok, detail, known := s.shieldHealth()

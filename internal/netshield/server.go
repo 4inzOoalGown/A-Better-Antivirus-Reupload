@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -112,7 +113,16 @@ func (s *Server) serveUDP(ctx context.Context, pc net.PacketConn, sem chan struc
 			// error (WSAECONNRESET): nothing's wrong with the listener.
 			continue
 		}
-		sem <- struct{}{}
+		select {
+		case sem <- struct{}{}:
+		default:
+			// That many questions under way at once (a flood): this one is
+			// answered SERVFAIL at once, and the reader never stops reading.
+			if resp := refuseWith(buf[:n], rcodeServFail); resp != nil {
+				pc.WriteTo(resp, from)
+			}
+			continue
+		}
 		s.conns.Add(1)
 		go func(m []byte) {
 			defer func() { <-sem; s.conns.Done(); recover() }()
@@ -149,9 +159,7 @@ func (s *Server) serveTCP(ctx context.Context, l net.Listener, sem chan struct{}
 				if _, err := io.ReadFull(c, m); err != nil {
 					return
 				}
-				sem <- struct{}{}
-				resp := s.Handle(ctx, m, true)
-				<-sem
+				resp := s.handleTCP(ctx, m, sem)
 				if resp == nil {
 					return
 				}
@@ -163,6 +171,52 @@ func (s *Server) serveTCP(ctx context.Context, l net.Listener, sem chan struct{}
 	}
 }
 
+// handleTCP answers one question that came over TCP, holding a slot while
+// it does (given back however Handle ends, a panic included).
+func (s *Server) handleTCP(ctx context.Context, m []byte, sem chan struct{}) (resp []byte) {
+	select {
+	case sem <- struct{}{}:
+	case <-ctx.Done():
+		return nil
+	}
+	defer func() {
+		<-sem
+		if recover() != nil {
+			resp = nil
+		}
+	}()
+	return s.Handle(ctx, m, true)
+}
+
+// Probe asks the listener at, over UDP, about CheckName, and says whether
+// it answered as NetShield does (the Linux service's watchdog: a resolver
+// that hangs is restarted, and its setting taken out meanwhile).
+func Probe(at string, timeout time.Duration) error {
+	c, err := net.DialTimeout("udp", at, timeout)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(timeout))
+	q := []byte{0xAB, 0xA0, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0}
+	for _, l := range strings.Split(CheckName, ".") {
+		q = append(append(q, byte(len(l))), l...)
+	}
+	q = append(q, 0, 0, typeA, 0, classIN)
+	if _, err := c.Write(q); err != nil {
+		return err
+	}
+	buf := make([]byte, 512)
+	n, err := c.Read(buf)
+	if err != nil {
+		return err
+	}
+	if n < 12 || buf[0] != 0xAB || buf[1] != 0xA0 || buf[3]&0x0F != 0 || binary.BigEndian.Uint16(buf[6:]) == 0 {
+		return errors.New("an answer that isn't NetShield's")
+	}
+	return nil
+}
+
 // hasEDNS: the query has an additional record (its OPT says how big an
 // answer over UDP may be; the upstream server kept to it).
 func hasEDNS(m []byte) bool { return len(m) >= 12 && binary.BigEndian.Uint16(m[10:]) > 0 }
@@ -172,7 +226,12 @@ func hasEDNS(m []byte) bool { return len(m) >= 12 && binary.BigEndian.Uint16(m[1
 func truncate(resp []byte) []byte {
 	q, ok := parseReplyQuestion(resp)
 	if !ok {
-		return resp[:12]
+		out := append([]byte{}, resp[:12]...)
+		out[2] |= 0x02 // TC
+		for i := 4; i < 12; i++ {
+			out[i] = 0
+		}
+		return out
 	}
 	out := append([]byte{}, resp[:q.End]...)
 	out[2] |= 0x02 // TC

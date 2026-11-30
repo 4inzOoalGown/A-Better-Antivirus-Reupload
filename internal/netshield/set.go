@@ -8,6 +8,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // Hash is a name's 64-bit FNV-1a hash (lower case, no final dot). Lists are
@@ -63,8 +65,10 @@ func ValidName(s string) bool {
 // List is one source's names, as hashes, sorted, each once.
 type List struct {
 	Hashes  []uint64
-	Invalid int    // lines that weren't a name (skipped)
-	Version string // the list's "# Version:" or "# Last modified:" line, if any
+	Invalid int // lines that weren't a name (skipped)
+	// Suffixes is how many entries were whole public suffixes (skipped).
+	Suffixes int
+	Version  string // the list's "# Version:" or "# Last modified:" line, if any
 }
 
 // ErrBadList is wrapped by every reason a downloaded list is refused.
@@ -107,6 +111,12 @@ func ParseList(r io.Reader, maxEntries int) (*List, error) {
 		if name == "" {
 			continue // a hosts file's own entries (localhost and the like)
 		}
+		if publicSuffix(name) {
+			// A whole public suffix (co.uk, github.io, …): it would block
+			// every site under it, whoever's they are. Left out.
+			out.Suffixes++
+			continue
+		}
 		if why := critical(name); why != "" {
 			return nil, fmt.Errorf("%w: it would block %s (%s)", ErrBadList, name, why)
 		}
@@ -116,7 +126,10 @@ func ParseList(r io.Reader, maxEntries int) (*List, error) {
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrBadList, err)
+		if errors.Is(err, bufio.ErrTooLong) {
+			return nil, fmt.Errorf("%w: %v", ErrBadList, err)
+		}
+		return nil, err // the download broke off: the mirror may do better
 	}
 	if lines > 0 && out.Invalid*50 > lines {
 		return nil, fmt.Errorf("%w: %d of its %d lines aren't names", ErrBadList, out.Invalid, lines)
@@ -155,6 +168,13 @@ func lineName(line []byte) (string, bool) {
 		return "", false
 	}
 	return s, true
+}
+
+// publicSuffix reports whether name is a suffix under which anyone can
+// register names (the Public Suffix List, ICANN and private sections).
+func publicSuffix(name string) bool {
+	ps, _ := publicsuffix.PublicSuffix(name)
+	return ps == name
 }
 
 // Set is every listed name of the switched-on categories: hashes sorted,

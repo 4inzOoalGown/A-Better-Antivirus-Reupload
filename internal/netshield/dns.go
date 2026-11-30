@@ -14,7 +14,9 @@ const (
 	typeANY  = 255
 	classIN  = 1
 
+	rcodeFormErr  = 1
 	rcodeServFail = 2
+	rcodeNotImp   = 4
 	rcodeNXDomain = 3
 
 	// blockedTTL: how long a blocked answer is kept. Short, so that an
@@ -150,16 +152,24 @@ func parseReplyQuestion(r []byte) (Question, bool) {
 // Refuse is the answer to m when neither NetShield nor the miner trap is
 // there to answer it (REFUSED: the asker moves on to its next server). nil
 // when m isn't a question.
-func Refuse(m []byte) []byte {
+func Refuse(m []byte) []byte { return refuseWith(m, 5) }
+
+// refuseWith answers m with rcode alone (with its question when it has one
+// NetShield can read): NOTIMP instead for an opcode other than QUERY. nil
+// for a reply or less than a header.
+func refuseWith(m []byte, rcode uint16) []byte {
 	if len(m) < 12 || m[2]&0x80 != 0 {
 		return nil
 	}
+	if m[2]&0x78 != 0 {
+		rcode = rcodeNotImp
+	}
 	if q, ok := ParseQuestion(m); ok {
-		return reply(m, q, 5, nil, 0)
+		return reply(m, q, rcode, nil, 0)
 	}
 	b := append([]byte{}, m[:12]...)
-	b[2] = 0x80 | b[2]&0x79
-	b[3] = 5
+	b[2] = 0x80 | b[2]&0x79 // QR, the opcode and RD as asked
+	b[3] = byte(rcode)
 	for i := 4; i < 12; i++ {
 		b[i] = 0
 	}

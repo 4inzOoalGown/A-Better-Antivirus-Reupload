@@ -79,15 +79,17 @@ func (s *server) dnsHandle(ctx context.Context, m []byte, tcp bool) []byte {
 // when nothing needs it. It says where it listens ("" when it doesn't).
 func (s *server) dnsListen(need bool) string {
 	dns.Lock()
-	defer dns.Unlock()
 	if !need {
-		if dns.srv != nil {
-			dns.srv.Stop()
-			dns.srv = nil
+		srv := dns.srv
+		dns.srv = nil
+		dns.Unlock()
+		if srv != nil {
+			srv.Stop() // (it waits for the answers under way: not under the lock)
 			s.log.Printf("DNS listener on %s: closed", minertrap.Addr)
 		}
 		return ""
 	}
+	defer dns.Unlock()
 	if dns.srv == nil {
 		srv := &netshield.Server{Addr: minertrap.AddrIP, Port: 53, Handle: s.dnsHandle, Logf: s.log.Printf}
 		if err := srv.Start(); err != nil {
@@ -311,7 +313,9 @@ func (s *server) fetchLists(cats []string, missing bool) {
 	ix := netshield.LoadIndex()
 	due := false
 	for _, src := range netshield.Sources(cats) {
-		if netshield.Due(ix.Sources[src.ID], time.Now()) {
+		// Due, or its copy gone or damaged (LoadSet skipped it): fetched now,
+		// whatever the last fetch's date says.
+		if netshield.Due(ix.Sources[src.ID], time.Now()) || !netshield.HaveList(src.ID) {
 			due = true
 		}
 	}
@@ -372,6 +376,28 @@ func (s *server) netShieldStop() {
 	}
 	shield.engaged = false
 	s.saveShieldStatsLocked()
+}
+
+// dnsAlive is what the Linux service's watchdog asks: false only while
+// NetShield is switched in and its resolver doesn't answer (systemd then
+// stops the service, which takes the switch out, and starts it again).
+func (s *server) dnsAlive() bool {
+	shield.Lock()
+	engaged := shield.engaged
+	shield.Unlock()
+	if !engaged {
+		return true
+	}
+	dns.Lock()
+	at := ""
+	if dns.srv != nil {
+		at = dns.srv.AddrPort().String()
+	}
+	dns.Unlock()
+	if at == "" {
+		return false
+	}
+	return netshield.Probe(at, 3*time.Second) == nil
 }
 
 // netShieldHealth is NetShield's line in the health check.

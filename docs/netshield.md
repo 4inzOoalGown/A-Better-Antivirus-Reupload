@@ -41,12 +41,16 @@ already part of HaGeZi's threat feed.)
 | Piracy (`piracy`) | Anti-Piracy (`anti.piracy`) | 66,294 | off |
 | DNS bypass (`bypass`) | Encrypted DNS/VPN/Tor/Proxy Bypass | 16,596 | off |
 
-All on: 1.85 million distinct names.
+All on: 1.85 to 2 million distinct names (the lists grow and shrink daily).
 
 **Fetching.** HTTPS only, from pinned addresses: `raw.githubusercontent.com`
 first, then jsDelivr's copy of the same repository (`cdn.jsdelivr.net/gh/…`).
-Redirects must stay on HTTPS. 64 MB at most per download. Once a day per
-list (a list without a copy is tried every 10 minutes; a failed try waits an
+Redirects must stay on HTTPS. 64 MB at most per download. A download that
+breaks off tries the next address; a list that's refused doesn't (the mirror
+has the same list). jsDelivr serves GitHub files up to 20 MB only: the
+biggest list (Threat Intelligence Feeds) is 16 MB today, so if it ever
+passes 20 MB its fallback stops working and only GitHub serves it. Once a
+day per list (and at once when a list's copy on disk is missing or damaged) (a list without a copy is tried every 10 minutes; a failed try waits an
 hour). The service does it; `aba netshield update` does it now.
 
 **Checks before a copy is used** (`ParseList`, `Sane`); a copy that fails any
@@ -65,12 +69,19 @@ is refused whole and the **last good copy stays in use**:
   certificate authorities (`criticalNames` in `guard.go`). A list that would
   block all of Windows Update or GitHub is broken, whatever else is in it.
 
+Entries that are whole public suffixes (`co.uk`, `github.io`, `duckdns.org`:
+the Public Suffix List, ICANN and private sections) are left out of a list
+rather than block every site under them.
+
 **Never blocked, whatever a list says** (`protectedNames`, checked on every
 question): Windows Update, Store downloads, activation and licensing, Microsoft
 sign-in, Defender and SmartScreen's cloud, every system's "am I online?"
 check (so captive portals keep working: `msftconnecttest.com`,
 `captive.apple.com`, `connectivitycheck.gstatic.com`, …), Apple software
-update and activation, certificate checks, ABA's own update host (GitHub and
+update and activation, certificate checks, time servers (`time.windows.com`,
+`pool.ntp.org`, …: a wrong clock breaks every HTTPS site), Windows Update's
+peer delivery, Linux package and app stores (Ubuntu, Debian, Fedora, Snap,
+Flathub), ABA's own update host (GitHub and
 its asset hosts), the lists' hosts, `ntfy.sh` and canarytokens, **and the
 servers this PC's phone alerts go to** (from the secrets: a Discord webhook
 keeps `discord.com` open even with Social media on, an SMTP server, an ntfy
@@ -143,8 +154,10 @@ rules win: the miner trap's pool names, a VPN's company names
 where they went.
 
 The PC's own servers come from the network adapters (GetAdaptersAddresses):
-the adapters with a default gateway first, lowest interface metric first
-(Wi-Fi, Ethernet, a full-tunnel VPN); names under an adapter's DNS suffix or
+lowest interface metric first, as Windows asks them (a VPN's tunnel, metric 5
+as a rule and often without a gateway address, before Wi-Fi or Ethernet; the
+same metric: the one with a gateway first), an adapter's link-local IPv6
+servers after its others; names under an adapter's DNS suffix or
 search list go to that adapter's servers first (a router's `.lan`, a
 split-tunnel VPN's `corp.example.com`). Windows' placeholders for "no IPv6
 server" (`fec0:0:0:ffff::`) are left out. Checked every 5 seconds: when you
@@ -181,25 +194,51 @@ Group Policy (a company or school manages its DNS).
 
 systemd-resolved: a drop-in, `/run/systemd/resolved.conf.d/aba-netshield.conf`
 (`DNS=` empty first, `DNS=127.97.98.97`, `Domains=~.`), then
-`systemctl try-reload-or-restart systemd-resolved`. Names under a network's
-own routing domains (NetworkManager's or networkd's VPN and LAN domains)
-still go straight to that network's servers: resolved prefers the longer
-match. The empty `DNS=` sets aside a server configured for the whole system
-in `resolved.conf`, which would otherwise come before ABA's; NetShield reads
-those servers itself (and every network's, from
-`/run/systemd/resolve/resolv.conf`) and asks them.
+`systemctl reload systemd-resolved` (a restart only on a systemd that can't
+reload it; resolved keeps what VPNs and DHCP told it across one, it saves
+them under `/run`). Names under a network's own routing domains
+(NetworkManager's or networkd's VPN and LAN domains) still go straight to
+that network's servers: resolved prefers the longer match. The empty `DNS=`
+sets aside a server configured for the whole system in `resolved.conf`,
+which would otherwise come before ABA's.
+
+NetShield asks resolved itself where lookups went before (its D-Bus
+interface, `org.freedesktop.resolve1`): the servers for the whole system,
+then those of every network that's a default route for names
+(`DefaultRoute`); a network's own domains go to its servers first, and a
+network that only serves its own domains (a split VPN) is never asked about
+anything else. Without D-Bus: resolved's uplinks file.
+
+Why the drop-in lists only ABA's address, not the real servers after it:
+resolved, when one of a scope's servers fails, moves to the next and stays
+there until that one fails too. With the real servers listed, one slow
+answer from ABA's resolver would switch filtering off, silently, for good.
+Failing open is done by taking the setting out instead (below).
 
 Failing open on Linux: the file is under `/run` (gone at every restart), and
 the service unit has
-`ExecStopPost=-/bin/sh -c 'if [ -e …aba-netshield.conf ]; then rm -f …; systemctl try-reload-or-restart systemd-resolved.service; fi'`:
+`ExecStopPost=-/bin/sh -c 'if [ -e …aba-netshield.conf ]; then rm -f …; systemctl reload systemd-resolved.service 2>/dev/null || systemctl try-restart systemd-resolved.service; fi'`:
 systemd runs it whenever the service stops, however it stopped (`kill -9`
-included), with nothing but the system's own tools. NetShield refuses to
-switch in until the installed unit has that line; the service rewrites an
-old unit at start (an update replaces the program, not the unit).
+included), with nothing but the system's own tools. A service that hangs
+instead of dying: the unit has `WatchdogSec=60`, and the service tells
+systemd it's alive every 15 seconds only while NetShield's resolver answers
+a test question (when NetShield is switched in), so systemd stops a hung
+one within a minute, which takes the setting out, and starts it again.
+NetShield refuses to switch in until the installed unit has the
+ExecStopPost line; the service rewrites an old unit at start (an update
+replaces the program, not the unit).
 
-Needs systemd-resolved with programs using it (`/etc/resolv.conf` pointing at
-its stub, or nss-resolve). Without it NetShield says so and stays off: ABA
-never rewrites `/etc/resolv.conf`.
+Needs systemd-resolved with every program using it: `/etc/resolv.conf` must
+be its stub (127.0.0.53; nss-resolve alone isn't enough: Go and static
+programs read `/etc/resolv.conf` and ask what it names). Otherwise NetShield
+says so and stays off: ABA never rewrites `/etc/resolv.conf`.
+
+It also stands back, and says why (in the app and `aba doctor`), where
+resolved encrypts DNS (`DNSOverTLS=yes` or `opportunistic`, globally or on a
+network that's a default route: it would try TLS to ABA's resolver and every
+lookup would fail, or silently fall back to plain DNS) or checks DNSSEC
+(`DNSSEC=yes` or `allow-downgrade`: ABA's own answers aren't signed, so
+resolved would reject them).
 
 ### macOS
 

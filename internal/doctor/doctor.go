@@ -222,6 +222,8 @@ func checkTraps(cfg *config.Config, add func(l Level, name, detail, fix string))
 	}
 }
 
+func serviceRunning() bool { st, err := svcctl.Status(); return err == nil && st == svcctl.Running }
+
 // checkNetShield: on and switched in, or off and nothing of it left.
 func checkNetShield(cfg *config.Config, add func(l Level, name, detail, fix string)) {
 	if !netshield.Supported() {
@@ -236,6 +238,8 @@ func checkNetShield(cfg *config.Config, add func(l Level, name, detail, fix stri
 		add(Note, "NetShield", "off", "aba netshield on")
 	case ns.Paused(time.Now()):
 		add(Note, "NetShield", "paused until "+ns.PausedUntil.Local().Format("15:04"), "aba netshield pause off")
+	case !serviceRunning():
+		add(Warning, "NetShield", "on, but ABA's service isn't running: lookups go straight to your DNS servers, unfiltered, until it is", "aba doctor --fix")
 	case !engaged:
 		why := "the service switches it in once its lists are downloaded and it answers"
 		if c := netshield.Conflict(); c != "" {
