@@ -6,7 +6,10 @@
 // An item may offer something to turn on (item.action: one of the app's Act
 // kinds with a fixed argument, run for each ticked choice). Nothing turns
 // on unless "Turn on" is clicked; "Not now" and closing leave everything as
-// it is.
+// it is. An item may instead only point to a place in the app (item.open:
+// Settings › Undo for ransomware undo, which uses disk space and is for each
+// person to decide there): its button closes the card and goes there;
+// nothing is turned on from the card.
 import { h, $, fill } from '../dom.js';
 import { tile, line, COLORS } from '../icons.js';
 import { button, tick, toast, words } from '../ui.js';
@@ -111,6 +114,14 @@ export function createWhatsNew(app) {
       say();
       parts.push(note);
       const later = button(t('wn.notNow'), { cls: 'sm ghost wn-later', onClick: async () => next() });
+      foot = [later, go];
+    } else if (it.open && typeof it.open.screen === 'string') {
+      const o = it.open;
+      parts.push(note);
+      const later = button(t('wn.notNow'), { cls: 'sm ghost wn-later', onClick: async () => next() });
+      const go = button(wn(it, 'open', o.label), { cls: 'sm primary', onClick: async () => {
+        close(); app.go(o.screen, o.tab ? { tab: o.tab } : {});
+      } });
       foot = [later, go];
     } else {
       parts.push(note);

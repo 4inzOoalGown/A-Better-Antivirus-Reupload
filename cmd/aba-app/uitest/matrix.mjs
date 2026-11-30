@@ -36,7 +36,6 @@ export const SCREENS = {
   'report-hostile': ['home=protected&alert=hostile&screen=report&stageh=900', 'tall'],
   welcome: ['home=protected&welcome=1'],
   'welcome-shield': ['home=protected&welcome=1', 'tour:3'],
-  'welcome-undo': ['home=protected&tour=undo', 'tour:1'],
   whatsnew: ['home=protected&whatsnew=1', 'news'],
   locked: ['mode=locked&home=frozen'],
   dialog: ['home=protected&screen=settings', 'tab:upkeep,remove'],

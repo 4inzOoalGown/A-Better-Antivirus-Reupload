@@ -8,11 +8,14 @@
 ;
 ; which protects the PC with the recommended baits, the Balanced response and
 ; automatic updates. The optional extras (phone alerts, the clipboard and
-; miner traps, ransomware undo, NetShield) stay off: the ABA app's welcome tour offers them
+; miner traps, NetShield) stay off: the ABA app's welcome tour offers them
 ; the first time it opens, which is what Setup's last page does (aba install
-; leaves it what to ask: internal/tour). Options on Setup's command line
-; (/NTFYTOPIC=, /MINERS=, /UNDO=, ...: for IT) are passed on, and the tour doesn't
-; ask those again.
+; leaves it what to ask: internal/tour). Ransomware undo stays off too and is
+; never offered: it uses disk space, so it's turned on in the app's
+; Settings > Undo only. Options on
+; Setup's command line (/NTFYTOPIC=, /MINERS=, ...: for IT) are passed on, and
+; the tour doesn't ask those again; /UNDO=1 is IT's explicit way to turn undo
+; on at install.
 ;
 ; from the copy it carries. ABA does everything itself: it copies itself to
 ; Program Files, creates the service, plants the baits, and adds its own entry
