@@ -148,6 +148,27 @@
         if ([Environment]::OSVersion.Version.Major -lt 10) {
             Stop-Install 'A Better Antivirus needs Windows 10 or 11.'
         }
+        # What Windows lets run, said plainly before anything is downloaded:
+        # S mode runs only Store apps, Smart App Control blocks programs that
+        # aren't signed or known to Microsoft (ABA's aren't signed yet), and a
+        # PowerShell held to its "constrained" mode (Smart App Control, or a
+        # company's policy) can't run the checks below.
+        $sacOn = $false
+        $ciPolicy = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -ErrorAction SilentlyContinue
+        $sacHint = 'ABA can only run with Smart App Control off (Windows Security > App & browser control). Turning it off is your choice: it can''t be turned back on without resetting Windows.'
+        if ($ciPolicy -and $ciPolicy.SkuPolicyRequired -eq 1) {
+            Stop-Install 'This PC runs Windows in S mode, which only runs apps from the Microsoft Store, so ABA can''t run on it.' 'Leaving S mode is free (Settings > System > Activation), but it can''t be undone.'
+        }
+        if ($ciPolicy -and $ciPolicy.VerifiedAndReputablePolicyState -eq 1) {
+            $sacOn = $true
+            Say '!' 'Smart App Control is on: Windows will most likely block ABA.' 'Yellow'
+            Write-Host "   $sacHint Trying anyway." -ForegroundColor $dim
+        }
+        if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
+            $why = 'PowerShell is held to its "' + $ExecutionContext.SessionState.LanguageMode + '" mode here, so this installer can''t check the download.'
+            if ($sacOn) { Stop-Install $why $sacHint }
+            Stop-Install $why 'This is set by Smart App Control or by a company''s policy. ABA-Setup.exe from the releases page may still work.'
+        }
 
         $repo = 'vulnix0x4/a-better-antivirus'
         $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'arm64' } else { 'amd64' }
@@ -255,7 +276,19 @@
             if ($env:ABA_NETSHIELD -notmatch '^[a-z,]{1,200}$') { Stop-Install 'ABA_NETSHIELD must be lists separated by commas, like malware,ads (or default, all, off).' '' }
             $argv += "--netshield=$($env:ABA_NETSHIELD)"
         }
-        & $exe $argv
+        try {
+            & $exe $argv
+        } catch {
+            # Refused by Windows itself ("An Application Control policy has
+            # blocked this file", or an antivirus): say why in words.
+            if ($sacOn -or "$_" -match 'Application Control|Smart App Control|policy has blocked') {
+                Stop-Install 'Windows blocked ABA''s program: Smart App Control (or a company''s app policy) only lets signed or known programs run, and ABA''s aren''t signed yet.' $sacHint
+            }
+            if ("$_" -match 'virus|potentially unwanted') {
+                Stop-Install 'Windows Security (or another antivirus) took ABA''s program for a threat and stopped it.' 'ABA plants fake passwords and watches who opens them, which some antivirus programs mistake for malware. If you trust this download, allow it in your antivirus and run the command again.'
+            }
+            throw
+        }
         $code = $LASTEXITCODE
 
         # Pick up the PATH change, so `aba` works in this window right away.

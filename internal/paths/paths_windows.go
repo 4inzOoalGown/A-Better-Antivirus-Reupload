@@ -1,9 +1,12 @@
 package paths
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 
@@ -114,4 +117,63 @@ func OpenRegular(p string) (*os.File, error) {
 		return nil, &os.PathError{Op: "open", Path: p, Err: errNotRegular}
 	}
 	return f, nil
+}
+
+var procOpenFileById = windows.NewLazySystemDLL("kernel32.dll").NewProc("OpenFileById")
+
+// WhereIs finds the file with ID id (see FileID) on the drive of near (a path
+// on the same volume), wherever it's named now. exists is false when no file
+// has that ID any more (it was deleted for good). Like FileID it asks for
+// attributes only: nothing is read, no audit event, no oplock broken.
+func WhereIs(id, near string) (where string, exists bool, err error) {
+	if len(id) != 24 || len(near) < 3 || near[1] != ':' {
+		return "", false, errors.New("not a file ID or a path on a drive")
+	}
+	var parts [3]uint32
+	for i := range parts {
+		v, perr := strconv.ParseUint(id[i*8:i*8+8], 16, 32)
+		if perr != nil {
+			return "", false, perr
+		}
+		parts[i] = uint32(v)
+	}
+	root, err := windows.UTF16PtrFromString(near[:3])
+	if err != nil {
+		return "", false, err
+	}
+	vol, err := windows.CreateFile(root, windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return "", false, err
+	}
+	defer windows.CloseHandle(vol)
+	var fi windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(vol, &fi); err != nil {
+		return "", false, err
+	}
+	if fi.VolumeSerialNumber != parts[0] {
+		return "", false, errors.New("the file ID is of another drive")
+	}
+	desc := struct {
+		size uint32
+		typ  uint32 // FileIdType
+		id   int64
+		_    int64 // the rest of the union (128-bit IDs)
+	}{size: 24, id: int64(parts[1])<<32 | int64(parts[2])}
+	r, _, e := procOpenFileById.Call(uintptr(vol), uintptr(unsafe.Pointer(&desc)), windows.FILE_READ_ATTRIBUTES,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, 0, windows.FILE_FLAG_BACKUP_SEMANTICS)
+	h := windows.Handle(r)
+	if h == windows.InvalidHandle {
+		if e == windows.ERROR_FILE_NOT_FOUND || e == windows.ERROR_INVALID_PARAMETER || e == windows.ERROR_PATH_NOT_FOUND {
+			return "", false, nil
+		}
+		return "", false, e
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]uint16, 1024)
+	n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), 0)
+	if err != nil {
+		return "", true, err
+	}
+	return strings.TrimPrefix(windows.UTF16ToString(buf[:n]), `\\?\`), true, nil
 }

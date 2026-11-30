@@ -5,20 +5,29 @@ This is for the owner. When VirusTotal shows antivirus engines flagging a
 report files from a real release (the hashes in that release's
 `SHA256SUMS.txt`). Test builds never reach users, so don't report them.
 
-## Where things stand (2026-11-29)
+## Where things stand (2026-11-30)
 
-- No released file has the BitDefender "Generic.GoDiscorder" detection. It
-  came with the desktop app's second stage (#57, not yet released) and is
-  fixed before the next release (branch `av-fp-2`): test builds of `aba.exe`
-  went from 8 of 68 engines to 0 of 68, and `aba-app.exe` from 9 to 1
-  (Bkav). So there is nothing to report to BitDefender now. After the next
-  release, look up its hashes as below and report only what shows up.
-- Worth reporting now: the released **v0.10.2 `ABA-Setup.exe`** (SHA-256
-  `31ec5a9c1f97c2f269d58c5ec9a892b6385130642980fc601d07a9be9ff094f7`) is
-  flagged by 11 of 68 engines, **Microsoft among them**
+- **The released v0.10.2 `ABA-Setup.exe` needs reporting** (SHA-256
+  `31ec5a9c1f97c2f269d58c5ec9a892b6385130642980fc601d07a9be9ff094f7`):
+  11 of 72 engines flag it, **Microsoft among them**
   (`Trojan:Win32/Malgent`), plus Kaspersky, Symantec, Sophos and others:
   https://www.virustotal.com/gui/file/31ec5a9c1f97c2f269d58c5ec9a892b6385130642980fc601d07a9be9ff094f7
-  The v0.10.2 `aba.exe` itself is 1 of 68 (Rising only).
+  The ready-to-paste texts are in [v0.10.2 ABA-Setup.exe](#v0102-aba-setupexe-what-to-send) below.
+- What was found (tests from 2026-11-30): nothing inside this Setup is
+  malicious-looking. Its two `aba.exe` files are clean in Defender, and a
+  fresh build of the very same v0.10.2 source scores 3 of 72 (three
+  machine-learning engines that also flag an empty Inno Setup installer),
+  with Microsoft, Kaspersky, Symantec and Sophos all clean. Changing any one
+  byte of the released file makes Defender stop flagging it. So these are
+  detections of **that one file**, added by the companies after many people
+  downloaded it and it was uploaded to VirusTotal 50 times. Reporting removes
+  them; nothing in ABA needs to change for that.
+- The next release: the `ABA-Setup.exe` built from current `main` scores 1 of
+  72 (Rising only) and is clean in Defender, even with Defender's strictest
+  cloud setting. To keep it clean after users start downloading it, do the
+  [release-day step](#on-release-day-tell-microsoft-first) below.
+- The BitDefender "Generic.GoDiscorder" detection never reached a release; it
+  was fixed in #66 (`aba.exe` 0 of 68, `aba-app.exe` 1 of 68).
 
 ## Before you report
 
@@ -62,11 +71,87 @@ company takes reports: https://docs.virustotal.com/docs/false-positive-contacts
 
 - **Microsoft (Windows Defender):** the most important one, because it
   deletes ABA on users' PCs. Sign in with your Microsoft account at
-  https://www.microsoft.com/en-us/wdsi/filesubmission, choose "Home customer"
-  and "Incorrectly detected as malware", and upload the file from the Mac.
+  https://www.microsoft.com/en-us/wdsi/filesubmission, choose "Software
+  developer" and "Incorrectly detected as malware", and upload the file from
+  the Mac (step by step: [Microsoft](#microsoft-do-this-one-first) below).
 - **Bkav, Rising, Huorong:** small engines that use machine learning. Their
   hits come and go. Report them only if they stay for more than one release.
   Their addresses are in VirusTotal's list above.
+
+## v0.10.2 ABA-Setup.exe: what to send
+
+File: `ABA-Setup.exe` from https://github.com/vulnix0x4/a-better-antivirus/releases/tag/v0.10.2
+SHA-256: `31ec5a9c1f97c2f269d58c5ec9a892b6385130642980fc601d07a9be9ff094f7`
+(check it on the Mac with `shasum -a 256 ABA-Setup.exe` before uploading).
+
+### Microsoft (do this one first)
+
+1. On the Mac, go to https://www.microsoft.com/en-us/wdsi/filesubmission and
+   sign in with your Microsoft account.
+2. Choose **Software developer** (you publish this file; it is reviewed
+   sooner than a home-user report).
+3. Product: **Microsoft Defender Antivirus (Windows 10/11)**.
+4. Upload `ABA-Setup.exe` (it is about 10 MB, under the limit; no zip needed).
+5. "What do you believe this file is?": **Incorrectly detected as malware/malicious**.
+6. Detection name: `Trojan:Win32/Malgent`
+7. Additional information, paste:
+
+   > This is the installer of A Better Antivirus v0.10.2, an open-source
+   > program that protects Windows PCs from password stealers by planting
+   > decoy files and stopping programs that read them
+   > (https://github.com/vulnix0x4/a-better-antivirus). ABA-Setup.exe is an
+   > Inno Setup 6.7.4 installer built by GitHub Actions from the public source
+   > (installer/aba.iss). It carries two copies of aba.exe (x64 and Arm64),
+   > which your engine does not flag, and runs `aba.exe install`, which
+   > installs ABA's Windows service. The SHA-256 above is listed in the
+   > release's signed SHA256SUMS.txt. A rebuild of the same source is not
+   > detected, and changing any byte of this file removes the detection, so
+   > it appears to be a detection of this single file. Users are installing
+   > this version now. Please remove the detection.
+
+8. Submit and keep the submission number. Microsoft usually answers in a few
+   days by email. If they clear it, Defender stops flagging it after its next
+   signature update (users can run "Check for updates" in Windows Security).
+
+### Kaspersky (`Trojan-Downloader.Win32.Bitser.hyn`)
+
+Kaspersky has flagged every released Setup after release (v0.9.0 `.hyt`,
+v0.10.1 `.hyh`, v0.10.2 `.hyn`), even the signed v0.10.1, while fresh
+builds of the same source are clean. So report each release.
+
+- Look up the hash at https://opentip.kaspersky.com/ and use its request for
+  a review, or email the file (zipped, password `infected`, password in the
+  mail) to newvirus@kaspersky.com with the subject `False alarm`.
+- Paste the Microsoft text above, with the detection name changed to
+  `Trojan-Downloader.Win32.Bitser.hyn`. Add: "It downloads nothing in v0.10.2;
+  it only runs the aba.exe it carries."
+
+### Symantec, Sophos and the others
+
+- **Symantec** (`Trojan.Malgent!ATN`, ATN means a reputation verdict):
+  https://symsubmit.symantec.com/ choose "False positive", file or hash.
+- **Sophos** (`Mal/Generic-S`): https://support.sophos.com/support/s/filesubmission
+- Ikarus (`Trojan.SuspectCRC`), Google, Sangfor, Rising and DeepInstinct
+  usually follow the big ones. Recheck a week after Microsoft and Kaspersky
+  have cleared it and report only those still listed (addresses in
+  VirusTotal's list above).
+
+Use the same pasted text each time, with that company's detection name.
+
+## On release day: tell Microsoft first
+
+Each new `ABA-Setup.exe` is a new file nobody has seen. Unsigned installers
+from a new publisher build their reputation from scratch, and v0.10.2 was
+flagged after release. Right after publishing a release (before announcing
+it), submit the new `ABA-Setup.exe` and `aba_<tag>_windows_amd64.exe` to
+Microsoft as above, choosing **Software developer** and **"I believe this
+file should not be detected"** (wording on the form may differ slightly),
+with the same text and the new version number. (From the version after
+v0.10.2 on, Setup can also download Microsoft's own WebView2 installer from
+microsoft.com when a PC lacks it, and runs it only if it is signed by
+Microsoft. So for Kaspersky, write that instead of "It downloads nothing".)
+Then check the release's
+hashes on VirusTotal two or three days later and report whatever appears.
 
 ## After reporting
 

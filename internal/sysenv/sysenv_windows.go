@@ -186,3 +186,60 @@ func CleanProcessIfElevated() {
 	}
 	CleanProcess()
 }
+
+// Profiles are the machine's list of profiles: account SID -> profile folder
+// (only accounts with one that's a full path).
+func Profiles() map[string]string {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, profileList, registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return nil
+	}
+	defer k.Close()
+	sids, err := k.ReadSubKeyNames(-1)
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, sid := range sids {
+		if p := ProfileDir(sid); p != "" {
+			out[sid] = p
+		}
+	}
+	return out
+}
+
+// ciPolicy is where Windows keeps the state of Smart App Control and S mode.
+const ciPolicy = `SYSTEM\CurrentControlSet\Control\CI\Policy`
+
+func ciValue(name string) (uint64, bool) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, ciPolicy, registry.QUERY_VALUE)
+	if err != nil {
+		return 0, false
+	}
+	defer k.Close()
+	v, _, err := k.GetIntegerValue(name)
+	return v, err == nil
+}
+
+// SmartAppControl is the state of Windows 11's Smart App Control: "on" (it
+// blocks programs that aren't signed or known to Microsoft, as ABA's aren't
+// yet), "evaluating" (Windows is still deciding whether to switch it on),
+// "off", or "" (this Windows has none).
+func SmartAppControl() string {
+	v, ok := ciValue("VerifiedAndReputablePolicyState")
+	switch {
+	case !ok:
+		return ""
+	case v == 1:
+		return "on"
+	case v == 2:
+		return "evaluating"
+	}
+	return "off"
+}
+
+// SMode reports whether Windows runs in S mode (Microsoft Store apps only).
+func SMode() bool {
+	v, ok := ciValue("SkuPolicyRequired")
+	return ok && v == 1
+}

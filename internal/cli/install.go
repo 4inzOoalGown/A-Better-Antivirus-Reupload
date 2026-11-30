@@ -31,6 +31,7 @@ type installFlags struct {
 	setClippers bool // the flag was given
 	setMiners   bool
 	netshield   string // --netshield: lists to block, "off", or "" (not given)
+	user        string // --user: whom to protect (an administrator's choice; see install.Person)
 }
 
 func theme() *huh.Theme { return ui.Theme() }
@@ -47,7 +48,8 @@ func installCmd() *cobra.Command {
 			"  aba install --yes --auto-update=false\n" +
 			"  aba install --yes --clippers --miners\n" +
 			"  aba install --yes --netshield=malware,ads\n" +
-			"  aba install --yes --keep-settings",
+			"  aba install --yes --keep-settings\n" +
+			"  aba install --yes --keep-settings --user alex",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			f.setClippers, f.setMiners = cmd.Flags().Changed("clippers"), cmd.Flags().Changed("miners")
 			if f.setClippers && f.clippers && !install.ClipboardBaitSupported() {
@@ -69,6 +71,7 @@ func installCmd() *cobra.Command {
 		},
 	}
 	c.Flags().BoolVarP(&f.yes, "yes", "y", false, "non-interactive: use defaults and flags")
+	c.Flags().StringVar(&f.user, "user", "", "the account to protect (default: the person at this computer; once set up, ABA keeps protecting the same account unless this names another)")
 	c.Flags().StringVar(&f.preset, "preset", "balanced", "alert | balanced | strict")
 	c.Flags().IntVar(&f.learning, "learning", 3, "learning mode days, 0 = respond fully right away (only changes something with strict)")
 	c.Flags().StringVar(&f.canaryEmail, "canary-email", "", "create canary tokens that email this address")
@@ -94,20 +97,15 @@ func runInstall(reconfigure bool, f installFlags) error {
 	if err := requireAdmin(); err != nil {
 		return err
 	}
-	u, err := install.CurrentUser()
+	// Whom it protects (the person at this computer, or whom ABA protects
+	// already: see install.Person), so the questions fit their folders.
+	ch, err := install.Person(f.user)
 	if err != nil {
 		return err
 	}
+	u := ch.User
 	existing, _ := config.LoadConfig()
-	ours := map[string]bool{}
-	if st, err := config.LoadState(); err == nil {
-		for id, b := range st.Baits {
-			if b.Status != "retired" {
-				ours[id] = true
-			}
-		}
-	}
-	plan := baits.Plan(u, ours)
+	plan := baits.Plan(u, install.OurBaits(u.SID))
 
 	fmt.Println()
 	fmt.Println(ui.Banner("setup"))
@@ -170,6 +168,7 @@ func runInstall(reconfigure bool, f installFlags) error {
 	}
 
 	o.Version = Version
+	o.User = f.user
 	fmt.Println()
 	title := "Setting up A Better Antivirus"
 	if existing != nil {
