@@ -176,6 +176,40 @@ func (c *Classifier) FileManager(image string) bool {
 // system's own maker (Microsoft on Windows, Apple on macOS).
 func OSVendorSigned(sig provenance.Result) bool { return sig.Valid && osVendor(sig.Signer) }
 
+// securityVendors are words in the signer names of security companies'
+// programs (antivirus, endpoint protection), with the name to show.
+var securityVendors = []struct{ word, name string }{
+	{"eset", "ESET"}, {"kaspersky", "Kaspersky"}, {"bitdefender", "Bitdefender"}, {"avast", "Avast"},
+	{"avg technologies", "AVG"}, {"gen digital", "Gen Digital (Norton, Avast, AVG)"}, {"nortonlifelock", "Norton"},
+	{"symantec", "Symantec"}, {"mcafee", "McAfee"}, {"sophos", "Sophos"}, {"trend micro", "Trend Micro"},
+	{"malwarebytes", "Malwarebytes"}, {"f-secure", "F-Secure"}, {"withsecure", "WithSecure"},
+	{"panda security", "Panda Security"}, {"g data", "G DATA"}, {"emsisoft", "Emsisoft"}, {"crowdstrike", "CrowdStrike"},
+	{"sentinelone", "SentinelOne"}, {"sentinel labs", "SentinelOne"}, {"webroot", "Webroot"}, {"avira", "Avira"},
+	{"check point software", "Check Point"}, {"palo alto networks", "Palo Alto Networks"}, {"fortinet", "Fortinet"},
+	{"comodo security", "Comodo"}, {"xcitium", "Xcitium"}, {"quick heal", "Quick Heal"}, {"k7 computing", "K7"},
+	{"bullguard", "BullGuard"}, {"vipre", "VIPRE"}, {"trellix", "Trellix"}, {"musarubra", "Trellix"},
+	{"cylance", "Cylance"}, {"carbon black", "Carbon Black"}, {"huorong", "Huorong"}, {"qihoo", "360"},
+	{"total defense", "Total Defense"}, {"zonealarm", "ZoneAlarm"}, {"heimdal", "Heimdal"}, {"acronis", "Acronis"},
+}
+
+// SecurityVendor is the security company (antivirus maker) that sig is a
+// valid signature of, by name ("" if none). It's for telling people, so
+// they can judge a catch: ABA never trusts anything for it (anyone can buy
+// a signature with a name of their choosing in it, but not one of these
+// names from the authorities that issue them).
+func SecurityVendor(sig provenance.Result) string {
+	if !sig.Valid || sig.Signer == "" {
+		return ""
+	}
+	s := strings.ToLower(sig.Signer)
+	for _, v := range securityVendors {
+		if strings.Contains(s, v.word) {
+			return v.name
+		}
+	}
+	return ""
+}
+
 // Prelim is the instant verdict before the (slower) signature check, assuming
 // the binary is unsigned. Used to decide whether to freeze immediately.
 func (c *Classifier) Prelim(image string, pid uint32, bait Bait) Verdict {

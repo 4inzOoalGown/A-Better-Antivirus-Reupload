@@ -105,6 +105,14 @@ func FromAlert(a *alerts.Alert) Message {
 		if o := a.Process.Origin; o != nil {
 			fmt.Fprintln(&b, o.Line(a.Process.Image))
 		}
+		if h := a.Process.Hosted; h != nil {
+			// (One line: code it was given is in the full report, not here.)
+			if h.Kind == "code" {
+				fmt.Fprintln(&b, h.Label())
+			} else {
+				fmt.Fprintln(&b, h.Line(nil))
+			}
+		}
 	}
 	for _, r := range a.Actions {
 		mark := "✓"

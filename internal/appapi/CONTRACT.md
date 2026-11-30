@@ -133,7 +133,23 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
   `signed`, `signer`, `signature` (a sentence: "None. Nobody vouches for this
   file."), `sha256`, `folder` ("your Downloads folder", or ""), `startedBy`,
   `commandLine`, `user`, `exited`, `origin` {url, referrer, via, line}
-  (where the browser said it was downloaded from: a lead, not proof).
+  (where the browser said it was downloaded from: a lead, not proof),
+  `startChain` (what started it, oldest first, ending with it:
+  "explorer.exe → ecmds.exe (pid 4410) → rundll32.exe"; only when more than
+  one program led to it, else `startedBy` says the one), `payload` (a
+  Windows host program's: rundll32, regsvr32, mshta, wscript/cscript,
+  PowerShell; `alert-host-program.json`) {kind (`dll|cpl|script|file|code|url|com`),
+  label ("Ran this DLL"), line (all of it in words), path, entry (the
+  function rundll32 called), code (kind `code`: code written into its command
+  line), note (why ABA didn't look at it, or that it's one of ABA's baits),
+  signed, signer, signature ("not signed", "signed by …"; "" not checked),
+  sha256, origin {url, referrer, via, line}}, `modules[]` (the add-ons (DLLs)
+  it had loaded that aren't Windows' own nor its own maker's, unsigned first,
+  at most 20; filled in a moment after the alert, while it's frozen) {path,
+  signed, signer, signature, sha256}, `modulesMore` (the ones left out),
+  `security[]` (sentences: a security company signed it, what it ran, or what
+  started it; for the person to judge, nothing is trusted for it). Every
+  string in `payload` and `modules` is the attacker's choice: text only.
 - `baits[]`: {id, label, icon, name, path, access (`read|delete|write|swap|mine`), time}.
 - `reasons[]`: why ABA rated it so.
 - `undo` (`alert-ransomware.json`; absent unless it's a critical catch of a

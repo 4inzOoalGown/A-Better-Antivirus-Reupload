@@ -903,3 +903,8 @@ type formerCopy struct {
 	where  string // its path now ("" if it's gone)
 	exists bool   // false: deleted for good
 }
+
+func (s *server) Modules(pid uint32) []string {
+	m, _ := procinfo.Modules(pid)
+	return m
+}

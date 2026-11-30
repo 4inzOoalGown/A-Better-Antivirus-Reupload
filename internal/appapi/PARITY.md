@@ -15,7 +15,7 @@ command line (where any program on the PC can read them).
 |---|---|---|---|
 | `aba`, `aba status`, `status --once` | `Snapshot()` | | the Home screen is the dashboard |
 | `aba alerts`, `alerts --all` | `History()` (the newest 500) | | |
-| `aba alerts show <id>` | `Alert(id)` | | |
+| `aba alerts show <id>` | `Alert(id)` | | what a host program ran (`program.payload`), what it had loaded (`program.modules`), the chain that started it (`program.startChain`); `--json`: the whole alert |
 | `aba alerts json <id>` | | `alert-json` (id) | details: the alert file as is (for "Copy raw") |
 | `aba test` | | `test` | progress via `Progress()` |
 | `aba doctor` | | `doctor` | details: `{checks}`; a check, so an Act (it looks at the service, Windows auditing, every bait file's metadata) rather than a read on every refresh |

@@ -19,6 +19,8 @@ import (
 type fakeOps struct {
 	mu        sync.Mutex
 	sigs      map[string]provenance.Result
+	modules   []string
+	forensics func(pid uint32, p *alerts.Process)
 	suspended []uint32
 	resumed   []uint32
 	killed    []uint32
@@ -87,13 +89,23 @@ func (f *fakeOps) SuspendTree(pid uint32) ([]uint32, error) {
 	f.suspended = append(f.suspended, pid)
 	return []uint32{pid, pid + 1}, nil
 }
-func (f *fakeOps) Resume(p []uint32)                      { f.resumed = append(f.resumed, p...) }
-func (f *fakeOps) KillTree(pid uint32) error              { f.killed = append(f.killed, pid); return nil }
-func (f *fakeOps) Forensics(uint32, *alerts.Process)      {}
-func (f *fakeOps) BlockProgram(p string) error            { f.blocked = append(f.blocked, p); return nil }
-func (f *fakeOps) Isolate() error                         { f.isolated++; return nil }
-func (f *fakeOps) DisableAdapters() ([]string, error)     { return []string{"Wi-Fi"}, nil }
-func (f *fakeOps) SaveAlert(a *alerts.Alert) error        { f.saved[a.ID] = a; return nil }
+func (f *fakeOps) Resume(p []uint32)         { f.resumed = append(f.resumed, p...) }
+func (f *fakeOps) KillTree(pid uint32) error { f.killed = append(f.killed, pid); return nil }
+func (f *fakeOps) Forensics(pid uint32, p *alerts.Process) {
+	if f.forensics != nil {
+		f.forensics(pid, p)
+	}
+}
+func (f *fakeOps) Modules(uint32) []string            { return f.modules }
+func (f *fakeOps) BlockProgram(p string) error        { f.blocked = append(f.blocked, p); return nil }
+func (f *fakeOps) Isolate() error                     { f.isolated++; return nil }
+func (f *fakeOps) DisableAdapters() ([]string, error) { return []string{"Wi-Fi"}, nil }
+func (f *fakeOps) SaveAlert(a *alerts.Alert) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.saved[a.ID] = a
+	return nil
+}
 func (f *fakeOps) NotifyDesktop(a *alerts.Alert)          { f.desktop = append(f.desktop, a.ID) }
 func (f *fakeOps) NotifyPhone(a *alerts.Alert)            { f.phone = append(f.phone, a.ID) }
 func (f *fakeOps) RetireDecoy(id, why string)             { f.retired = append(f.retired, id) }
