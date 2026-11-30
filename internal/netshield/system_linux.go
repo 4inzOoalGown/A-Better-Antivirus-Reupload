@@ -384,3 +384,16 @@ func parseServer(s string) (netip.AddrPort, bool) {
 func FailOpenGuard() string {
 	return "the service's ExecStopPost takes NetShield's resolved setting out whenever the service stops (and systemd stops a service that hangs: WatchdogSec), and it lives under /run (gone at every restart)"
 }
+
+// Lost says why the switch went away by itself ("" here: only macOS's
+// guard can end on its own).
+func Lost() string { return "" }
+
+// PrepareAddr and ReleaseAddr: the loopback address is always there.
+func PrepareAddr(a netip.Addr) error         { return nil }
+func ReleaseAddr(a netip.Addr) (bool, error) { return false, nil }
+
+// RunGuard is macOS's guard process.
+func RunGuard() error { return errors.New("only on macOS") }
+
+var macSays map[string]string

@@ -435,6 +435,43 @@ ok "aba release gave the internet back"
 kill -9 "$pid" 2>/dev/null
 
 # =====================================================================
+say "NetShield"
+# A resolver for every name in configd's settings, as a temporary key that
+# ABA's guard process holds: gone as soon as the service dies.
+NSKEY=State:/Network/Service/ABA-NetShield/DNS
+ns_held() { echo "show $NSKEY" | scutil | grep -q "0 : 127.97.98.97"; }
+ns_dns() { scutil --dns | grep -v -E '^ *(reach|order) '; }
+ns_check() { dscacheutil -q host -a name netshield-check.aba.example 2>/dev/null | grep -q 127.97.98.97; }
+ns_resolves() { [ -n "$(dscacheutil -q host -a name "$1" 2>/dev/null | grep address)" ]; }
+ns_gone() { ! ns_held; }
+ns_first() { scutil --dns | sed -n '/^resolver #1/,/^$/p' | grep -q 'nameserver\[0\] : 127.97.98.97'; }
+ns_nocanary() { ! dscacheutil -q host -a name use-application-dns.net | grep -q address; }
+lo0_same() { [ "$(ifconfig lo0)" = "$LO0" ]; }
+DNS0=$(ns_dns); LO0=$(ifconfig lo0)
+ns_held && fail "NetShield's setting is there before NetShield was switched on"
+sudo aba netshield on --lists malware || fail "aba netshield on"
+wait_until 900 ns_check || { sudo aba netshield status; sudo grep netshield "$DATA/service.log" | tail -20; fail "lookups don't reach NetShield within 3 minutes"; }
+ok "lookups go through NetShield"
+check "its resolver is the first one" ns_first
+check "/etc/resolv.conf points at it too" grep -q "nameserver 127.97.98.97" /etc/resolv.conf
+check "Firefox's canary gets no address" ns_nocanary
+check "other names resolve" ns_resolves www.apple.com
+check "a guard process holds the setting" pgrep -qf "famsvc service netshield-guard"
+sudo aba doctor | grep NetShield | sed 's/^/      /'
+p=$(service_pid); sudo kill -9 "$p"
+wait_until 10 ns_gone || fail "the setting outlived the killed service by 2 s"
+ok "service killed: its DNS setting went with it"
+check "lookups keep working" ns_resolves "e2e$RANDOM.github.io"
+wait_until 300 ns_check || fail "NetShield didn't come back after launchd restarted the service"
+ok "back after launchd restarted the service"
+sudo aba netshield off || fail "aba netshield off"
+check "off: the setting is gone at once" ns_gone
+wait_until 50 lo0_same || fail "the loopback interface isn't as before: $(ifconfig lo0)"
+ok "off: the loopback interface is as before"
+[ "$(ns_dns)" = "$DNS0" ] || { diff <(echo "$DNS0") <(ns_dns); fail "off: the DNS settings aren't as before"; }
+ok "off: the DNS settings are exactly as before"
+
+# =====================================================================
 say "Uninstall"
 BAIT_FILES=(); while IFS= read -r f; do BAIT_FILES+=("$f"); done < <(state | jq -r '.baits[].files[].path')
 sudo aba uninstall --purge || fail "aba uninstall"
@@ -446,6 +483,8 @@ check "no aba on the PATH" test ! -e /usr/local/bin/aba
 for f in "${BAIT_FILES[@]}"; do [ -e "$f" ] && fail "bait left behind: $f"; done
 ok "every bait is gone (${#BAIT_FILES[@]} files)"
 check "no pf rules" test -z "$(sudo pfctl -a "$ANCHOR" -s rules 2>/dev/null)"
+check "no NetShield setting" ns_gone
+check "no address of ABA's on the loopback interface" bash -c "! ifconfig lo0 | grep -q 127.97.98.97"
 check "the real-looking key was left as it was" grep -q "not a real key" "$REALKEY"
 rm -f "$REALKEY"
 say "All good"
