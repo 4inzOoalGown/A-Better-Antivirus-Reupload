@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -37,9 +38,9 @@ func updateCmd() *cobra.Command {
 			defer cancel()
 			fmt.Println(ui.Dim.Render("Checking for a new version…"))
 			cfg, _ := config.LoadConfig()
-			channel := update.Stable
-			if cfg != nil {
-				channel = update.Channel(cfg.UpdateChannel)
+			channel, err := updateChannel()
+			if err != nil {
+				return err
 			}
 			rel, err := update.Find(ctx, channel)
 			if err != nil {
@@ -90,7 +91,7 @@ func updateCmd() *cobra.Command {
 				{Name: "Downloading " + rel.Tag, Run: func() (string, error) {
 					step("Downloading " + rel.Tag)
 					var err error
-					exe, err = update.Download(ctx, rel, update.Dir())
+					exe, err = update.Download(ctx, rel, update.Dir(), channel)
 					if err != nil {
 						return "", err
 					}
@@ -295,4 +296,25 @@ func updateChannelCmd() *cobra.Command {
 			return install.Reload()
 		},
 	}
+}
+
+// updateChannel is the channel this PC is on. The config is for
+// administrators only, so without admin rights it comes from the status
+// file the service writes; a PC where ABA isn't set up is on stable. If
+// neither says, it's an error rather than a guess: a beta PC checked
+// against releases only would say it's up to date when it isn't.
+func updateChannel() (string, error) { return channelFrom(config.LoadConfig, config.LoadPublic) }
+
+func channelFrom(loadConfig func() (*config.Config, error), loadPublic func() (*config.Public, error)) (string, error) {
+	cfg, err := loadConfig()
+	switch {
+	case err == nil:
+		return update.Channel(cfg.UpdateChannel), nil
+	case errors.Is(err, config.ErrNotInstalled):
+		return update.Stable, nil
+	}
+	if pub, perr := loadPublic(); perr == nil && pub.UpdateChannel != "" {
+		return update.Channel(pub.UpdateChannel), nil
+	}
+	return "", exitf("can't tell which update channel this computer is on (stable or beta) without administrator rights: run it as administrator")
 }

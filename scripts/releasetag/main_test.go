@@ -13,7 +13,7 @@ func TestKind(t *testing.T) {
 	}
 	// Anything else must not reach GoReleaser: it would publish a release
 	// the updater never takes (or, before docs/beta.md, a "Latest").
-	for _, tag := range []string{"0.11.0", "v0.11.0-rc1", "v0.11.0-beta", "v0.11.0-beta.0", "pre-0.8.0-1", "beta-0.11.0-1", "v0.11", " v0.11.0", "v0.11.0+x"} {
+	for _, tag := range []string{"0.11.0", "v0.11.0-rc1", "v0.11.0-beta", "v0.11.0-beta.0", "pre-0.8.0-1", "beta-0.11.0-1", "v0.11", " v0.11.0", "v0.11.0+x", "v0.11.0-beta.01", "v01.11.0", "v0.011.0"} {
 		if _, err := Kind(tag); err == nil {
 			t.Errorf("Kind(%q) accepted", tag)
 		}

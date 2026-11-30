@@ -58,11 +58,21 @@ Nothing else is a version the updater takes. `v0.11.0-rc1`, `v0.11.0-beta` (no n
 `internal/update/channel.go`:
 
 - **stable:** GitHub's "Latest" release. If that is ever not a plain `vX.Y.Z` release, nothing is installed.
-- **beta:** the newest of GitHub's last 50 releases and pre-releases that the updater accepts: a `vX.Y.Z` that is not
+- **beta:** the newest of GitHub's last 20 releases and pre-releases that the updater accepts: a `vX.Y.Z` that is not
   marked as a pre-release, or a `vX.Y.Z-beta.N` that is. Drafts, other tags, a beta published as a normal release and
-  a release left as a pre-release are all skipped.
+  a release left as a pre-release are all skipped. So is one that doesn't (yet) have this system's program and signed
+  checksum list: while a beta is being published (the Linux and macOS files come a few minutes after Windows'), or if
+  a beta was made without one system's files, PCs on that system take the newest one that has them, and move on once
+  a complete beta or the release is out. The list of 20 releases with all their files is over a megabyte; it may be up
+  to 8 MB (a single release's details stay capped at 1 MB).
+- **Without admin rights**, `aba update --check` can't read the config, so it takes the channel from the status file
+  the service writes; if that doesn't say (a service from before betas), it asks to be run as administrator rather
+  than guess.
 - In both: installed only if newer than what's running, and only after the signed checksum list and the file hashes
-  check out (`Download`, unchanged). A release that doesn't match the rules above is refused at download too.
+  check out. `Download` checks again with the PC's channel: a release that doesn't match the rules above, or a beta on
+  a stable PC, is refused there too.
+- Versions are written exactly `vX.Y.Z` or `vX.Y.Z-beta.N`: the `v` is required and numbers have no leading zeros
+  (`v0.11.0-beta.01` and `v01.2.3` are not versions), in the updater, the tag check and Setup alike.
 - A PC on a beta fetches its own beta's desktop app and pool list from that beta's release, checked the same way.
 
 The app's "What's new" card already handles betas: a beta shows its release's items, and the release after a beta

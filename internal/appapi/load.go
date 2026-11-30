@@ -43,8 +43,13 @@ const releaseRank = 1 << 30
 // (4th number N, from 1), as update.ParseVersion does.
 func parseVersion(v string) ([4]int, bool) {
 	var out [4]int
-	plain := func(s string) bool { return s != "" && len(s) <= 6 && strings.Trim(s, "0123456789") == "" }
-	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	plain := func(s string) bool {
+		return s != "" && len(s) <= 6 && strings.Trim(s, "0123456789") == "" && (s == "0" || s[0] != '0')
+	}
+	v, ok := strings.CutPrefix(strings.TrimSpace(v), "v")
+	if !ok {
+		return out, false
+	}
 	out[3] = releaseRank
 	if core, pre, ok := strings.Cut(v, "-"); ok {
 		n, ok := strings.CutPrefix(pre, "beta.")

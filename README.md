@@ -302,7 +302,7 @@ When it's on, the service checks GitHub about once a day. A new version is only 
 1. the release's `SHA256SUMS.txt` carries a valid **ed25519 signature** from ABA's release key (the public key is built into ABA), and
 2. the downloaded `.exe` matches its hash in that signed list.
 
-So a swapped release file, a compromised mirror or a proxy can't get code onto your PC. The update swaps the binaries, restarts the service, and **rolls back automatically** if the new version doesn't start. It never downgrades, ignores pre-releases, and never updates in the middle of an incident (while something is frozen or the PC is isolated).
+So a swapped release file, a compromised mirror or a proxy can't get code onto your PC. The update swaps the binaries, restarts the service, and **rolls back automatically** if the new version doesn't start. It never downgrades, ignores pre-releases (a PC you switched to the beta channel also takes betas, see below), and never updates in the middle of an incident (while something is frozen or the PC is isolated).
 
 Want new versions a few days early? Turn on **Get new versions early (beta)** in the app's Settings → Updates, or run `aba update channel beta`. Betas are signed and checked exactly like releases, and you move to the release when it's out: see [docs/beta.md](docs/beta.md).
 
@@ -340,7 +340,7 @@ Want new versions a few days early? Turn on **Get new versions early (beta)** in
 | Installed apps & Start menu | **A Better Antivirus** entry in Windows' Installed apps and Start menu | ✓ |
 | PATH | adds the program folder | ✓ |
 
-**What goes over the network:** phone alerts you set up; if you opt in, canary token creation (your email is sent to canarytokens.org); and with automatic updates on, a daily request to `api.github.com` for the latest release. Nothing else, no telemetry.
+**What goes over the network:** phone alerts you set up; if you opt in, canary token creation (your email is sent to canarytokens.org); with automatic updates on, a daily request to `api.github.com` for the latest release; NetShield's block lists, if it's on; and, when one is missing from the install, ABA's own version of the miner trap's pool list or the desktop app, from the same GitHub release and checked against its signature. Nothing else, no telemetry.
 
 ## Common questions
 
