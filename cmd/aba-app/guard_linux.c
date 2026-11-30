@@ -76,6 +76,22 @@ static gboolean aba_menu(WebKitWebView *v, WebKitContextMenu *m, GdkEvent *e, We
 	return TRUE; // no context menu (Inspect Element, Open Link, Save…)
 }
 
+static char aba_trouble[300];
+
+static void aba_crashed(WebKitWebView *v, WebKitWebProcessTerminationReason r, gpointer u) {
+	snprintf(aba_trouble, sizeof aba_trouble, "the page's process ended (%s)", r == WEBKIT_WEB_PROCESS_CRASHED ? "crashed" : r == WEBKIT_WEB_PROCESS_EXCEEDED_MEMORY_LIMIT ? "out of memory" : "ended");
+}
+
+static gboolean aba_load_failed(WebKitWebView *v, WebKitLoadEvent e, gchar *uri, GError *err, gpointer u) {
+	snprintf(aba_trouble, sizeof aba_trouble, "loading %.120s failed: %.150s", uri ? uri : "", err ? err->message : "");
+	return FALSE;
+}
+
+const char *aba_guard_trouble(void) { return aba_trouble; }
+
+static int aba_debug = 0;
+void aba_guard_debug(int on) { aba_debug = on; }
+
 static WebKitWebView *aba_find(GtkWidget *w) {
 	if (WEBKIT_IS_WEB_VIEW(w)) return WEBKIT_WEB_VIEW(w);
 	if (!GTK_IS_CONTAINER(w)) return NULL;
@@ -104,6 +120,9 @@ static gboolean aba_attach(gpointer u) {
 		"enable-encrypted-media", FALSE,
 		"enable-javascript-markup", FALSE,
 		NULL);
+	if (aba_debug) g_object_set(G_OBJECT(s), "enable-write-console-messages-to-stdout", TRUE, NULL);
+	g_signal_connect(v, "web-process-terminated", G_CALLBACK(aba_crashed), NULL);
+	g_signal_connect(v, "load-failed", G_CALLBACK(aba_load_failed), NULL);
 	gulong ids[5];
 	ids[0] = g_signal_connect(v, "decide-policy", G_CALLBACK(aba_decide), NULL);
 	ids[1] = g_signal_connect(v, "create", G_CALLBACK(aba_create), NULL);

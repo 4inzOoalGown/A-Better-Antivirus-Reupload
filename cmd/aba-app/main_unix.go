@@ -78,6 +78,7 @@ func main() {
 	}
 	a.refresh()
 	trace("service: %v, full: %v", a.serviceErr, a.mode == "full")
+	debugPage(a.selftest || *debugLog != "")
 	// From the launcher (or the popup's "Show full report"): an
 	// administrator's password first, before any window, as UAC on Windows.
 	// Not when a copy is open already: that one comes forward instead.
@@ -314,6 +315,9 @@ func (a *App) finish(r map[string]any) {
 	r["engine"] = engineName()
 	r["guard"] = a.guard.status()
 	r["permissionsDenied"] = permissionsDenied()
+	if t := pageTrouble(); t != "" {
+		r["pageTrouble"] = t
+	}
 	if a.serviceErr != nil {
 		r["service"] = a.serviceErr.Error()
 	}

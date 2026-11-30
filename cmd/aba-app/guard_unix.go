@@ -17,6 +17,8 @@ int aba_guard_state(void);
 long aba_guard_count(int which);
 const char *aba_guard_last(void);
 const char *aba_engine(void);
+const char *aba_guard_trouble(void);
+void aba_guard_debug(int on);
 void aba_show_private(const char *title, const char *text);
 */
 import "C"
@@ -129,6 +131,18 @@ func (g *guard) status() GuardStatus {
 func permissionsDenied() int64 { return int64(C.aba_guard_count(4)) }
 
 func engineName() string { return C.GoString(C.aba_engine()) }
+
+// pageTrouble: what went wrong with the page's own process or its loading
+// ("" if nothing), for the self-test and the debug log.
+func pageTrouble() string { return C.GoString(C.aba_guard_trouble()) }
+
+// debugPage: the page's console messages go to standard output (the
+// self-test on a machine without a screen of its own).
+func debugPage(on bool) {
+	if on {
+		C.aba_guard_debug(1)
+	}
+}
 
 // showPrivate shows a secret in a window of the app's own (a GTK dialog, an
 // NSAlert), never on the page, and waits until it's closed.
