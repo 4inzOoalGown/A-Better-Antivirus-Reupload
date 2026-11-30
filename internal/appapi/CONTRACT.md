@@ -88,7 +88,8 @@ report fills in as `report.pending` turns false).
 - `recentQuiet[]`: the last ≤10 harmless touches (AlertRows).
 
 UpdateView: `version` running, `latest` newest seen, `available` (latest is
-newer), `auto` (updates install themselves), `updatable` (false for a dev
+newer), `auto` (updates install themselves), `beta` (on the beta channel:
+betas too, a few days early; docs/beta.md), `updatable` (false for a dev
 build), `lastCheck`, `lastResult` (words), `updatedAt`.
 
 ## AlertRow (in History.items, Snapshot.waiting/recentQuiet)
@@ -274,10 +275,11 @@ before anything runs.
 | `release` | alert or "" | | reconnect / unfreeze / unblock everything (for that alert) | |
 | `instant` `clipboard` `miners` `recorder` | | `on`/`off` | switch a trap | |
 | `auto-update` | | `on`/`off` | updates install themselves | |
+| `update-channel` | | `stable`/`beta` | "Get new versions early (beta)" (docs/beta.md) | `{"channel"}` |
 | `preset` | | `alert`/`balanced`/`strict` | protection level | |
 | `bait-show` | bait | | "See what's inside" (never opens the bait: the text ABA kept) | `{"files":[{"path","size","text","binary"}]}` |
 | `test` | | | the safe test; progress via `Progress()` | `{"alertId": "…"}` |
-| `update-check` | | | check for a new version | `{"current","latest","available","url"}` |
+| `update-check` | | | check for a new version | `{"current","latest","available","url","channel"}` |
 | `update` | | | install it; progress via `Progress()` | |
 | `phone-test` | | | send a test phone alert | |
 

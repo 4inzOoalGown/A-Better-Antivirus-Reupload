@@ -34,7 +34,7 @@ func TestAppCommandsParse(t *testing.T) {
 	cases := []struct{ kind, id, arg, wantArg string }{
 		{"kill", id, "", id}, {"resume", id, "", id}, {"trust", id, "", id}, {"release", "", "", ""}, {"release", id, "", id},
 		{"instant", "", "on", "on"}, {"clipboard", "", "off", "off"}, {"miners", "", "on", "on"}, {"recorder", "", "off", "off"},
-		{"auto-update", "", "on", "on"}, {"preset", "", "strict", "strict"}, {"bait-show", "discord", "", "discord"},
+		{"auto-update", "", "on", "on"}, {"update-channel", "", "beta", "beta"}, {"preset", "", "strict", "strict"}, {"bait-show", "discord", "", "discord"},
 		{"test", "", "", ""}, {"update-check", "", "", ""}, {"update", "", "", ""}, {"phone-test", "", "", ""},
 		{"alert-json", id, "", id}, {"autopsy-now", id, "", id}, {"export-ioc", id, "", id},
 		{"doctor", "", "", ""}, {"doctor-fix", "", "", ""}, {"learn-days", "", "3", ""}, {"learn-trust", "", "f51542e2a22a,07ff9b44dcbe", ""},

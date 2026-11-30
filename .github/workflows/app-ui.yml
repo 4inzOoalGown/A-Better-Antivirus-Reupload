@@ -34,7 +34,9 @@ jobs:
   ui:
     name: UI tests (ubuntu)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # The suite takes ~16 min on a normal runner and ~27 on a slow one; 45
+    # leaves room for that without letting a real hang run all day.
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: cmd/aba-app/uitest

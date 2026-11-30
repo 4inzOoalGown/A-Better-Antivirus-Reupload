@@ -5,10 +5,10 @@ Thanks for helping make stealers' lives harder. Bug reports, new bait ideas and 
 ## Reporting
 
 - **Security issues:** privately, see [SECURITY.md](SECURITY.md). Not in public issues.
-- **Bugs:** open an issue with `aba --version`, your Windows version, what you expected and what happened.
-  `aba doctor` output and the end of `C:\ProgramData\FileAccessMonitor\service.log` help a lot.
-- **False positives:** say which program tripped which bait (`aba alerts show <id>`), and whether it's a
-  well-known app. These usually become a built-in rule.
+- **Bugs:** use the [bug report form](https://github.com/vulnix0x4/a-better-antivirus/issues/new?template=bug_report.yml).
+  It asks for `aba --version`, your system, what you expected and what happened, and `aba doctor --json`.
+- **False positives:** use the [false positive form](https://github.com/vulnix0x4/a-better-antivirus/issues/new?template=false_positive.yml):
+  which program tripped which bait, and whether it's a well-known app. These usually become a built-in rule.
 - **New baits:** tell us which stealer families look where. Links to public malware analyses are perfect.
 
 ## Developing
@@ -119,9 +119,15 @@ GOOS=darwin go vet ./...
 
 ## Releasing (maintainers)
 
+Only `vX.Y.Z` (a release) and `vX.Y.Z-beta.N` (a beta, published as a pre-release that only PCs on the beta channel
+take) are release tags; the workflow refuses any other `v*` tag. Publishing a beta step by step:
+[docs/beta.md](docs/beta.md#publishing-a-beta-maintainers).
+
 Push a `vX.Y.Z` tag. GitHub Actions runs the tests, builds with GoReleaser and signs `SHA256SUMS.txt` with the
 release key (secret `ABA_SIGNING_KEY`). Then a Linux runner adds the Linux files (`.goreleaser-linux.yaml`),
-with their own signed `SHA256SUMS-linux.txt`, and checks them (`scripts/packages-linux.sh`). Installed copies with automatic updates on pick it up within a day.
+with their own signed `SHA256SUMS-linux.txt`, and checks them (`scripts/packages-linux.sh`). The last job checks GitHub
+shows it the way the updater needs (a release as "Latest", a beta as a pre-release). Installed copies with automatic
+updates on pick it up within a day.
 
 Windows programs are code-signed (Authenticode, Microsoft's Artifact Signing) only when the repository variable
 `ABA_CODE_SIGNING` is `on` and the `release` environment has the signing settings; otherwise they're built
