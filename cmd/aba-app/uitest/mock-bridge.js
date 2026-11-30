@@ -23,7 +23,8 @@
   // left to ask, the extras off, the tour not seen yet); ?tour=phone,netshield names what's left;
   // ?welcomed=1 says the tour was seen (skipped) but not finished: Home's "Finish setting up" only.
   const ALL_LEFT = ['phone', 'clipboard', 'miners', 'netshield', 'updates'];
-  let tourLeft = Q.get('tour') ? Q.get('tour').split(',').filter(x => ALL_LEFT.includes(x) || x === 'undo') : Q.has('welcome') ? ALL_LEFT.slice() : [];
+  // (an old install's "undo" is dropped, as internal/tour Clean does: undo is turned on in Settings only)
+  let tourLeft = Q.get('tour') ? Q.get('tour').split(',').filter(x => ALL_LEFT.includes(x)) : Q.has('welcome') ? ALL_LEFT.slice() : [];
   if (!tourLeft.some(it => it !== 'updates')) tourLeft = []; // (updates alone: on already, no tour: internal/tour Asks)
   let welcomed = Q.has('welcomed') || !tourLeft.length, uninstalled = false;
   // strings a caught program (or a planted file name) could choose: they must stay text
@@ -44,6 +45,7 @@
   // macOS and Linux have neither trap (yet)
   if (Q.get('os') === 'darwin' || Q.get('os') === 'linux') for (const o of [snap.traps, settings]) { o.clipboard.supported = false; o.miners.supported = false; }
   snap.traps.undo = { on: settings.undo.on, supported: settings.undo.supported };
+  if (Q.get('undocap')) settings.undo.capPercent = +Q.get('undocap'); // (a cap chosen before 3% was the default: 10, 15, 20)
   if (Q.has('noundo')) { settings.undo.supported = snap.traps.undo.supported = false; settings.undo.why = "ransomware undo isn't available on Linux"; }
   if (Q.has('nosupport')) { for (const o of [snap.traps, settings]) { o.clipboard.supported = false; o.miners.supported = false; } settings.netshield.supported = snap.traps.netshield.supported = false; }
   const NS = settings.netshield;

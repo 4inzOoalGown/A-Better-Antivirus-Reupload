@@ -74,7 +74,7 @@ command line (where any program on the PC can read them).
 | `aba netshield pause [minutes/off]` | `Settings().netshield.pausedUntil` | `netshield-pause` (arg `1`–`1440` or `off`) | |
 | `aba netshield update` | `Settings().netshield.lists[].updated` | `netshield-update` | |
 | `aba netshield forget` | | `netshield-forget` | clears the recent blocks |
-| `aba undo`, `undo on/off`, setup's "Keep copies of your files, to undo ransomware?" | `Settings().undo`, `Snapshot().traps.undo` | `undo` (`on`/`off`) | Settings › Undo; docs/ransomware-undo.md |
+| `aba undo`, `undo on/off`, `aba install --undo` (Setup's `/UNDO=1`) | `Settings().undo`, `Snapshot().traps.undo` | `undo` (`on`/`off`) | Settings › Undo only (never offered by setup, the welcome tour or What's new); docs/ransomware-undo.md |
 | `aba undo now` | `Settings().undo.newest` | `undo-now` | |
 | `aba undo set --every/--keep/--cap` | `Settings().undo.everyHours`, `.keepDays`, `.capPercent` | `undo-every` / `undo-keep` / `undo-cap` | |
 | `aba undo preview <alert>` | `Alert().undo` | `undo-preview` (id: the alert) | the report's "Undo the damage" |

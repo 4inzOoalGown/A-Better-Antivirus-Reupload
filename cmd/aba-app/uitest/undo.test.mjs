@@ -53,13 +53,34 @@ test('undo: Settings › Undo shows the copies, the room and the settings; each 
   assert.match(text, /Ransomware undo[\s\S]*3[\s\S]*3 copies/);
   assert.match(text, /2 copies are kept longer for a catch/);
   assert.match(text, /All shadow copies take 4\.0 GB of at most 47\.6 GB/);
-  assert.match(text, /Every 4 hours, kept 3 days, at most 10% of the disk/);
+  assert.match(text, /Every 4 hours, kept 3 days, at most 3% of the disk/);
+  assert.match(text, /Disk space at most\s*2%\s*3%\s*5%/i, 'the caps offered: 2, 3, 5%');
+  assert.equal(await pane.getByRole('radio', { name: '3%' }).getAttribute('aria-checked'), 'true', '3% is the default');
   await pane.getByRole('radio', { name: '8 hours' }).click();
   await pane.getByRole('radio', { name: '7 days' }).click();
-  await pane.getByRole('radio', { name: '15%' }).click();
+  await pane.getByRole('radio', { name: '5%' }).click();
   await pane.getByRole('button', { name: 'Take a copy now' }).click();
   await o.page.waitForFunction(() => window.__abaDev.calls.some(c => c[1] === 'undo-now'));
-  assert.deepEqual(await o.calls(['Act']), ['Act undo-every 8', 'Act undo-keep 7', 'Act undo-cap 15', 'Act undo-now']);
+  assert.deepEqual(await o.calls(['Act']), ['Act undo-every 8', 'Act undo-keep 7', 'Act undo-cap 5', 'Act undo-now']);
+  await o.done();
+});
+
+test('undo: a cap chosen before 3% was the default (10%) shows as one more choice, ticked, until another is picked', async () => {
+  const o = await open('home=protected&screen=settings&settings=undo&undocap=10');
+  await o.page.getByRole('tab', { name: 'Undo' }).click();
+  await o.settle(3);
+  const pane = o.page.locator('#sp-undo');
+  assert.match(await pane.innerText(), /at most 10% of the disk/);
+  const earlier = pane.getByRole('radio', { name: '10% (your earlier choice)' });
+  assert.equal(await earlier.getAttribute('aria-checked'), 'true');
+  await earlier.click();
+  assert.deepEqual(await o.calls(['Act']), [], 'picking it again changes nothing');
+  await pane.getByRole('radio', { name: '3%' }).click();
+  await o.page.waitForFunction(() => window.__abaDev.calls.some(c => c[1] === 'undo-cap'));
+  assert.deepEqual(await o.calls(['Act']), ['Act undo-cap 3']);
+  await o.settle(3);
+  assert.equal(await pane.getByRole('radio', { name: '10% (your earlier choice)' }).count(), 0, 'gone once another is picked');
+  assert.equal(await pane.getByRole('radio', { name: '3%' }).getAttribute('aria-checked'), 'true');
   await o.done();
 });
 
@@ -133,26 +154,32 @@ test('undo: "Also restore these" sends unsure; a path a program chose is shown a
   await o.done();
 });
 
-test('undo: the welcome tour asks for it when Setup left it, ticked; Next turns it on; Skip leaves it off', async () => {
-  const o = await open('home=protected&tour=undo');
+test('undo: never in the welcome tour; an old install that left "undo" to ask gets no tour and no nudge for it', async () => {
+  // A fresh Setup: every step, none of them ransomware undo, and nothing turns it on.
+  const o = await open('home=protected&welcome=1');
   await o.page.waitForSelector('#welcome:not([hidden])');
-  const card = o.page.locator('#welcome .wl-card');
-  await card.getByRole('button', { name: 'Show me around' }).click();
-  await o.settle(2);
-  assert.equal(await o.page.evaluate(() => document.querySelector('#welcome').dataset.step), 'undo');
-  assert.match(await card.innerText(), /Recommended: on[\s\S]*Undo ransomware[\s\S]*Keep copies of my files[\s\S]*disk space/i);
-  assert.deepEqual(await o.calls(['Act']), [], 'nothing turned on by showing it');
-  await card.getByRole('button', { name: 'Turn on and continue' }).click();
-  await o.page.waitForFunction(() => window.__abaDev.state().settings.undo.on === true);
-  assert.deepEqual(await o.calls(['Act']), ['Act undo on']);
+  const steps = [];
+  for (let k = 0; k < 10; k++) {
+    const step = await o.page.evaluate(() => document.querySelector('#welcome').dataset.step);
+    if (steps.at(-1) === step) break;
+    steps.push(step);
+    if (step === 'test') break;
+    await o.page.locator('#welcome .wl-foot .btn.primary').click(); await o.page.waitForTimeout(250); await o.settle(2);
+  }
+  assert.ok(steps.includes('shield') && steps.includes('test'), 'walked the whole tour: ' + steps);
+  assert.ok(!steps.includes('undo'), 'no undo step: ' + steps);
+  assert.ok(!/Undo ransomware/.test(await o.page.locator('#welcome').innerText()));
+  assert.deepEqual(await o.calls(['Act']), [], 'undo never turned on by the tour');
+  assert.equal(await o.page.evaluate(() => window.__abaDev.state().settings.undo.on), false);
   await o.done();
 
+  // An install whose welcome-tour.json still lists "undo" (internal/tour drops it): nothing to ask.
   const p = await open('home=protected&tour=undo');
-  await p.page.waitForSelector('#welcome:not([hidden])');
-  await p.page.locator('#welcome .wl-card').getByRole('button', { name: 'Show me around' }).click();
-  await p.settle(2);
-  await p.page.locator('#welcome .wl-card').getByRole('button', { name: 'Skip for now' }).click();
-  assert.deepEqual(await p.calls(['Act']), []);
-  assert.equal(await p.page.evaluate(() => window.__abaDev.state().settings.undo.on), false);
+  assert.equal(await p.page.locator('#welcome:not([hidden])').count(), 0, 'no tour');
+  assert.equal(await p.page.locator('.h-setup').count(), 0, 'no "Finish setting up"');
   await p.done();
+  const q = await open('home=protected&tour=undo,netshield&welcomed=1');
+  assert.match(await q.page.locator('.h-setup').innerText(), /NetShield is still off/);
+  assert.ok(!/undo/i.test(await q.page.locator('.h-setup').innerText()), 'undo isn\u2019t owed');
+  await q.done();
 });
