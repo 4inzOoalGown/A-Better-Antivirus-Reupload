@@ -15,7 +15,7 @@ type Choice struct {
 	// Note says why, when it isn't simply the person at this computer.
 	Note string
 	// Switched: ABA protected someone else until now, and moves to User
-	// (named outright with ABA_USER, or the other account is gone). Their
+	// (named outright by an administrator, or the other account is gone). Their
 	// baits are taken away and planted again in User's folders.
 	Switched bool
 }
@@ -25,13 +25,32 @@ type Choice struct {
 // protecting them, whoever runs Setup again (another administrator updating
 // or repairing ABA must not move the baits out of the first person's folders,
 // or leave them behind there); a first install protects the person at the
-// computer (CurrentUser). Only ABA_USER, or the account being gone, moves
-// protection to someone else.
-func Person() (Choice, error) {
-	found, ferr := CurrentUser()
+// computer (CurrentUser). Only an administrator naming someone (user: `aba
+// install --user`; ABA_USER from root's environment on Linux and macOS), or
+// the account being gone, moves protection to someone else.
+func Person(user string) (Choice, error) {
+	var found config.UserInfo
+	var ferr error
+	named := people.Named()
+	if user != "" {
+		found, ferr = people.ByName(user)
+		if ferr != nil {
+			return Choice{}, ferr // named, and not there: never someone else instead
+		}
+		named = true
+	} else {
+		found, ferr = CurrentUser()
+		if named && ferr != nil {
+			return Choice{}, ferr
+		}
+	}
 	old, _ := config.LoadConfig()
 	st, _ := config.LoadState()
-	return choosePerson(found, ferr, old, st, people.Named(), people.Exists, people.Lookup)
+	ch, err := choosePerson(found, ferr, old, st, named, people.Exists, people.Lookup)
+	if fb := people.Fallback(); err == nil && fb != "" && user == "" {
+		ch.Note = strings.TrimPrefix(ch.Note+"; "+fb, "; ")
+	}
+	return ch, err
 }
 
 // choosePerson is Person, given what it looked up: found (the person at the
@@ -47,7 +66,13 @@ func choosePerson(found config.UserInfo, ferr error, old *config.Config, st *con
 	prev := ""
 	if st != nil {
 		people.FillOwners(st, cur)
-		prev = people.Planter(st)
+		// Whom setup said it protects. Installs from before that was kept:
+		// the owner of the oldest bait (an older version's re-run from
+		// another account switched the settings, not the baits).
+		prev = st.Protected
+		if prev == "" {
+			prev = people.Planter(st)
+		}
 	}
 	if prev == "" {
 		prev = cur.SID
@@ -59,7 +84,7 @@ func choosePerson(found config.UserInfo, ferr error, old *config.Config, st *con
 	}
 	who := name(prev, cur, st)
 	if named && ferr == nil {
-		return Choice{User: found, Switched: true, Note: fmt.Sprintf("moving protection from %s to %s, as ABA_USER says", who, found.Name)}, nil
+		return Choice{User: found, Switched: true, Note: fmt.Sprintf("moving protection from %s to %s, as asked", who, found.Name)}, nil
 	}
 	if !exists(prev) {
 		if ferr != nil {

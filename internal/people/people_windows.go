@@ -3,7 +3,6 @@ package people
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"unsafe"
@@ -18,13 +17,9 @@ import (
 )
 
 func current() (config.UserInfo, error) {
-	if name := cleanName(os.Getenv("ABA_USER")); name != "" {
-		sid, _, typ, err := windows.LookupSID("", name)
-		if err != nil || typ != windows.SidTypeUser {
-			return config.UserInfo{}, fmt.Errorf("ABA_USER=%s: no such account on this PC", name)
-		}
-		return lookup(sid.String())
-	}
+	// (No ABA_USER here: a person's environment is theirs, and so any
+	// program's running as them, and an elevated Setup keeps it. Naming
+	// someone is `aba install --user`, an administrator's.)
 	runner, _, err := winsec.CurrentUserSID()
 	if err != nil {
 		return config.UserInfo{}, err
@@ -32,11 +27,24 @@ func current() (config.UserInfo, error) {
 	// Someone else signed in where this runs: a standard user who typed an
 	// administrator's password (or "Run as different user"). It's theirs.
 	if sess := SessionAccount(); sess != "" && !strings.EqualFold(sess, runner) {
-		if u, err := lookup(sess); err == nil {
+		u, err := lookup(sess)
+		if err == nil {
 			return u, nil
 		}
+		fallback = fmt.Sprintf("the account signed in here (%s) couldn't be looked up (%v): protecting the account Setup runs as", sess, err)
+	} else if sessionErr != "" {
+		fallback = sessionErr
 	}
 	return self()
+}
+
+// byName finds an account by its name (DOMAIN\name or name).
+func byName(name string) (config.UserInfo, error) {
+	sid, _, typ, err := windows.LookupSID("", name)
+	if err != nil || typ != windows.SidTypeUser {
+		return config.UserInfo{}, fmt.Errorf("%s: no such account on this PC", name)
+	}
+	return lookup(sid.String())
 }
 
 // self is the account this process runs as, with its folders as Windows
@@ -65,6 +73,9 @@ func self() (config.UserInfo, error) {
 	return u, nil
 }
 
+// sessionErr says why SessionAccount found nobody when someone is signed in.
+var sessionErr string
+
 var (
 	wtsapi32                        = windows.NewLazySystemDLL("wtsapi32.dll")
 	procWTSQuerySessionInformationW = wtsapi32.NewProc("WTSQuerySessionInformationW")
@@ -79,6 +90,7 @@ const (
 // process runs in, or "" if none is (session 0, where services, SSH logins
 // and CI jobs run; or a session with nobody signed in).
 func SessionAccount() string {
+	sessionErr = ""
 	var sess uint32
 	if err := windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &sess); err != nil || sess == 0 {
 		return ""
@@ -93,6 +105,7 @@ func SessionAccount() string {
 	}
 	sid, _, typ, err := windows.LookupSID("", account)
 	if err != nil || typ != windows.SidTypeUser {
+		sessionErr = fmt.Sprintf("the account signed in here (%s) couldn't be looked up (%v): protecting the account Setup runs as", account, err)
 		return ""
 	}
 	return sid.String()

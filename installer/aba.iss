@@ -766,6 +766,11 @@ begin
     Result := Result + ' --canary-email ' + Param('CANARYEMAIL', '');
   if Param('BAITS', '') <> '' then
     Result := Result + ' --baits ' + Param('BAITS', '');
+  // /USER=: the account to protect, named by whoever runs Setup (IT, an
+  // administrator). Without it: the person signed in where Setup runs, or
+  // whom ABA protects already.
+  if Param('USER', '') <> '' then
+    Result := Result + ' --user "' + Param('USER', '') + '"';
 end;
 
 // CheckParameters refuses anything on Setup's command line that isn't plainly
@@ -804,6 +809,9 @@ begin
   P := Param('BAITS', '');
   if (P <> '') and (not OnlyChars(P, 'abcdefghijklmnopqrstuvwxyz0123456789-,', 2000) or (P[1] = '-')) then
     Result := '/BAITS must be bait names separated by commas (see: aba bait catalog).';
+  P := Param('USER', '');
+  if (P <> '') and (not OnlyChars(P, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ._-@\', 104) or (P[1] = '-')) then
+    Result := '/USER must be an account name on this PC, like alex or PC\alex.';
 end;
 
 // ---- the pages ----
