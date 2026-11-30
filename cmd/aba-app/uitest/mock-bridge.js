@@ -74,6 +74,8 @@
   const LANGS = ['en', 'es', 'pt-BR', 'fr', 'de'];
   const sysLang = () => { for (const l of navigator.languages || []) { const b = l.split('-')[0]; const m = b === 'pt' ? 'pt-BR' : LANGS.find(x => x === b); if (m) return m; } return 'en'; };
   const prefs = { theme: ['dark', 'light'].includes(Q.get('theme')) ? Q.get('theme') : 'system', lang: LANGS.includes(Q.get('lang')) ? Q.get('lang') : 'system', zoom: [100, 125, 150, 175, 200].includes(+Q.get('zoom')) ? +Q.get('zoom') : 100 };
+  // (kept across a reload, as the app keeps them in a file: the language changes by reloading)
+  try { const kept = JSON.parse(sessionStorage.getItem('mock.prefs') || 'null'); if (kept) Object.assign(prefs, kept); } catch { /* none */ }
   const langNow = () => prefs.lang === 'system' ? sysLang() : prefs.lang;
   const pending = [];
   let progress = { running: false, kind: '', events: [] };
@@ -253,7 +255,7 @@
     SetPrefs: async (theme, lang, zoom) => {
       calls.push(['SetPrefs', theme, lang, zoom]);
       const ok = ['system', 'dark', 'light'].includes(theme) && (lang === 'system' || LANGS.includes(lang)) && [100, 125, 150, 175, 200].includes(zoom);
-      if (ok) Object.assign(prefs, { theme, lang, zoom });
+      if (ok) { Object.assign(prefs, { theme, lang, zoom }); try { sessionStorage.setItem('mock.prefs', JSON.stringify(prefs)); } catch { /* none */ } }
       return { saved: ok && mode === 'full', lang: langNow() };
     },
     SelftestDone: async () => {}, Probe: async () => ({ clicks: 0, keys: 0 }), ProbeConfirm: async () => ({ clicks: 0, keys: 0 }),
