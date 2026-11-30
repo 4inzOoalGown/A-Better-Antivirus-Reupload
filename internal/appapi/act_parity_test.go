@@ -77,6 +77,15 @@ var ParityCases = []ParityCase{
 	{"miners-test", "", "", []string{"miners", "test", "--json", "--yes"}, ""},
 	{"uninstall", "", "", []string{"uninstall", "--from-app", "--json", "--yes"}, ""},
 	{"uninstall", "", "purge", []string{"uninstall", "--purge", "--from-app", "--json", "--yes"}, ""},
+	{"undo", "", "on", []string{"undo", "on", "--json", "--yes"}, ""},
+	{"undo", "", "off", []string{"undo", "off", "--json", "--yes"}, ""},
+	{"undo-now", "", "", []string{"undo", "now", "--json", "--yes"}, ""},
+	{"undo-every", "", "8", []string{"undo", "set", "--every=8h", "--json", "--yes"}, ""},
+	{"undo-keep", "", "7", []string{"undo", "set", "--keep=7d", "--json", "--yes"}, ""},
+	{"undo-cap", "", "15", []string{"undo", "set", "--cap=15", "--json", "--yes"}, ""},
+	{"undo-preview", alertID, "", []string{"undo", "preview", "--json", "--yes", "--", alertID}, ""},
+	{"undo-restore", alertID, "", []string{"undo", "restore", "--json", "--yes", "--", alertID}, ""},
+	{"undo-restore", alertID, "unsure", []string{"undo", "restore", "--unsure", "--json", "--yes", "--", alertID}, ""},
 }
 
 // windowsPaths: the cases here are Windows' paths, whatever this system is.
@@ -119,6 +128,11 @@ func TestParityRefused(t *testing.T) {
 		{"alert-json", "", ""}, {"alert-json", "7f3a", ""}, {"alert-json", alertID, "x"},
 		{"autopsy-now", "20261127-140207-0000", ""}, {"export-ioc", alertID, `C:\Windows\x.json`}, {"export-ioc", "--output=C:\\x", ""},
 		{"doctor", "", "--fix"}, {"doctor", "x", ""}, {"doctor-fix", "", "x"},
+		// ransomware undo
+		{"undo", "", ""}, {"undo", "", "maybe"}, {"undo", "x", "on"}, {"undo-now", "", "x"}, {"undo-every", "", "3"}, {"undo-every", "", "04"},
+		{"undo-every", "", "4h"}, {"undo-keep", "", "30"}, {"undo-cap", "", "50"}, {"undo-cap", "", "--cap=10"},
+		{"undo-preview", "", ""}, {"undo-preview", "20261127-140207-0000", ""}, {"undo-preview", alertID, "x"},
+		{"undo-restore", alertID, "all"}, {"undo-restore", "../x", ""}, {"undo-restore", alertID, "--path=C:\\Windows"},
 		// learning
 		{"learn-days", "", ""}, {"learn-days", "", "-1"}, {"learn-days", "", "31"}, {"learn-days", "", "07"}, {"learn-days", "", "3 "},
 		{"learn-days", "", "3d"}, {"learn-days", "x", "3"}, {"learn-days", "", "+3"},
