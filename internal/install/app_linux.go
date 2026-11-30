@@ -65,13 +65,46 @@ func desktopEntry() string {
 		"StartupWMClass=aba-app\n"
 }
 
-// appInPlace writes the launcher entry and the icon (root's, 0644) and
-// tells the desktop.
+// polkitPolicy names what pkexec runs ABA's program for, so its password
+// prompt says "A Better Antivirus needs an administrator's password"
+// instead of "…to run /usr/local/lib/file-access-monitor/aba app grant…
+// as the super user". Administrators only, every time.
+func polkitPolicy() string {
+	return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>A Better Antivirus</vendor>
+  <vendor_url>https://github.com/vulnix0x4/a-better-antivirus</vendor_url>
+  <icon_name>aba</icon_name>
+  <action id="com.fileaccessmonitor.aba">
+    <description>Open ABA, or answer its alerts</description>
+    <message>A Better Antivirus needs an administrator's password.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">` + paths.InstalledCLI() + `</annotate>
+  </action>
+</policyconfig>
+`
+}
+
+// appInPlace writes the launcher entry, the icon and the polkit action
+// (root's, 0644) and tells the desktop.
 func appInPlace() error {
-	for _, f := range []struct {
+	files := []struct {
 		path string
 		data []byte
-	}{{paths.AppIcon(), appIcon}, {paths.AppDesktopEntry(), []byte(desktopEntry())}} {
+	}{{paths.AppIcon(), appIcon}, {paths.AppDesktopEntry(), []byte(desktopEntry())}}
+	if fi, err := os.Stat(filepath.Dir(paths.PolkitAction())); err == nil && fi.IsDir() {
+		files = append(files, struct {
+			path string
+			data []byte
+		}{paths.PolkitAction(), []byte(polkitPolicy())})
+	}
+	for _, f := range files {
 		if err := os.MkdirAll(filepath.Dir(f.path), 0o755); err != nil {
 			return err
 		}
@@ -106,7 +139,7 @@ func refreshDesktop() {
 func removeApp() error {
 	closeApps()
 	var errs []error
-	for _, p := range []string{paths.InstalledApp(), paths.AppDesktopEntry(), paths.AppIcon()} {
+	for _, p := range []string{paths.InstalledApp(), paths.AppDesktopEntry(), paths.AppIcon(), paths.PolkitAction()} {
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}
