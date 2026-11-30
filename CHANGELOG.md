@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+**Who is protected, and when protection stops (every system)**
+
+- **ABA protects the person using the computer, not the administrator whose password was typed.** A child's
+  (standard) account that runs ABA-Setup.exe and gets an administrator's password from a parent used to have the
+  parent's account protected. Setup, `install.ps1` and `aba install` now protect the account signed in where Setup
+  runs (Windows) or the account that logged in before `su`/`sudo` (macOS, Linux). Over SSH or in CI: the account
+  it runs as. `ABA_USER=<name>` still names someone outright.
+- **Running Setup again from another administrator's account no longer switches who is protected.** It keeps
+  protecting the person ABA was set up for, and says so. Every bait now records whose folders it's in, so repairing
+  and uninstalling always work through the right person's folders. Installs an older version had switched get
+  their first person back, and any bait planted in the wrong account moves; uninstalling leaves nothing behind in
+  either account.
+- **"ABA isn't protecting this PC" warning.** If ABA's service is stopped, removed, or its program is gone (another
+  antivirus quarantining it), a message says so on the screen: at sign-in, every hour, and (Windows) right after the
+  service stops unexpectedly. It's run by the system's own scheduler with the system's own tools (Task Scheduler and
+  the Windows script host; launchd; a systemd user timer), so it works without ABA. `aba doctor` reports it and
+  says why the service isn't running. No phone alert yet.
+- **Smart App Control and S mode, said plainly.** Setup and `install.ps1` check before installing: S mode can't run
+  ABA (Setup stops and says so); with Smart App Control on, Windows will most likely block ABA's unsigned programs,
+  so Setup asks before trying. `aba doctor` and a failed service start say when Smart App Control is the likely
+  reason.
+- **Deleting or renaming one of your own baits in Explorer (or Finder, or your Linux file manager) is no longer
+  alarming.** The bait is put back quietly at the next check and the delete is noted in the history; no popup, no
+  phone alert. Anything else deleting a bait is still alerted.
+
 **Linux and macOS**
 
 - **Fedora, RHEL, CentOS Stream and other systems with SELinux: ABA now works there** (#60). SELinux ran ABA's

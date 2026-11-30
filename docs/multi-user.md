@@ -1,14 +1,20 @@
 # ABA on a computer with several accounts
 
-Status: design (2026-11-29). No code has changed yet. This is meant to be
-built after the `prerelease-fixes`, `netshield`, `owner-fixes-1` and
-`unix-hardening` branches have merged, because they change the same files
-(`internal/config`, `internal/install`, `internal/baits`, `internal/service`).
+Status: design (2026-11-29); the owner approved all of Part 4's recommendations
+(2026-11-29). **Stage 1 is built** (branch `multiuser-stage1`): problems 1 and 2
+of Part 1 are fixed (see "Stage 1, as built" at the end), plus the "ABA isn't
+running" warning, the Smart App Control / S mode messages and the quiet
+re-plant of a bait its own person deleted (docs/edge-cases.md D01, D03, B01/B02).
+Part 1 below still describes `main` before stage 1.
+
+The rest was meant to be built after the `prerelease-fixes`, `netshield`,
+`owner-fixes-1` and `unix-hardening` branches have merged, because they change
+the same files (`internal/config`, `internal/install`, `internal/baits`,
+`internal/service`).
 
 Part 1 describes how ABA behaves today on a PC with more than one account.
 Everything in it comes from reading the code on `main` at `dd40520`, with file
-references. It was not checked in a VM: the lab VM was in use by another job
-during this research. Part 2 is the design I recommend. Part 3 is the
+references. Part 2 is the design I recommend. Part 3 is the
 migration from today's one-person config. Part 4 lists the questions only
 the owner can answer, each with my recommendation.
 
@@ -477,3 +483,28 @@ Each is a goal question with my recommendation first.
    work?**
    *Recommendation: yes.* It's small, it fixes the most likely family-PC
    mistake, and it doesn't wait for the rest.
+
+---
+
+## Stage 1, as built (2026-11-29)
+
+- **Who is the person** (`internal/people`): Windows, the account signed in to
+  the installer's session (`ProcessIdToSessionId` + `WTSQuerySessionInformation`),
+  its folders from its own User Shell Folders while it's signed in (else the
+  defaults under its profile); session 0 (SSH, CI, services) or the same
+  account: the token user, as before. Linux: `ABA_USER`, the login UID
+  (`/proc/self/loginuid`, which `su` and `sudo` keep), the outermost person up
+  the process chain, `SUDO_UID`, `PKEXEC_UID`. macOS: `ABA_USER`, the outermost
+  person up the process chain, the console owner, `SUDO_UID`.
+- **Keep the protected person** (`install.Person`): an install with baits on
+  record keeps the person who owns the oldest bait (falls back to the config's
+  person); only `ABA_USER` or that account being gone switches. A switch moves
+  the catalog baits to the new person's folders.
+- **Every bait records its owner** (`BaitState.Owner`, `State.BaitOwners`), filled
+  in for older installs by path (`people.FillOwners`: Windows profile list; on
+  Linux/macOS the owner of the home folder above). Repair, retire, blend and
+  uninstall use the bait's own person (`State.OwnerOf`).
+- Still one protected person; the config format is unchanged apart from the
+  two new optional state fields (an older version reading this state ignores
+  them).
+- VM evidence: `~/aba-vm-lab/multiuser-stage1/README.md`.
