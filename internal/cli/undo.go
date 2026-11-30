@@ -16,6 +16,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/install"
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
+	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/ui"
 	"github.com/vulnix0x4/a-better-antivirus/internal/undo"
 )
@@ -331,7 +332,14 @@ func undoPlan(cmd *cobra.Command, args []string, restore bool) error {
 		}
 		only[i] = filepath.Clean(abs)
 	}
-	req := undo.Request{From: from, Only: only, Now: time.Now()}
+	req := undo.Request{From: from, Only: only, Now: time.Now(), Proc: func(pid uint32) (time.Time, string, bool) {
+		t, err := procinfo.StartedAt(pid)
+		if err != nil {
+			return time.Time{}, "", false
+		}
+		img, _ := procinfo.ImagePath(pid)
+		return t, img, true
+	}}
 	if len(args) == 1 {
 		a, err := alerts.Load(args[0])
 		if err != nil {

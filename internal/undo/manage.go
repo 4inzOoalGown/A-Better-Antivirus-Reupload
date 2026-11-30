@@ -533,6 +533,9 @@ type Request struct {
 	From  string        // a copy's ID ("" the automatic choice)
 	Only  []string
 	Now   time.Time
+	// Proc says when a process still running started, and its program
+	// (nil, or ok false: unknown).
+	Proc func(pid uint32) (start time.Time, image string, ok bool)
 }
 
 // PlanFor makes the plan for a request: which copy, which window, which
@@ -575,10 +578,34 @@ func PlanFor(sys System, cfg *config.Config, st *config.State, req Request) (*Pl
 	if req.Alert != nil {
 		a := req.Alert
 		from, to, stopped, known := Window(a, req.Now)
+		// The autopsy's start is the first of everything frozen with it
+		// (another copy of the same program, running since long before,
+		// counts). The caught process's own start, if it still runs, is
+		// closer to when this attack began.
+		if req.Proc != nil && a.Process != nil && !a.Process.Exited {
+			if t, img, ok := req.Proc(a.Process.PID); ok && !t.IsZero() && !t.After(a.Time) && (from.IsZero() || t.After(from) || !known) &&
+				(img == "" || strings.EqualFold(filepath.Base(img), filepath.Base(a.Process.Image))) {
+				from, known = t, true
+			}
+		}
 		knownStart = known
 		p.Alert, p.Program, p.From, p.To, p.Stopped = a.ID, a.ExeName(), from, to, stopped
 		if pick == nil {
-			pick = func(vol string) (Copy, bool) { return Choose(all, vol, from) }
+			// The newest copy from before it started; if it started before
+			// every copy (it ran for long before it struck), the newest from
+			// before ABA caught it, and everything since that copy counts.
+			pick = func(vol string) (Copy, bool) {
+				if c, ok := Choose(all, vol, from); ok {
+					return c, true
+				}
+				c, ok := Choose(all, vol, a.Time)
+				if ok {
+					knownStart = false
+					p.Notes = append(p.Notes, fmt.Sprintf("%s (or another copy of it) was already running before the oldest copy: everything that changed since the copy of %s counts.",
+						a.ExeName(), c.Created.Local().Format("Jan 2 15:04")))
+				}
+				return c, ok
+			}
 		}
 		if !known {
 			p.Notes = append(p.Notes, "ABA doesn't know when "+a.ExeName()+" started: everything that changed since the copy, up to when it was stopped, counts.")
@@ -624,7 +651,7 @@ func PlanFor(sys System, cfg *config.Config, st *config.State, req Request) (*Pl
 		return c, rd
 	}
 	bait := BaitTest(st)
-	MakePlan(Input{Roots: roots, Skip: skip, Bait: bait, BaitIDs: BaitIDs(st), From: p.From, To: p.To, Manual: p.Manual, Only: req.Only, Open: open}, p)
+	MakePlan(Input{Roots: roots, Skip: skip, Bait: bait, BaitIDs: BaitIDs(st), BaitPaths: BaitPaths(st), From: p.From, To: p.To, Manual: p.Manual, Only: req.Only, Open: open}, p)
 	if len(p.Copies) == 0 {
 		op.Close()
 		if len(failed) > 0 {
@@ -635,6 +662,7 @@ func PlanFor(sys System, cfg *config.Config, st *config.State, req Request) (*Pl
 	if len(failed) > 0 {
 		p.Notes = append(p.Notes, "No copy from before it started for: "+strings.Join(failed, ", "))
 	}
+	p.Notes = slices.Compact(p.Notes)
 	return p, op, nil
 }
 
@@ -696,6 +724,19 @@ func BaitIDs(st *config.State) map[string]bool {
 		}
 	}
 	return ids
+}
+
+// BaitPaths is every bait file's path.
+func BaitPaths(st *config.State) []string {
+	var out []string
+	if st != nil {
+		for _, bs := range st.Baits {
+			for _, f := range bs.Files {
+				out = append(out, f.Path)
+			}
+		}
+	}
+	return out
 }
 
 // Record writes what a restore did to ABA's data folder (undo/).
