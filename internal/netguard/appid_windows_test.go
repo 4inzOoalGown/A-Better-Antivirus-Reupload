@@ -130,7 +130,7 @@ func TestSelfAppIDThroughAJunction(t *testing.T) {
 		t.Fatalf("PrepareSelf through a junction: %v", err)
 	}
 	got, err := selfAppID(via)
-	if want := windowsAppID(t, exe); err != nil || got != want {
+	if want := windowsAppID(t, paths.Long(exe)); err != nil || got != want { // (TEMP can be an 8.3 name: see TestAppIDIsWindowsOwn)
 		t.Errorf("selfAppID = %q %v, want %q", got, err, want)
 	}
 }
