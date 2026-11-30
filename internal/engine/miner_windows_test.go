@@ -8,6 +8,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/detect"
+	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 )
 
 const conhost = `C:\Windows\System32\conhost.exe`
@@ -149,5 +150,53 @@ func TestMineVerdictWithoutPool(t *testing.T) {
 	}
 	if MinePlace(nil) != "a mining pool" || MinePlace(&detect.Mine{Port: 80}) != "a mining pool (port 80)" {
 		t.Error("minePlace")
+	}
+}
+
+// The lab case (SilentCryptoMiner, 2026-11-30): its loader hollowed out two
+// conhost.exe, a watchdog and the miner, then exited. Only the miner logs in
+// at the fake pool; freezing only it left the watchdog to start a new miner
+// a moment after "Kill it". The watchdog is frozen with it now. A plain
+// conhost.exe that loader also started, and a hollowed program that isn't a
+// Windows one, are left alone.
+func TestMinersHollowedWatchdogIsFrozenWithIt(t *testing.T) {
+	e, f := setup("balanced")
+	signed(f, conhost, "Microsoft Windows")
+	other := `C:\Users\bob\AppData\Roaming\x\helper.exe`
+	f.images[610], f.images[611], f.images[612] = conhost, conhost, other
+	f.injected[600] = "a whole program"
+	f.injected[610] = "a whole program"
+	f.injected[612] = "a whole program"
+	f.siblings = map[uint32][]procinfo.Ancestor{600: {{PID: 610, Image: conhost}, {PID: 611, Image: conhost}, {PID: 612, Image: other}}}
+	e.HandleAccess(mine(600, conhost))
+	a := only(f)
+	if a == nil || !a.Did(config.ActionFreeze) {
+		t.Fatalf("want the miner frozen: %+v", a)
+	}
+	got := map[uint32]bool{}
+	for _, p := range frozenPIDs(f) {
+		got[p] = true
+	}
+	if !got[600] || !got[610] {
+		t.Errorf("the miner and its hollowed watchdog should both be frozen: %v", frozenPIDs(f))
+	}
+	if got[611] || got[612] {
+		t.Errorf("a plain conhost.exe, or a program that isn't Windows', shouldn't be: %v", frozenPIDs(f))
+	}
+}
+
+// A Windows program that reads a bait without running injected code isn't
+// grounds to freeze its siblings.
+func TestPlainSystemReaderLeavesSiblingsAlone(t *testing.T) {
+	e, f := setup("strict")
+	signed(f, conhost, "Microsoft Windows")
+	f.images[710] = conhost
+	f.injected[710] = "a whole program"
+	f.siblings = map[uint32][]procinfo.Ancestor{700: {{PID: 710, Image: conhost}}}
+	e.HandleAccess(ev(700, conhost, desktopBait, 1))
+	for _, p := range frozenPIDs(f) {
+		if p == 710 {
+			t.Fatalf("froze a sibling of a reader that runs no injected code: %v", frozenPIDs(f))
+		}
 	}
 }

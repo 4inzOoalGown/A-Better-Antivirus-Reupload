@@ -39,7 +39,8 @@ type fakeOps struct {
 	slowSig   time.Duration   // Verify takes this long (signature checks can be slow)
 	held      []uint32
 	parents   map[uint32][]procinfo.Ancestor
-	running   map[string][]uint32 // image -> pids running it
+	siblings  map[uint32][]procinfo.Ancestor // what an exited parent started around a process
+	running   map[string][]uint32            // image -> pids running it
 	sideDLL   map[uint32]string
 	// autopsy (if set) is what Autopsy returns; cases and told record the
 	// autopsies asked for and the ones notified.
@@ -111,6 +112,7 @@ func (f *fakeOps) Logf(format string, a ...any) {
 }
 func (f *fakeOps) Hold(pids []uint32)                       { f.held = append(f.held, pids...) }
 func (f *fakeOps) Ancestors(pid uint32) []procinfo.Ancestor { return f.parents[pid] }
+func (f *fakeOps) Siblings(pid uint32) []procinfo.Ancestor  { return f.siblings[pid] }
 func (f *fakeOps) RunningImage(path string) []uint32        { return f.running[path] }
 func (f *fakeOps) SideLoaded(pid uint32, _ string) (string, bool) {
 	d, ok := f.sideDLL[pid]
