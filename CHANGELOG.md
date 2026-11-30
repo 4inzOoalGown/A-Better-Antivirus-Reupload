@@ -24,6 +24,9 @@
 - **Replant.** Baits › a bait › **Replant**: the same bait again, under the same name, with new fake passwords, keys
   and tokens (the thief has the old ones after a catch). Through the same guard as planting: a file of yours, or one
   something rewrote since, is never written over. Terminal: `aba bait replant <id>`.
+- **The autopsy finds webhooks and bots in Go-built stealers again.** Their strings sit back to back in the program:
+  the next one ran on into a webhook's token, and a long run of them hid every webhook in it. Tokens now end at their
+  own length, and a long run is split where the next address starts.
 - **Weekly phone summary, off unless you switch it on** (Settings › Phone alerts, `aba phone weekly on`): one short
   message on Sunday evening (or when the computer is next on, by Wednesday, between 9:00 and 21:00), counts only.
 
