@@ -52,6 +52,7 @@ type fakeOps struct {
 	siblings          map[uint32][]procinfo.Ancestor // what an exited parent started around a process
 	running           map[string][]uint32            // image -> pids running it
 	sideDLL           map[uint32]string
+	sideUnsure        map[uint32]string
 	// autopsy (if set) is what Autopsy returns; cases and told record the
 	// autopsies asked for and the ones notified.
 	autopsy *alerts.Autopsy
@@ -73,7 +74,7 @@ type fakeOps struct {
 func newFake() *fakeOps {
 	return &fakeOps{images: map[uint32]string{}, sigs: map[string]provenance.Result{}, saved: map[string]*alerts.Alert{}, state: config.NewState(),
 		hashes: map[string]string{}, cmdlines: map[uint32]string{}, injected: map[uint32]string{}, elevated: map[uint32]bool{}, gone: map[uint32]bool{},
-		parents: map[uint32][]procinfo.Ancestor{}, running: map[string][]uint32{}, sideDLL: map[uint32]string{},
+		parents: map[uint32][]procinfo.Ancestor{}, running: map[string][]uint32{}, sideDLL: map[uint32]string{}, sideUnsure: map[uint32]string{},
 		browsers: map[uint32]*procinfo.BrowserInstance{}, visible: map[uint32]bool{}}
 }
 
@@ -160,9 +161,11 @@ func (f *fakeOps) Hold(pids []uint32)                       { f.held = append(f.
 func (f *fakeOps) Ancestors(pid uint32) []procinfo.Ancestor { return f.parents[pid] }
 func (f *fakeOps) Siblings(pid uint32) []procinfo.Ancestor  { return f.siblings[pid] }
 func (f *fakeOps) RunningImage(path string) []uint32        { return f.running[path] }
-func (f *fakeOps) SideLoaded(pid uint32, _ string) (string, bool) {
-	d, ok := f.sideDLL[pid]
-	return d, ok
+func (f *fakeOps) SideLoaded(pid uint32, _ string) (string, string) {
+	if u, ok := f.sideUnsure[pid]; ok {
+		return f.sideDLL[pid], u
+	}
+	return f.sideDLL[pid], ""
 }
 func (f *fakeOps) SuspendMore(root uint32, already []uint32) []uint32 {
 	for _, p := range already {

@@ -11,6 +11,7 @@ package engine
 // saved, shown and the program held.
 
 import (
+	"runtime"
 	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
@@ -26,7 +27,10 @@ import (
 const (
 	// maxPayload: a bigger file isn't fingerprinted (DLLs and scripts are
 	// far smaller; a padded one says so).
-	maxPayload  = 64 << 20
+	maxPayload = 64 << 20
+	// maxProgram: the caught program's own file is fingerprinted up to this
+	// size (once the alert is out).
+	maxProgram  = 512 << 20
 	detailsWait = 10 * time.Second // all of it
 	stepWait    = 3 * time.Second  // one file
 	maxChecks   = 64               // files looked at for the add-on list
@@ -68,6 +72,7 @@ type found struct {
 	// incomplete: the list of what it had loaded couldn't be finished
 	// (see procinfo.Modules).
 	incomplete bool
+	sha256     string // the program's own fingerprint
 }
 
 // afterAlert looks at what a's program ran and (while it's frozen) had
@@ -107,7 +112,7 @@ func (e *Engine) afterAlert(a *alerts.Alert, c autopsy.Case) bool {
 		e.Ops.Logf("alert %s: looking at what it ran and loaded took too long; left out", a.ID)
 		return false
 	}
-	if f.hosted == nil && f.parents == nil && !f.listed && f.origin == nil {
+	if f.hosted == nil && f.parents == nil && !f.listed && f.origin == nil && f.sha256 == "" {
 		return false
 	}
 	// A new copy of the program's details, not a change to the one others
@@ -124,7 +129,10 @@ func (e *Engine) afterAlert(a *alerts.Alert, c autopsy.Case) bool {
 		np.Modules, np.ModulesMore, np.ModulesIncomplete = f.modules, f.more, f.incomplete
 	}
 	if f.origin != nil {
-		np.Origin = f.origin // the script's mark first, as before the alert it used to be
+		np.Origin = f.origin
+	}
+	if f.sha256 != "" {
+		np.SHA256 = f.sha256
 	}
 	a.Process = &np
 	e.mu.Unlock()
@@ -136,9 +144,9 @@ func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Cas
 	var f found
 	baits := e.baitIDs()
 	bait := func(id string) string { return baits[id] }
-	examine := func(path string) (safefile.Facts, bool) {
+	examineUpTo := func(path string, max int64, step time.Duration) (safefile.Facts, bool) {
 		var facts safefile.Facts
-		d := e.stepWait
+		d := step
 		if left := time.Until(deadline); left < d {
 			d = left
 		}
@@ -146,9 +154,21 @@ func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Cas
 			return facts, false
 		}
 		ok := within(d, func() {
-			facts = e.Ops.Examine(path, safefile.Options{MaxHash: maxPayload, Deadline: time.Now().Add(d), Bait: bait})
+			facts = e.Ops.Examine(path, safefile.Options{MaxHash: max, Deadline: time.Now().Add(d), Bait: bait})
 		})
 		return facts, ok
+	}
+	examine := func(path string) (safefile.Facts, bool) { return examineUpTo(path, maxPayload, e.stepWait) }
+
+	// The program's own file: its fingerprint and download mark (both read
+	// before the alert once; see ProcessDetails). A bigger file than a
+	// payload is fingerprinted, with more time, within the overall limit.
+	var marks []*origin.Origin // download marks, in the order they count
+	if p.Image != "" {
+		if facts, ok := examineUpTo(p.Image, maxProgram, 3*e.stepWait); ok {
+			f.sha256 = facts.SHA256
+			marks = append(marks, origin.FromZone(p.Image, facts.Zone))
+		}
 	}
 
 	// What it ran.
@@ -213,11 +233,36 @@ func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Cas
 		if par.Exited || par.Image == "" {
 			continue
 		}
-		if facts, ok := examine(par.Image); ok && facts.Signature != nil && facts.Signature.Valid {
-			parents[i].Signer = facts.Signature.Signer
+		if facts, ok := examine(par.Image); ok {
+			if facts.Signature != nil && facts.Signature.Valid {
+				parents[i].Signer = facts.Signature.Signer
+			}
+			marks = append(marks, origin.FromZone(par.Image, facts.Zone))
 		}
 	}
 	f.parents = parents
+	// Where it came from: the script it ran (above), else the program, else
+	// what started it (a downloaded installer that unpacked it into Temp).
+	if f.origin == nil {
+		for _, o := range marks {
+			if o != nil {
+				f.origin = o
+				break
+			}
+		}
+	}
+	if runtime.GOOS != "windows" && (f.sha256 == "" || f.origin == nil) {
+		// Elsewhere there's no safefile yet: read by name, but after the
+		// alert and bounded all the same.
+		within(e.stepWait, func() {
+			if f.sha256 == "" && p.Image != "" {
+				f.sha256, _ = procinfo.FileSHA256(p.Image)
+			}
+			if f.origin == nil {
+				f.origin = origin.Find(originCandidates(p)...)
+			}
+		})
+	}
 
 	// What it had loaded: only while it's frozen (nothing can load or
 	// unload meanwhile).

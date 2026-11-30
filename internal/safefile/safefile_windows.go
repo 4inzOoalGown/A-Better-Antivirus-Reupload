@@ -62,6 +62,10 @@ func ntOpen(dir windows.Handle, name string, access uint32) (windows.Handle, err
 }
 
 func ntOpenOpts(dir windows.Handle, name string, access, opts uint32) (windows.Handle, error) {
+	return ntOpenAttrs(dir, name, access, opts, windows.OBJ_CASE_INSENSITIVE|windows.OBJ_DONT_REPARSE)
+}
+
+func ntOpenAttrs(dir windows.Handle, name string, access, opts, attrs uint32) (windows.Handle, error) {
 	us, err := windows.NewNTUnicodeString(name)
 	if err != nil {
 		return 0, err
@@ -71,7 +75,7 @@ func ntOpenOpts(dir windows.Handle, name string, access, opts uint32) (windows.H
 		Length:        uint32(unsafe.Sizeof(windows.OBJECT_ATTRIBUTES{})),
 		RootDirectory: dir,
 		ObjectName:    us,
-		Attributes:    windows.OBJ_CASE_INSENSITIVE | windows.OBJ_DONT_REPARSE,
+		Attributes:    attrs,
 		SecurityQoS:   &q,
 	}
 	var h windows.Handle
@@ -123,9 +127,17 @@ func open(path string) (h windows.Handle, fi windows.ByHandleFileInformation, sk
 	}
 	defer windows.CloseHandle(r)
 	h, err = ntOpen(r, rest, windows.FILE_READ_ATTRIBUTES)
+	if errors.Is(err, windows.STATUS_REPARSE_POINT_ENCOUNTERED) {
+		// Cloud folders (OneDrive's Desktop and Documents) are reparse
+		// points that lead nowhere else: the path is opened again one
+		// part at a time, each relative to the last, letting those
+		// through and nothing else.
+		var skip string
+		if h, skip, err = walkOpen(r, rest); skip != "" {
+			return 0, fi, skip, false
+		}
+	}
 	switch {
-	case errors.Is(err, windows.STATUS_REPARSE_POINT_ENCOUNTERED):
-		return 0, fi, linkWord(r, rest), false
 	case errors.Is(err, windows.STATUS_INVALID_PARAMETER):
 		// A Windows from before OBJ_DONT_REPARSE: no safe way to look.
 		return 0, fi, SkipOldWin, false
@@ -144,10 +156,11 @@ func open(path string) (h windows.Handle, fi windows.ByHandleFileInformation, sk
 		return 0, fi, SkipNotFile, false
 	}
 	switch {
-	case fi.FileAttributes&cloudAttrs != 0 || (fi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 && cloudTag(tagOf(h))):
+	case fi.FileAttributes&cloudAttrs != 0:
+		// A cloud file not on this PC: reading it would download it.
 		windows.CloseHandle(h)
 		return 0, fi, SkipCloud, false
-	case fi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0:
+	case fi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 && !cloudTag(tagOf(h)):
 		windows.CloseHandle(h)
 		return 0, fi, SkipLink, false
 	case fi.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0:
@@ -157,29 +170,32 @@ func open(path string) (h windows.Handle, fi windows.ByHandleFileInformation, sk
 	return h, fi, "", false
 }
 
-// linkWord says what stopped an open at a reparse point on the way to
-// rest: a cloud folder (OneDrive) or a link. Each part of the path is
-// opened in turn, itself not followed, until the one that's a reparse
-// point; its tag tells.
-func linkWord(root windows.Handle, rest string) string {
+// walkOpen opens rest under root one part at a time, each relative to the
+// one before, following nothing: a part that's a reparse point other than
+// a cloud file's (a junction, a symbolic link, a mount point) stops it
+// (skip says so). err is the last open's.
+func walkOpen(root windows.Handle, rest string) (h windows.Handle, skip string, err error) {
 	parts := strings.Split(rest, `\`)
-	for i := 1; i <= len(parts); i++ {
-		h, err := ntOpenOpts(root, strings.Join(parts[:i], `\`), windows.FILE_READ_ATTRIBUTES, 0)
+	cur := root
+	for i, part := range parts {
+		opts := uint32(0)
+		if i == len(parts)-1 {
+			opts = windows.FILE_NON_DIRECTORY_FILE
+		}
+		next, err := ntOpenOpts(cur, part, windows.FILE_READ_ATTRIBUTES, opts)
+		if cur != root {
+			windows.CloseHandle(cur)
+		}
 		if err != nil {
-			return SkipLink
+			return 0, "", err
 		}
-		tag := tagOf(h)
-		windows.CloseHandle(h)
-		switch {
-		case tag == 0:
-			continue
-		case cloudTag(tag):
-			return SkipCloud
-		default:
-			return SkipLink
+		if tag := tagOf(next); tag != 0 && !cloudTag(tag) {
+			windows.CloseHandle(next)
+			return 0, SkipLink, nil
 		}
+		cur = next
 	}
-	return SkipLink
+	return cur, "", nil
 }
 
 // tagOf is the reparse tag of the file open as h (0: none).
@@ -248,7 +264,7 @@ func Look(path string, o Options) Facts {
 		}
 	}
 	f.Zone = zoneOf(h)
-	if o.MaxHash > 0 && f.Size > o.MaxHash {
+	if !o.NoHash && o.MaxHash > 0 && f.Size > o.MaxHash {
 		f.Skip = SkipBig
 		return f
 	}
@@ -264,6 +280,13 @@ func Look(path string, o Options) Facts {
 		return f
 	}
 	defer windows.CloseHandle(rh)
+	if o.NoHash {
+		if !o.NoSignature {
+			sig := provenance.VerifyHandle(path, rh, f.Size)
+			f.Signature = &sig
+		}
+		return f
+	}
 	sum := sha256.New()
 	buf := make([]byte, 1<<20)
 	var total int64
@@ -293,9 +316,24 @@ func Look(path string, o Options) Facts {
 	f.SHA256 = hex.EncodeToString(sum.Sum(nil))
 	// (Windows' checkers read through the handle, scripts' too: see
 	// TestVerifyHandleByName.)
-	if _, err := windows.Seek(rh, 0, 0); err == nil {
-		sig := provenance.VerifyHandle(path, rh)
+	if _, err := windows.Seek(rh, 0, 0); err == nil && !o.NoSignature {
+		sig := provenance.VerifyHandle(path, rh, f.Size)
 		f.Signature = &sig
 	}
 	return f
+}
+
+// Stat is a file's identity, size and last write time (for caching what's
+// found about it), reached without following a link; skip says why not.
+func Stat(path string) (id string, size int64, mtime int64, skip string) {
+	h, fi, skip, missing := open(path)
+	if h == 0 {
+		if missing && skip == "" {
+			skip = "it isn't there"
+		}
+		return "", 0, 0, skip
+	}
+	windows.CloseHandle(h)
+	return idOf(fi), int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow),
+		int64(fi.LastWriteTime.HighDateTime)<<32 | int64(fi.LastWriteTime.LowDateTime), ""
 }
