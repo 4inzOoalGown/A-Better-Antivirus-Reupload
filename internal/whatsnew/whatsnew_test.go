@@ -242,9 +242,10 @@ var updateFixture = flag.Bool("update", false, "write the page's fixture (intern
 
 // The page's tests (cmd/aba-app/uitest) show the card from this fixture:
 // what Info().whatsNew holds for someone updated from the terminal-only ABA
-// with NetShield off. It is made from Items, so the mock never drifts.
+// with NetShield and ransomware undo off. It is made from Items, so the
+// mock never drifts.
 func TestPageFixture(t *testing.T) {
-	f := Facts{NetShield: &NetShieldFacts{Supported: true}}
+	f := Facts{NetShield: &NetShieldFacts{Supported: true}, Undo: &UndoFacts{Supported: true}}
 	for _, c := range netshield.Categories {
 		f.NetShield.Lists = append(f.NetShield.Lists, Choice{ID: c.ID, Label: c.Label})
 	}
