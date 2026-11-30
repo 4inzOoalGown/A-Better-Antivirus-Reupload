@@ -72,6 +72,12 @@ type server struct {
 	// retireLater: decoys to retire once their genuine app has closed (bait
 	// ID -> why). Their files are the app's open profile meanwhile.
 	retireLater map[string]string
+	// holds: bait opens held while the same program's first one is decided
+	// (see decideOpenOp).
+	holds openHolds
+	// noticed: programs already told in their terminal that they were frozen
+	// (Linux).
+	noticed map[holdKey]time.Time
 
 	watchers // this operating system's way of noticing bait opens: service_<os>.go
 	recorderState
@@ -421,7 +427,10 @@ func (s *server) BlockProgram(path string) error           { return netguard.Blo
 func (s *server) Isolate() error                           { return netguard.Isolate(s.selfExe) }
 func (s *server) DisableAdapters() ([]string, error)       { return netguard.DisableAdapters() }
 func (s *server) Ancestors(pid uint32) []procinfo.Ancestor { return procinfo.Ancestors(pid, 6) }
-func (s *server) RunningImage(path string) []uint32        { return procinfo.RunningImage(path) }
+func (s *server) Siblings(pid uint32) []procinfo.Ancestor {
+	return procinfo.Siblings(pid, time.Minute)
+}
+func (s *server) RunningImage(path string) []uint32 { return procinfo.RunningImage(path) }
 func (s *server) Browser(pid uint32, image string) (*procinfo.BrowserInstance, error) {
 	return procinfo.Browser(pid, image)
 }
@@ -647,6 +656,132 @@ func (s *server) decideOpen(path string, at time.Time, pid uint32) bool {
 // for: to read the bait (OpRead), only to change it (OpWrite), or only to
 // delete it (OpDelete).
 func (s *server) decideOpenOp(path string, op detect.Op, at time.Time, pid uint32) bool {
+	// A stealer reads with several threads at once: while its first bait
+	// open is being decided (hashing it, checking its signature: up to
+	// seconds on a slow PC), its other threads open more baits. Letting those
+	// through meanwhile handed a real one (the doxbin.cy stub, lab
+	// 2026-11-30) eight more baits, wallets and seed phrases among them,
+	// before it was frozen. So an open that's still held (paused inside the
+	// open: see openHeld) waits for that decision, and the freeze that may
+	// follow it: frozen by then, the thread never gets the file. An open
+	// that has already gone through can't be held back: it's decided at once,
+	// as before.
+	k := holdKeyOf(pid)
+	first, wait, done := s.holds.begin(k)
+	if !first {
+		if !s.openHeld(k) {
+			return s.decideOpenAlone(path, op, at, pid)
+		}
+		select {
+		case <-wait.done:
+		case <-time.After(holdOtherOpens):
+		}
+		if s.holds.frozen(wait) {
+			s.log.Printf("instant: pid %d opened %s while its first bait open was being decided: held until it was frozen", pid, path)
+			return true
+		}
+		// Not frozen (or still undecided): judged on its own now, alongside
+		// any others, not queued behind them.
+		return s.decideOpenAlone(path, op, at, pid)
+	}
+	s.holds.takeHeld(k) // it's the first after all: its mark, if any, isn't needed
+	frozen := false
+	defer func() { done(frozen) }()
+	frozen = s.decideOpenAlone(path, op, at, pid)
+	return frozen
+}
+
+// holdKey is a process: its number and when it started (a number can be
+// reused once it has ended).
+type holdKey struct {
+	pid uint32
+	ct  int64
+}
+
+func holdKeyOf(pid uint32) holdKey {
+	ct, _ := procinfo.CreateTime(pid)
+	return holdKey{pid, ct}
+}
+
+// openHolds tracks, per process, the bait open being decided right now, and
+// the other opens by it that are still held (paused inside the open) and may
+// wait for it.
+type openHolds struct {
+	mu   sync.Mutex
+	m    map[holdKey]*openHold
+	held map[holdKey]int
+}
+
+// openHold is one decision in progress: done is closed when it ends, and
+// frozen then says whether the process was frozen.
+type openHold struct {
+	done   chan struct{}
+	frozen bool
+}
+
+// begin starts deciding about k's open. The first caller gets first=true
+// and must call end with the outcome; while that's pending, others get
+// first=false and the hold to wait on.
+func (h *openHolds) begin(k holdKey) (first bool, wait *openHold, end func(frozen bool)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.m == nil {
+		h.m = map[holdKey]*openHold{}
+	}
+	if w := h.m[k]; w != nil {
+		return false, w, nil
+	}
+	w := &openHold{done: make(chan struct{})}
+	h.m[k] = w
+	return true, w, func(frozen bool) {
+		h.mu.Lock()
+		w.frozen = frozen
+		delete(h.m, k)
+		h.mu.Unlock()
+		close(w.done)
+	}
+}
+
+// frozen reports how w ended (false while it's still pending).
+func (h *openHolds) frozen(w *openHold) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return w.frozen
+}
+
+// pending reports whether a decision about k is in progress.
+func (h *openHolds) pending(k holdKey) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.m[k] != nil
+}
+
+// markHeld notes that k's next reported open is still held by its watcher
+// (Windows: reported from the oplock break, before letting go).
+func (h *openHolds) markHeld(k holdKey) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.held == nil {
+		h.held = map[holdKey]int{}
+	}
+	h.held[k]++
+}
+
+// takeHeld uses up one markHeld for k.
+func (h *openHolds) takeHeld(k holdKey) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.held[k] == 0 {
+		return false
+	}
+	if h.held[k]--; h.held[k] == 0 {
+		delete(h.held, k)
+	}
+	return true
+}
+
+// decideOpenAlone decides one bait open by pid (see decideOpenOp).
+func (s *server) decideOpenAlone(path string, op detect.Op, at time.Time, pid uint32) bool {
 	ok, why := s.eng.DecideInstantOpWhy(pid, path, op)
 	if !ok {
 		s.log.Printf("instant: pid %d let through: %s", pid, why)
