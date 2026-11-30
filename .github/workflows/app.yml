@@ -35,6 +35,9 @@ jobs:
           CGO_ENABLED: "0"
           GOOS: windows
         run: |
+          # Icon, manifest and file properties (made, not kept in git). The
+          # generator runs here, so it's built for this machine, not Windows.
+          env -u GOOS -u GOARCH go run ./scripts/winres
           cd cmd/aba-app
           for arch in amd64 arm64; do
             GOARCH=$arch go build -trimpath -tags desktop,production -ldflags "-s -w -H=windowsgui -X main.version=ci-${{ github.sha }}" -o ../../dist/aba-app-$arch.exe .
@@ -71,6 +74,7 @@ jobs:
       - name: Unit tests
         shell: pwsh
         run: |
+          go run ./scripts/winres # the app's icon, manifest and file properties (made, not kept in git)
           go vet ./internal/appsec/ ./internal/session/ ./scripts/applaunch/
           go test -count=1 ./internal/appsec/ ./internal/session/ ./internal/paths/ ./internal/update/ ./internal/install/
           Push-Location cmd/aba-app

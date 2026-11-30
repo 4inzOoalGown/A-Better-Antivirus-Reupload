@@ -60,8 +60,18 @@ func Run() []Result {
 		add(Note, "Program files", "you're running a copy from "+filepath.Dir(self)+"; the installed one is in "+paths.InstallDir(), "")
 	}
 
-	// Service.
+	// Service. Which program it runs is said in full: people find
+	// "File Access Monitor" (famsvc) among their services and wonder what it is.
 	s, err := svcctl.Status()
+	runs := ""
+	if s != svcctl.NotInstalled {
+		if prog, err := svcctl.Program(); err == nil && prog != "" {
+			runs = ": " + svcctl.Name() + " runs " + prog
+			if !paths.Same(prog, paths.InstalledService()) {
+				add(Problem, "Service program", svcctl.Name()+" is set to run "+prog+", not ABA's "+paths.InstalledService(), "aba doctor --fix")
+			}
+		}
+	}
 	switch {
 	case err != nil:
 		add(Problem, "Service", err.Error(), "")
@@ -69,7 +79,7 @@ func Run() []Result {
 		if st != nil && time.Since(st.Heartbeat) > 3*time.Minute {
 			add(Warning, "Service", "running but no heartbeat since "+st.Heartbeat.Format("15:04")+" (see "+paths.LogFile()+")", "aba doctor --fix")
 		} else {
-			add(OK, "Service", "running", "")
+			add(OK, "Service", "running"+runs, "")
 		}
 	default:
 		add(Problem, "Service", string(s), "aba doctor --fix")
@@ -243,6 +253,20 @@ func Fix() []string {
 			}
 		} else if n, _ := minertrap.Remove(); n > 0 {
 			did = append(did, fmt.Sprintf("removed %d redirect rule(s) the miner trap left", n))
+		}
+	}
+	// The service set to run something other than ABA's own program (only an
+	// administrator can do that): put ABA's back, then restart it on it.
+	if s, _ := svcctl.Status(); s != svcctl.NotInstalled {
+		if prog, err := svcctl.Program(); err == nil && prog != "" && !paths.Same(prog, paths.InstalledService()) {
+			if _, err := os.Stat(paths.InstalledService()); err != nil {
+				did = append(did, "the service runs "+prog+", and ABA's own program is missing: run `aba install`")
+			} else if err := svcctl.InstallOrUpdate(paths.InstalledService()); err != nil {
+				did = append(did, "could not set the service back to ABA's program: "+err.Error())
+			} else {
+				did = append(did, "set the service back to "+paths.InstalledService()+" (it ran "+prog+")")
+				svcctl.Stop()
+			}
 		}
 	}
 	if s, _ := svcctl.Status(); s != svcctl.Running {
