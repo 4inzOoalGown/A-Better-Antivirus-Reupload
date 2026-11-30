@@ -152,7 +152,7 @@ export function createReport(app) {
     if (x.action === 'shutdown' && !doneTD(x.takedown)) {
       const again = x.takedown && x.takedown.state !== 'deleted';
       const early = x.takedown && x.takedown.state === 'rate-limited' && x.takedown.retryAt && new Date(x.takedown.retryAt) > now();
-      const b = button(again ? 'Try again' : small ? 'Shut down' : 'Shut down this webhook', { icon: 'power', cls: (small ? 'sm ghost ' : 'sm ') + 'shut', onClick: () => shutDown(a, x) });
+      const b = button(again ? 'Try again' : small ? 'Shut down' : 'Shut down this webhook', { icon: 'power', cls: (small ? 'sm ghost ' : 'sm ') + 'shut', onClick: () => { shutDown(a, x); } }); // (the question shows it working, not the button)
       if (early) { b.disabled = true; b.title = 'Discord asked to wait'; }
       return b;
     }
@@ -167,8 +167,9 @@ export function createReport(app) {
     }
     const w = (a.clipper && a.clipper.wallet) || (r && r.attackerWallet);
     if (w) rows.push({ icon: 'wallet', color: COLORS.red, title: "The attacker's address", sub: cap((a.clipper && a.clipper.note) || (r && r.walletNote) || 'what it swapped in for yours') + '.', value: w });
-    const rank = { 'discord-webhook': 0, 'telegram-bot': 0, connection: 1 };
-    const ads = (r ? r.addresses : []).map((ad, i) => [ad, i]).sort((x, y) => ((rank[x[0].kind] ?? 2) - (rank[y[0].kind] ?? 2)) || (x[1] - y[1])).map(x => x[0]);
+    // A webhook first (it can be shut down from here), then a bot, connections, the rest.
+    const rank = { 'discord-webhook': 0, 'telegram-bot': 1, connection: 2 };
+    const ads = (r ? r.addresses : []).map((ad, i) => [ad, i]).sort((x, y) => ((rank[x[0].kind] ?? 3) - (rank[y[0].kind] ?? 3)) || (x[1] - y[1])).map(x => x[0]);
     for (const ad of ads) {
       const [icon, title, sub] = ADDR[ad.kind] || ADDR.url;
       rows.push({ kind: ad.kind, icon, color: ad.kind === 'url' || ad.kind === 'connection' ? COLORS.amber : COLORS.red, title: ADDR[ad.kind] ? title : (ad.label || title), sub: sub || (ad.shareable ? '' : 'It may be from your own data it collected.'), value: ad.value, hint: WHERE[ad.where] || '',

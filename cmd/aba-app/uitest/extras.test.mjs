@@ -77,6 +77,15 @@ test('chart: 30 days, a diamond per catch, a tooltip per day; a diamond opens it
   await o.done();
 });
 
+test('chart: just installed: today as a dot, the days before marked "Before ABA"', async () => {
+  const o = await open('home=protected&empty=1');
+  const { page } = o;
+  await page.locator('#home .tch').waitFor();
+  assert.equal(await page.locator('#home .tch-bef').textContent(), 'Before ABA');
+  assert.equal(await page.locator('#home .tch-line').count(), 1, 'three days: a line');
+  await o.done();
+});
+
 test('chart: an older service without the activity log: the harmless touches as a list, as before', async () => {
   const o = await open('home=protected&notouch=1');
   const { page } = o;
