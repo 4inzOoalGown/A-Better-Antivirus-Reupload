@@ -456,7 +456,7 @@ check "its resolver is the first one" ns_first
 check "/etc/resolv.conf points at it too" grep -q "nameserver 127.97.98.97" /etc/resolv.conf
 check "Firefox's canary gets no address" ns_nocanary
 check "other names resolve" ns_resolves www.apple.com
-check "a guard process holds the setting" pgrep -f "famsvc service netshield-guard"
+check "a guard process holds the setting" pgrep -qf "famsvc service netshield-guard"
 sudo aba doctor | grep NetShield | sed 's/^/      /'
 p=$(service_pid); sudo kill -9 "$p"
 wait_until 10 ns_gone || fail "the setting outlived the killed service by 2 s"
