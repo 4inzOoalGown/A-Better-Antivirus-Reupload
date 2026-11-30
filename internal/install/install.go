@@ -30,6 +30,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/minertrap"
 	"github.com/vulnix0x4/a-better-antivirus/internal/netguard"
+	"github.com/vulnix0x4/a-better-antivirus/internal/netshield"
 	"github.com/vulnix0x4/a-better-antivirus/internal/notify"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
@@ -56,7 +57,10 @@ type Options struct {
 	// unless someone chose it.
 	ClipboardBait *bool
 	MinerTrap     *bool
-	Version       string // this build's version, shown where the system lists installed programs
+	// NetShield is the block lists to switch on (netshield.Categories' IDs;
+	// empty: NetShield off). nil leaves it as it is (off on a first install).
+	NetShield *[]string
+	Version   string // this build's version, shown where the system lists installed programs
 }
 
 // Step is one unit of work, shown with a spinner by the UI.
@@ -183,6 +187,19 @@ func Steps(o Options) []Step {
 				// removes it too, and `aba doctor` says if any is left.)
 				minertrap.Remove()
 			}
+			if o.NetShield != nil {
+				if cats := netshield.NormalizeCategories(*o.NetShield); len(cats) > 0 {
+					cfg.NetShield.On, cfg.NetShield.Categories = true, cats
+				} else {
+					cfg.NetShield.On = false
+				}
+			}
+			if !netshield.Supported() {
+				cfg.NetShield.On = false
+			}
+			if !cfg.NetShield.On {
+				netshield.Disengage() // the same as the miner trap's redirect above
+			}
 			cfg.Version = config.CurrentConfigVersion
 			cfg.Baits = nil
 			selected := map[string]bool{}
@@ -235,6 +252,18 @@ func Steps(o Options) []Step {
 			return fmt.Sprintf("%d token(s), alerts go to %s", len(sec.Canary.Tokens), o.CanaryEmail), nil
 		}})
 	}
+	steps = append(steps, Step{Name: "Downloading NetShield's block lists", Soft: true, Run: func() (string, error) {
+		if !cfg.NetShield.On {
+			return "NetShield is off", nil
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer cancel()
+		if _, err := netshield.Update(ctx, cfg.NetShield.Categories, false, nil); err != nil {
+			return "", fmt.Errorf("%v (the service tries again by itself)", err)
+		}
+		set, _ := netshield.LoadSet(cfg.NetShield.Categories)
+		return fmt.Sprintf("%d names to block", set.Len()), nil
+	}})
 	steps = append(steps,
 		Step{Name: "Planting baits", Run: func() (string, error) { return plantBaits(cfg, sec) }},
 		Step{Name: "Starting the background service", Run: func() (string, error) {
@@ -311,15 +340,19 @@ func ClipboardBaitSupported() bool { return runtime.GOOS == "windows" }
 // TrapsSummary is " · clippers and miners caught" (or one of them, or
 // nothing), for the "Saving your settings" line.
 func TrapsSummary(cfg *config.Config) string {
+	out := ""
 	switch {
 	case cfg.ClipboardBait && cfg.MinerTrap:
-		return " · clipper and miner traps on"
+		out = " · clipper and miner traps on"
 	case cfg.ClipboardBait:
-		return " · clipper trap on"
+		out = " · clipper trap on"
 	case cfg.MinerTrap:
-		return " · miner trap on"
+		out = " · miner trap on"
 	}
-	return ""
+	if cfg.NetShield.On {
+		out += " · NetShield on"
+	}
+	return out
 }
 
 // SendTest sends a test alert through the given phone settings.
@@ -700,6 +733,14 @@ func UninstallSteps(purge bool) []Step {
 				return "it wasn't on", nil
 			}
 			return "mining pools' names resolve normally again", err
+		}},
+		{Name: "Taking NetShield out", Run: func() (string, error) {
+			removed, err := netshield.Disengage()
+			netshield.RemoveLists()
+			if !removed && err == nil {
+				return "it wasn't on", nil
+			}
+			return "name lookups go straight to your DNS servers again", err
 		}},
 		{Name: "Releasing frozen processes and network blocks", Soft: true, Run: func() (string, error) {
 			rep, err := respond.Release("")

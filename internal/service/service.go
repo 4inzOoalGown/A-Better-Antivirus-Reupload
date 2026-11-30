@@ -132,6 +132,7 @@ func (s *server) reload() error {
 	s.guard(guarded)
 	s.clipboardBait(cfg.ClipboardBait)
 	s.minerTrap(cfg.MinerTrap)
+	s.netShield(cfg)
 	s.baitsChanged(st)
 	s.syncRecorder(st)
 	return nil
@@ -207,6 +208,8 @@ func (s *server) run(ctx context.Context, ctl <-chan svcctl.Signal) error {
 			s.stopWatching()
 			s.clipboardBait(false) // the guards put the clipboard back as they go
 			s.minerTrapStop()
+			s.netShieldStop() // lookups go straight to the PC's DNS servers before the listener closes
+			s.dnsListen(false)
 			s.netOff("the service stopped")
 			// Let go of every hold properly (what's frozen stays suspended): a
 			// hold that's simply dropped kills its process.
@@ -253,6 +256,15 @@ func (s *server) run(ctx context.Context, ctl <-chan svcctl.Signal) error {
 				on := s.cfg != nil && s.cfg.MinerTrap
 				s.mu.Unlock()
 				s.minerTrap(on)
+			})
+			s.safe("netshield", func() { // repairs the switch, follows the lists
+				s.mu.Lock()
+				cfg := s.cfg
+				s.mu.Unlock()
+				if cfg != nil {
+					s.netShield(cfg)
+				}
+				s.saveShieldStats()
 			})
 			s.publish()
 		case <-dialRefresh.C:

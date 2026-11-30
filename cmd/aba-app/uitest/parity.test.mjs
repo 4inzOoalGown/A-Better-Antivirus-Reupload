@@ -120,6 +120,8 @@ test('settings: your own response, learning mode, tabs by keyboard', async () =>
   assert.deepEqual(await o.acts(), [['responses', '', '{"warn":["freeze","block-program"],"critical":["freeze","block-program"]}'], ['learn-days', '', '8'], ['learn-days', '', '0']]);
   // the tabs: arrow keys move between them
   await o.page.locator('.s-tabs button.on').focus(); await o.page.keyboard.press('ArrowRight'); await o.page.keyboard.press('ArrowRight');
+  assert.equal(await o.page.evaluate(() => document.activeElement.dataset.tab), 'netshield');
+  await o.page.keyboard.press('ArrowRight');
   assert.equal(await o.page.evaluate(() => document.activeElement.dataset.tab), 'phone');
   assert.equal(await o.page.locator('#sp-phone').isVisible(), true);
   await o.page.keyboard.press('Tab'); // into the tab's own controls
@@ -367,7 +369,7 @@ test('report: a shareable file (where it went + Copy), the raw alert, look again
 });
 
 /* ---------------- the welcome tour ---------------- */
-test('welcome tour: first run only, five steps, quick phone setup, traps, skip, the safe test', async () => {
+test('welcome tour: first run only, six steps, quick phone setup, traps, skip, the safe test', async () => {
   let o = await open('home=protected&welcome=1&nophone=1');
   assert.equal(await o.page.locator('#welcome').isVisible(), true, 'shown the first time');
   assert.match(await text(o.page, '.wl-card'), /Welcome to ABA[\s\S]*14[\s\S]*baits planted/);
@@ -382,8 +384,10 @@ test('welcome tour: first run only, five steps, quick phone setup, traps, skip, 
   assert.ok(!(await o.page.evaluate(() => [...document.querySelectorAll('input')].map(i => i.value).join('|'))).includes(topic), 'the topic is cleared once sent');
   await next(); assert.match(await text(o.page, '.wl-card'), /Two more traps/);
   await o.page.locator('.wl-trap .tog').first().click(); await o.page.waitForFunction(() => document.querySelector('.wl-trap .tog').getAttribute('aria-checked') === 'false');
+  await next(); assert.match(await text(o.page, '.wl-card'), /Block bad sites[\s\S]*Malware[\s\S]*Ads/);
+  assert.equal(await o.page.locator('.wl-lists li.on').count(), 2, 'malware and ads on');
   await next(); assert.match(await text(o.page, '.wl-card'), /Stay up to date/);
-  await o.page.locator('.wl-foot .btn', { hasText: 'Back' }).click(); assert.match(await text(o.page, '.wl-card'), /Two more traps/);
+  await o.page.locator('.wl-foot .btn', { hasText: 'Back' }).click(); assert.match(await text(o.page, '.wl-card'), /Block bad sites/);
   await next(); await next(); assert.match(await text(o.page, '.wl-card'), /See it work/);
   await o.page.locator('.wl-test .play').click();
   await o.page.waitForFunction(() => document.querySelector('#welcome').hidden);

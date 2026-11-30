@@ -80,6 +80,18 @@ func Status() (State, error) {
 
 // unitText is the unit: root, started at boot, restarted if it ever dies.
 //
+// ExecStopPost runs whenever the service stops, however it stopped (killed
+// too): it takes NetShield's DNS setting out (paths.NetShieldDropIn), with
+// nothing but the system's own tools, so name lookups never wait on a
+// resolver that isn't there. The service puts it back once it answers again.
+// (A restart: a reload doesn't drop the setting's global domain; resolved
+// keeps what VPNs and DHCP told it across a restart.)
+//
+// WatchdogSec: the service tells systemd it's alive every 5 seconds, and
+// only while NetShield's resolver answers when NetShield is switched in; a
+// service that hangs is stopped (and so its DNS setting taken out) and
+// started again.
+//
 // It is deliberately not sandboxed with systemd's hardening options: the
 // service has to see the real file system (bait files in home folders), every
 // process (/proc) and the whole control-group tree, and those options work by
@@ -93,6 +105,8 @@ After=local-fs.target
 Type=notify
 NotifyAccess=main
 ExecStart="` + exe + `" service run
+ExecStopPost=-/bin/sh -c 'if [ -e ` + paths.NetShieldDropIn + ` ]; then rm -f ` + paths.NetShieldDropIn + `; systemctl try-restart systemd-resolved.service; fi'
+WatchdogSec=20
 Restart=always
 RestartSec=2
 TimeoutStartSec=60
@@ -177,6 +191,29 @@ func Send(sig Signal) error {
 		return errors.New("the service isn't running")
 	}
 	return unix.Kill(pid, s)
+}
+
+// RefreshUnit rewrites the unit when it isn't what this version installs
+// (an update replaces the program, not the unit), and has systemd read it
+// again. The running service keeps running; its next stop already uses the
+// new unit's ExecStopPost.
+func RefreshUnit(exe string) (bool, error) {
+	want := unitText(exe)
+	if b, err := os.ReadFile(unitFile); err == nil && string(b) == want {
+		return false, nil
+	}
+	if err := os.WriteFile(unitFile, []byte(want), 0o644); err != nil {
+		return false, err
+	}
+	_, err := systemctl("daemon-reload")
+	return true, err
+}
+
+// HasNetShieldGuard reports whether the installed unit takes NetShield's DNS
+// setting out when the service stops (see unitText).
+func HasNetShieldGuard() bool {
+	b, err := os.ReadFile(unitFile)
+	return err == nil && strings.Contains(string(b), "ExecStopPost=") && strings.Contains(string(b), paths.NetShieldDropIn)
 }
 
 // Show is one property of the service's unit, as systemd has it (MainPID...).

@@ -29,11 +29,23 @@
     settings.canary.email = '<b>evil</b>@example.com';
     settings.phone.describe = 'ntfy (' + H + ')';
     baits.items[0].label = '<img src=x onerror=alert(5)>';
+    settings.netshield.recent[0].name = '<img src=x onerror=alert(6)>.evil.example'; settings.netshield.recent[0].listed = '';
+    settings.netshield.allow.push('<b>bold</b>.example');
   }
   // what a person typed as a secret reaches only phone-set / canary-on (the tests look)
   const secretsSent = [];
   if (Q.has('empty')) { snap.baits.tags = []; snap.baits.total = snap.baits.healthy = 0; snap.traps.baits = 0; snap.recentQuiet = []; history.items = []; history.counts = { total: 0, caught: 0, frozen: 0, killed: 0, trusted: 0, quiet: 0, tests: 0 }; baits.items = []; baits.total = baits.healthy = 0; }
-  if (Q.has('nosupport')) { for (const o of [snap.traps, settings]) { o.clipboard.supported = false; o.miners.supported = false; } }
+  if (Q.has('nosupport')) { for (const o of [snap.traps, settings]) { o.clipboard.supported = false; o.miners.supported = false; } settings.netshield.supported = snap.traps.netshield.supported = false; }
+  const NS = settings.netshield;
+  if (Q.has('nsoff')) { NS.on = false; NS.filtering = false; }
+  if (Q.has('nsempty')) { NS.recent = []; NS.allow = []; NS.today = { blocked: 0, answered: 0, avgMs: 0 }; for (const l of NS.lists) l.blockedToday = 0; }
+  if (Q.has('nspaused')) NS.pausedUntil = new Date(Date.parse(snap.now) + 3600000).toISOString();
+  if (Q.has('nsstarting')) { NS.filtering = false; NS.problem = 'its block lists aren’t downloaded yet'; }
+  function nsSync() { // Home's tile follows the Settings model
+    const t = snap.traps.netshield; t.on = NS.on; t.filtering = NS.on && NS.filtering; t.paused = !!NS.pausedUntil; t.blockedToday = NS.today.blocked;
+    t.lists = NS.lists.filter(l => l.on).length; t.byCategory = NS.lists.filter(l => l.blockedToday).map(l => ({ id: l.id, label: l.label, count: l.blockedToday })).sort((a, b) => b.count - a.count);
+  }
+  nsSync();
   if (Q.has('update')) { for (const o of [snap.update, settings.update]) { o.latest = 'v0.10.3'; o.available = true; } }
   const pending = [];
   let progress = { running: false, kind: '', events: [] };
@@ -137,6 +149,13 @@
       case 'phone-reveal': await wait(300); if (settings.phone.via !== 'ntfy') return { ok: false, message: 'Phone alerts are not set up with ntfy.' }; return { ok: true, message: 'Shown in a window of its own.' };
       case 'canary-on': { await wait(1500); let j; try { j = JSON.parse(arg); } catch { break; } secretsSent.push(arg); settings.canary = { on: true, email: j.email, tokens: [{ kind: 'aws_keys', bait: 'aws', label: 'Fake AWS keys' }, { kind: 'web', bait: 'passwords', label: 'A link in the password list' }] }; return { ok: true, message: 'Canary tokens made. Anyone who tries them is reported to you.' }; }
       case 'clipboard-test': await wait(2500); return { ok: true, message: 'A harmless fake clipper in your Temp folder is about to swap the fake wallet address ABA puts on the clipboard. Don\'t touch the mouse or keyboard for a few seconds. Bait out… Caught critical: it swapped the fake wallet address. Frozen while ABA proved it was the one. Cleaned up: the fake clipper was killed. ABA caught the fake clipper. Your clipboard is back as it was.' };
+      case 'netshield': await wait(400); NS.on = arg === 'on'; NS.filtering = NS.on; if (!NS.on) NS.pausedUntil = undefined; nsSync(); return { ok: true, message: NS.on ? 'NetShield on: blocking ' + NS.lists.filter(l => l.on).map(l => l.label).join(', ') + '.' : 'NetShield off: name lookups go straight to your DNS servers again.' };
+      case 'netshield-list': { await wait(400); const l = NS.lists.find(x => x.id === id); if (!l || (arg !== 'on' && arg !== 'off')) break; l.on = arg === 'on'; if (l.on && !l.names) { l.names = 12345; l.updated = snap.now; } if (l.on) NS.on = true; if (!NS.lists.some(x => x.on)) NS.on = false; nsSync(); return { ok: true, message: `${l.label} ${arg}.` }; }
+      case 'netshield-allow': { await wait(350); const s2 = String(arg).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/?#:].*$/, ''); if (!/^([a-z0-9_-]+\.)+[a-z]{2,}$/.test(s2)) return { ok: false, message: `"${arg}" isn't a site's name (like example.com)` }; if (!NS.allow.includes(s2)) NS.allow.push(s2); NS.allow.sort(); return { ok: true, message: `${s2} unblocked, and everything under it. Give it up to a minute.` }; }
+      case 'netshield-unallow': { await wait(350); NS.allow = NS.allow.filter(a => a !== arg); return { ok: true, message: `${arg} is up to the lists again.` }; }
+      case 'netshield-pause': await wait(350); NS.pausedUntil = arg === 'off' ? undefined : new Date(Date.parse(snap.now) + (+arg) * 60000).toISOString(); nsSync(); return { ok: true, message: arg === 'off' ? 'NetShield is blocking again.' : 'NetShield paused.' };
+      case 'netshield-update': await wait(1500); return { ok: true, message: 'Block lists up to date: 1139755 names (0 changed).' };
+      case 'netshield-forget': await wait(300); NS.recent = []; return { ok: true, message: 'The list of recently blocked sites is cleared.' };
       case 'miners-test': await wait(2500); return { ok: true, message: 'ABA caught the fake miner at its fake pool.' };
       case 'clipboard-key': await wait(300); if (!/^(bc1|[13]|0x|T)[A-Za-z0-9]{20,}$/.test(id)) return { ok: false, message: `${id} isn't an address ABA put out as a bait.` }; return { ok: true, message: 'Shown in a window of its own.' };
       case 'uninstall': await wait(2500); uninstalled = true; return { ok: true, message: arg === 'purge' ? 'ABA is removed, and its history with it.' : 'ABA is removed. Your alert history is kept.' };

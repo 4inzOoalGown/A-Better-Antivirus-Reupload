@@ -22,6 +22,11 @@
       {
         "name": "Flight recorder",
         "ok": true
+      },
+      {
+        "name": "NetShield",
+        "ok": true,
+        "detail": "1052578 names blocked; 415 lookups blocked today"
       }
     ],
     "learning": false
@@ -162,6 +167,26 @@
     "miners": {
       "on": true,
       "supported": true
+    },
+    "netshield": {
+      "supported": true,
+      "on": true,
+      "filtering": true,
+      "paused": false,
+      "blockedToday": 415,
+      "byCategory": [
+        {
+          "id": "ads",
+          "label": "Ads \u0026 trackers",
+          "count": 412
+        },
+        {
+          "id": "malware",
+          "label": "Malware, phishing \u0026 scams",
+          "count": 3
+        }
+      ],
+      "lists": 2
     }
   },
   "update": {

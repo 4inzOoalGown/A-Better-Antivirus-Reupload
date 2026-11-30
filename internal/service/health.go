@@ -261,6 +261,9 @@ func (s *server) healthCheck(startup bool) {
 	if cfg.MinerTrap {
 		s.minerHealth(add)
 	}
+	if cfg.NetShield.On {
+		s.netShieldHealth(add)
+	}
 
 	config.UpdateState(func(st *config.State) error {
 		st.Health = health

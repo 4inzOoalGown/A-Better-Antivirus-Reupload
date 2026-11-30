@@ -9,6 +9,8 @@
 # and continues in its own window). Afterwards `aba` works in this window too.
 # Pass other arguments with $env:ABA_ARGS, e.g. for a test VM:
 #   $env:ABA_ARGS = 'install --yes --preset strict --learning 0'
+# NetShield's block lists for an unattended install (with --yes in ABA_ARGS):
+#   $env:ABA_NETSHIELD = 'malware,ads'   (or default, all, off)
 # The ABA app (aba-app.exe, ABA's window) comes along, checked the same way.
 # To leave it out, and have updates leave it out too:
 #   $env:ABA_NO_APP = '1'
@@ -249,6 +251,10 @@
             Say $arrow 'Starting setup' 'Green' 'Windows asks for permission, then setup opens in its own window'
         }
         $argv = if ($env:ABA_ARGS) { $env:ABA_ARGS -split '\s+' } else { @('install') }
+        if ($env:ABA_NETSHIELD) {
+            if ($env:ABA_NETSHIELD -notmatch '^[a-z,]{1,200}$') { Stop-Install 'ABA_NETSHIELD must be lists separated by commas, like malware,ads (or default, all, off).' '' }
+            $argv += "--netshield=$($env:ABA_NETSHIELD)"
+        }
         & $exe $argv
         $code = $LASTEXITCODE
 
