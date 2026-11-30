@@ -181,7 +181,8 @@
       "username": "sam.okafor91@gmail.com",
       "hasPassword": true,
       "to": "sam.okafor91@gmail.com"
-    }
+    },
+    "weekly": false
   },
   "update": {
     "version": "v0.10.2",
@@ -222,7 +223,7 @@
     },
     {
       "id": "isolate",
-      "says": "Isolate the PC from the network (ABA alerts still get out)"
+      "says": "Isolate the Mac from the network (ABA alerts still get out)"
     },
     {
       "id": "disable-adapters",

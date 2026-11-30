@@ -1,8 +1,10 @@
 package appapi
 
 import (
+	"sort"
 	"time"
 
+	"github.com/vulnix0x4/a-better-antivirus/internal/activity"
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
 	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/classify"
@@ -78,6 +80,11 @@ func baseConfig() *config.Config {
 	c := config.Default()
 	c.InstalledAt = at("2026-10-02T09:10:00Z")
 	c.User = config.UserInfo{Name: "sam", Profile: user}
+	c.Baits = nil
+	for id := range plantedBaits(now) {
+		c.Baits = append(c.Baits, config.BaitConfig{ID: id})
+	}
+	sort.Slice(c.Baits, func(i, j int) bool { return c.Baits[i].ID < c.Baits[j].ID })
 	c.ClipboardBait, c.MinerTrap = true, true
 	c.NetShield = config.NetShield{On: true, Categories: []string{"malware", "ads"}, Allow: []string{"shop.example.com"}}
 	return c
@@ -128,7 +135,22 @@ func baseState() *config.State {
 func source(st *config.State, list ...*alerts.Alert) *Source {
 	return &Source{Version: "v0.10.2", Now: now, Config: baseConfig(), State: st, Alerts: list, ServiceRunning: true,
 		PhoneVia: "ntfy", ClipboardSupported: true, MinersSupported: true, Updatable: true, Shield: shieldData(),
-		Newer: func(cur, tag string) bool { return tag > cur }}
+		Newer: func(cur, tag string) bool { return tag > cur }, Activity: activityLog(list)}
+}
+
+// activityLog is the service's day-by-day counts for these alerts: theirs
+// (as a log made from the history would have them), plus the harmless
+// touches of Windows Search and Defender most days, and NetShield's blocks.
+func activityLog(list []*alerts.Alert) *activity.Log {
+	l := activity.Seed(list, now)
+	l.Since, l.Seeded = at("2026-10-02T09:10:00Z"), false
+	quiet := []int{1, 0, 2, 0, 0, 1, 3, 1, 0, 0, 2, 1, 0, 4, 1, 0, 0, 1, 2, 0, 1, 0, 3, 1, 0, 0, 2, 1, 0, 1, 0, 2, 1, 0, 1}
+	for i, n := range quiet {
+		day := now.AddDate(0, 0, -i)
+		l.Add(day, n, 0)
+		l.SetBlocked(activity.DayOf(day), 300+(i*137)%900, now)
+	}
+	return l
 }
 
 func unsigned() provenance.Result { return provenance.Result{} }
@@ -209,7 +231,7 @@ func nitroGen(sent string) *alerts.Alert {
 		}},
 		StagedWhere: []string{user + `\AppData\Local\Temp`},
 		Addresses: []alerts.Address{
-			{Kind: "discord-webhook", Value: "https://discord.com/api/webhooks/1180000000000000000/EXAMPLE-not-real", Where: "memory"},
+			{Kind: "discord-webhook", Value: "https://discord.com/api/webhooks/1180000000000000000/EXAMPLE-not-a-real-webhook-token", Where: "memory"},
 			{Kind: "url", Value: "http://ip-api.com/json", Where: "memory"},
 		},
 		MemoryScanned: 48 << 20,
@@ -360,6 +382,8 @@ func hostile() *alerts.Alert {
 	ap.Staged[0].Path = user + "\\AppData\\Local\\Temp\\\u200b\u202e\\loot<b>.zip"
 	ap.Staged[0].Entries = append(ap.Staged[0].Entries, alerts.ArchiveEntry{Name: "<iframe src=javascript:alert(6)>.txt", Size: 10, What: "named like a bait (<u>x</u>)"})
 	ap.Headline = "It had already opened <b>your</b> real Chrome cookies."
+	a.Takedowns = []alerts.Takedown{{Kind: "discord-webhook", Value: ap.Addresses[0].Value, State: alerts.TakedownFailed,
+		Words: `Discord refused (403 Forbidden: <img src=x onerror=alert(7)>). The webhook may still work.`, Time: now.Add(-time.Minute)}}
 	return a
 }
 
