@@ -62,6 +62,12 @@ func ntOpen(dir windows.Handle, name string, access uint32) (windows.Handle, err
 }
 
 func ntOpenOpts(dir windows.Handle, name string, access, opts uint32) (windows.Handle, error) {
+	return ntCreate(dir, name, access, opts|windows.FILE_OPEN_REPARSE_POINT, windows.OBJ_CASE_INSENSITIVE|windows.OBJ_DONT_REPARSE)
+}
+
+// ntCreate is NtCreateFile relative to dir with these options and object
+// attributes (never waiting on an oplock, identification only for a pipe).
+func ntCreate(dir windows.Handle, name string, access, opts, attrs uint32) (windows.Handle, error) {
 	us, err := windows.NewNTUnicodeString(name)
 	if err != nil {
 		return 0, err
@@ -71,14 +77,14 @@ func ntOpenOpts(dir windows.Handle, name string, access, opts uint32) (windows.H
 		Length:        uint32(unsafe.Sizeof(windows.OBJECT_ATTRIBUTES{})),
 		RootDirectory: dir,
 		ObjectName:    us,
-		Attributes:    windows.OBJ_CASE_INSENSITIVE | windows.OBJ_DONT_REPARSE,
+		Attributes:    attrs,
 		SecurityQoS:   &q,
 	}
 	var h windows.Handle
 	var iosb windows.IO_STATUS_BLOCK
 	err = windows.NtCreateFile(&h, access|windows.SYNCHRONIZE, &oa, &iosb, nil, 0,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, windows.FILE_OPEN,
-		opts|windows.FILE_SYNCHRONOUS_IO_NONALERT|windows.FILE_COMPLETE_IF_OPLOCKED|windows.FILE_OPEN_REPARSE_POINT,
+		opts|windows.FILE_SYNCHRONOUS_IO_NONALERT|windows.FILE_COMPLETE_IF_OPLOCKED,
 		0, 0)
 	if errors.Is(err, windows.STATUS_OPLOCK_BREAK_IN_PROGRESS) {
 		// Opened, but someone holds an oplock on it: reading would wait for
@@ -111,51 +117,93 @@ func zoneOf(h windows.Handle) []byte {
 	return buf[:n]
 }
 
-// open opens path for its attributes: the first step of a look.
+// linkTag reports whether a reparse tag makes a link: its name-surrogate
+// bit (junctions, symbolic links, mount points). Others (a WOF-compressed
+// file, a deduplicated one) are a filter serving the file's contents.
+func linkTag(tag uint32) bool { return tag&0x20000000 != 0 }
+
+// open opens path for its attributes: the first step of a look. filtered:
+// the file is a reparse point that isn't a link (WOF, dedup): read it
+// through its filter (readHandle).
 func open(path string) (h windows.Handle, fi windows.ByHandleFileInformation, skip string, missing bool) {
+	h, fi, skip, missing, _ = openF(path)
+	return
+}
+
+func openF(path string) (h windows.Handle, fi windows.ByHandleFileInformation, skip string, missing, filtered bool) {
 	root, rest, ok := split(path)
 	if !ok {
-		return 0, fi, NotLocalWord(path), false
+		return 0, fi, NotLocalWord(path), false, false
 	}
 	r, err := rootOf(root)
 	if err != nil {
-		return 0, fi, SkipNoDrive, false
+		return 0, fi, SkipNoDrive, false, false
 	}
 	defer windows.CloseHandle(r)
 	h, err = ntOpen(r, rest, windows.FILE_READ_ATTRIBUTES)
 	switch {
 	case errors.Is(err, windows.STATUS_REPARSE_POINT_ENCOUNTERED):
-		return 0, fi, linkWord(r, rest), false
+		return 0, fi, linkWord(r, rest), false, false
 	case errors.Is(err, windows.STATUS_INVALID_PARAMETER):
 		// A Windows from before OBJ_DONT_REPARSE: no safe way to look.
-		return 0, fi, SkipOldWin, false
+		return 0, fi, SkipOldWin, false, false
 	case errors.Is(err, errHeld):
-		return 0, fi, SkipHeld, false
+		return 0, fi, SkipHeld, false, false
 	case errors.Is(err, windows.STATUS_OBJECT_NAME_NOT_FOUND), errors.Is(err, windows.STATUS_OBJECT_PATH_NOT_FOUND):
-		return 0, fi, "", true
+		return 0, fi, "", true, false
 	case errors.Is(err, windows.STATUS_FILE_IS_A_DIRECTORY):
-		return 0, fi, SkipNotFile, false
+		return 0, fi, SkipNotFile, false, false
 	case err != nil:
-		return 0, fi, SkipFailed, false
+		return 0, fi, SkipFailed, false, false
 	}
 	t, _ := windows.GetFileType(h)
 	if t != windows.FILE_TYPE_DISK || windows.GetFileInformationByHandle(h, &fi) != nil {
 		windows.CloseHandle(h)
-		return 0, fi, SkipNotFile, false
+		return 0, fi, SkipNotFile, false, false
+	}
+	tag := uint32(0)
+	if fi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		tag = tagOf(h)
 	}
 	switch {
-	case fi.FileAttributes&cloudAttrs != 0 || (fi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 && cloudTag(tagOf(h))):
+	case fi.FileAttributes&cloudAttrs != 0 || cloudTag(tag):
 		windows.CloseHandle(h)
-		return 0, fi, SkipCloud, false
-	case fi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0:
-		windows.CloseHandle(h)
-		return 0, fi, SkipLink, false
+		return 0, fi, SkipCloud, false, false
 	case fi.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0:
 		windows.CloseHandle(h)
-		return 0, fi, SkipNotFile, false
+		return 0, fi, SkipNotFile, false, false
+	case fi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 && (tag == 0 || linkTag(tag)):
+		windows.CloseHandle(h)
+		return 0, fi, SkipLink, false, false
 	}
-	return h, fi, "", false
+	return h, fi, "", false, tag != 0
 }
+
+// readHandle opens the file open as h again, for reading, through no name
+// (it can't have been swapped). A filtered file (WOF, dedup) is opened
+// without "open the reparse point itself", so its filter serves the real
+// contents; then the file opened must still be the same one (its ID).
+func readHandle(h windows.Handle, fi windows.ByHandleFileInformation, filtered bool) (windows.Handle, error) {
+	if !filtered {
+		return ntOpen(h, "", windows.FILE_READ_DATA|windows.FILE_READ_ATTRIBUTES)
+	}
+	rh, err := ntCreate(h, "", windows.FILE_READ_DATA|windows.FILE_READ_ATTRIBUTES, windows.FILE_NON_DIRECTORY_FILE, windows.OBJ_CASE_INSENSITIVE)
+	if errors.Is(err, windows.STATUS_OPLOCK_BREAK_IN_PROGRESS) {
+		windows.CloseHandle(rh)
+		return 0, errHeld
+	}
+	if err != nil {
+		return 0, err
+	}
+	var now windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(rh, &now) != nil || idOf(now) != idOf(fi) {
+		windows.CloseHandle(rh)
+		return 0, errNotSame
+	}
+	return rh, nil
+}
+
+var errNotSame = errors.New("not the same file")
 
 // linkWord says what stopped an open at a reparse point on the way to
 // rest: a cloud folder (OneDrive) or a link. Each part of the path is
@@ -175,8 +223,10 @@ func linkWord(root windows.Handle, rest string) string {
 			continue
 		case cloudTag(tag):
 			return SkipCloud
-		default:
+		case linkTag(tag):
 			return SkipLink
+		default:
+			return SkipFailed // a filtered folder: not a link, but nothing to open through
 		}
 	}
 	return SkipLink
@@ -235,7 +285,7 @@ func ID(path string) (string, bool) {
 // Look fingerprints path and checks its signature, safely (see the package
 // comment).
 func Look(path string, o Options) Facts {
-	h, fi, skip, missing := open(path)
+	h, fi, skip, missing, filtered := openF(path)
 	if h == 0 {
 		return Facts{Skip: skip, Missing: missing}
 	}
@@ -254,8 +304,11 @@ func Look(path string, o Options) Facts {
 	}
 	// The same file again, for reading: no name involved, so it can't have
 	// been swapped meanwhile.
-	rh, err := ntOpen(h, "", windows.FILE_READ_DATA|windows.FILE_READ_ATTRIBUTES)
+	rh, err := readHandle(h, fi, filtered)
 	switch {
+	case errors.Is(err, errNotSame):
+		f.Skip = SkipLink
+		return f
 	case errors.Is(err, errHeld):
 		f.Skip = SkipHeld
 		return f

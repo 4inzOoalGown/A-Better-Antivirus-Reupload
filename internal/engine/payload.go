@@ -11,6 +11,7 @@ package engine
 // saved, shown and the program held.
 
 import (
+	"runtime"
 	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
@@ -54,6 +55,23 @@ func within(d time.Duration, fn func()) (ok bool) {
 		return true
 	case <-time.After(d):
 		return false
+	}
+}
+
+// withinValue runs fn and returns what it returns, giving up after d (ok
+// false, the zero value): the result comes back through a channel, so a
+// call that's given up on can't write anything anyone reads.
+func withinValue[T any](d time.Duration, fn func() T) (v T, ok bool) {
+	ch := make(chan T, 1)
+	go func() {
+		defer func() { recover() }()
+		ch <- fn()
+	}()
+	select {
+	case v = <-ch:
+		return v, true
+	case <-time.After(d):
+		return v, false
 	}
 }
 
@@ -137,25 +155,22 @@ func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Cas
 	baits := e.baitIDs()
 	bait := func(id string) string { return baits[id] }
 	examine := func(path string) (safefile.Facts, bool) {
-		var facts safefile.Facts
 		d := e.stepWait
 		if left := time.Until(deadline); left < d {
 			d = left
 		}
 		if d <= 0 {
-			return facts, false
+			return safefile.Facts{}, false
 		}
-		ok := within(d, func() {
-			facts = e.Ops.Examine(path, safefile.Options{MaxHash: maxPayload, Deadline: time.Now().Add(d), Bait: bait})
+		return withinValue(d, func() safefile.Facts {
+			return e.Ops.Examine(path, safefile.Options{MaxHash: maxPayload, Deadline: time.Now().Add(d), Bait: bait})
 		})
-		return facts, ok
 	}
 
 	// What it ran.
 	if h := p.Hosted; h != nil && !h.Remote && h.Kind != hosted.KindURL && h.Kind != hosted.KindCode {
 		nh := h
-		var t *hosted.Target
-		if within(e.stepWait, func() { t = e.Ops.Resolve(p.Image, p.CommandLine, h.Cwd, h.UserSID) }) && t != nil {
+		if t, ok := withinValue(e.stepWait, func() *hosted.Target { return e.Ops.Resolve(p.Image, p.CommandLine, h.Cwd, h.UserSID) }); ok && t != nil {
 			nh = toHosted(t)
 			nh.Cwd, nh.UserSID = h.Cwd, h.UserSID
 		} else {
@@ -221,10 +236,19 @@ func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Cas
 
 	// What it had loaded: only while it's frozen (nothing can load or
 	// unload meanwhile).
-	if frozen {
-		var files []string
-		complete := false
-		if within(e.stepWait, func() { files, complete = e.Ops.Modules(c.PID) }) {
+	// (Windows only: elsewhere nothing lists them yet, and an empty list
+	// isn't an unfinished one.)
+	if frozen && runtime.GOOS == "windows" {
+		type listing struct {
+			files    []string
+			complete bool
+		}
+		got, ok := withinValue(e.stepWait, func() listing {
+			files, complete := e.Ops.Modules(c.PID)
+			return listing{files, complete}
+		})
+		files, complete := got.files, got.complete && ok
+		if ok {
 			skip, own := "", ""
 			if f.hosted != nil {
 				skip = f.hosted.Path
