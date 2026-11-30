@@ -261,5 +261,5 @@ func selfBlocked(probe func(string, time.Duration) error) string {
 	if errors.Is(err, wsaeAccess) {
 		return KillSwitch
 	}
-	return "questions to its own address on this PC don't get through (" + err.Error() + "): a VPN's kill switch or a firewall may block them, so NetShield stands back"
+	return "questions to its own address on this PC don't get through: a VPN's kill switch (WireGuard's \"Block untunneled traffic\", OpenVPN's block-outside-dns) or a firewall blocks them, so NetShield stands back while it does"
 }
