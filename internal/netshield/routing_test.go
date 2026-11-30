@@ -211,3 +211,27 @@ func TestBypassWarnsAboutVPNs(t *testing.T) {
 		t.Fatal("ABA-Setup.exe's DNS bypass switch doesn't warn about VPN apps")
 	}
 }
+
+// A VPN's server marked slow while its tunnel was down: forgotten when the
+// networks change, and never asked after another network's server about the
+// VPN's own names (found in the lab: corp names failed for 10 minutes after
+// a split-tunnel WireGuard reconnected).
+func TestSlowMarksAfterReconnect(t *testing.T) {
+	r := NewResolver(netip.MustParseAddr(Addr))
+	vpn, lan := aps("10.66.0.1")[0], aps("192.168.1.1")[0]
+	withVPN := Upstreams{Default: []netip.AddrPort{vpn, lan}, ByDomain: []DomainServers{{Suffix: "corp.test", Servers: []netip.AddrPort{vpn}}}}
+	r.SetUpstreams(withVPN)
+	r.markSlow([]netip.AddrPort{vpn})
+	dom, rest := r.CurrentUpstreams().forParts("host1.corp.test")
+	if got := append(r.order(dom), r.order(rest)...); got[0] != vpn {
+		t.Fatalf("corp name, VPN server slow: asked %v first", got[0])
+	}
+	if got := r.order(r.CurrentUpstreams().Default); got[0] != lan {
+		t.Fatalf("public name, VPN server slow: %v", got)
+	}
+	r.SetUpstreams(Upstreams{Default: []netip.AddrPort{lan}}) // tunnel down
+	r.SetUpstreams(withVPN)                                  // and up again
+	if got := r.order(r.CurrentUpstreams().Default); got[0] != vpn {
+		t.Fatalf("after the networks changed the slow mark should be gone: %v", got)
+	}
+}

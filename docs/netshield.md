@@ -160,9 +160,15 @@ same metric: the one with a gateway first), an adapter's link-local IPv6
 servers after its others; names under an adapter's DNS suffix or
 search list go to that adapter's servers first (a router's `.lan`, a
 split-tunnel VPN's `corp.example.com`). Windows' placeholders for "no IPv6
-server" (`fec0:0:0:ffff::`) are left out. Checked every 5 seconds: when you
-join another network or a VPN connects, the resolver and the rule's fallback
-list follow.
+server" (`fec0:0:0:ffff::`) are left out. When the adapter Windows asks
+first is also the one internet traffic goes through (a full-tunnel VPN while
+it's connected; found with GetBestInterfaceEx, a route lookup that sends
+nothing), only its servers are asked, and only they are the rule's fallback:
+the other adapters' servers are past the tunnel, and asking them would be a
+DNS leak the VPN alone doesn't have (they still answer for their own DNS
+suffixes). A split-tunnel VPN keeps Windows' order: its servers, then the
+Wi-Fi's. Checked every 5 seconds: when you join another network or a VPN
+connects, the resolver and the rule's fallback list follow.
 
 Failing open on Windows:
 
@@ -185,10 +191,22 @@ old network's: lookups may fail until a restart (the rule is gone then) or
 until ABA is back. That needs ABA dead and a network change in the same
 session.
 
-NetShield stands back (and says why, in the app and `aba doctor`) when
-another program already sends every name to its own server (a "." rule of a
-VPN: the two can't both be the one), and on PCs whose NRPT rules come from
-Group Policy (a company or school manages its DNS).
+NetShield stands back (and says why, in the app, `aba netshield status` and
+`aba doctor`) when another program already sends every name to its own
+server (a "." rule of a VPN, Tailscale's "Override local DNS": the two can't
+both be the one), on PCs whose NRPT rules come from Group Policy (a company
+or school manages its DNS), and while a question to its own address doesn't
+get through: a VPN's **kill switch** (WireGuard's "Block untunneled
+traffic", OpenVPN's `block-outside-dns`) is a Windows Filtering Platform
+rule that lets DNS reach only the VPN's servers, from every program but the
+VPN's own, loopback included. Measured before this check existed: every
+lookup waited about a second on ABA's blocked address, then went to the
+VPN's server, unfiltered, and NetShield never noticed. The service asks its
+own address before switching in and every 5 seconds; it's back in within
+5 seconds of the other program's rule or kill switch going away. When the
+service comes back after being stopped or killed, it also has the DNS Client
+read its rules again (without that, Windows kept asking the fallback servers
+it had moved on to, and nothing was blocked for minutes).
 
 ### Linux
 
@@ -205,11 +223,36 @@ sets aside a server configured for the whole system in `resolved.conf`,
 which would otherwise come before ABA's.
 
 NetShield asks resolved itself where lookups went before (its D-Bus
-interface, `org.freedesktop.resolve1`): the servers for the whole system,
-then those of every network that's a default route for names
-(`DefaultRoute`); a network's own domains go to its servers first, and a
+interface, `org.freedesktop.resolve1`) and asks the servers resolved itself
+would ask (`resolvedUpstreams` in `routing.go`): when a network claims every
+name with the routing domain `~.` (wg-quick's tunnel, a full-tunnel
+NetworkManager VPN), only that network's servers; otherwise the servers for
+the whole system and those of every network that's a default route for names
+(`DefaultRoute`), the network internet traffic goes through first (a
+full-tunnel OpenVPN with `update-systemd-resolved`, which doesn't claim
+`~.`, before the LAN). A network's own domains go to its servers first, and a
 network that only serves its own domains (a split VPN) is never asked about
-anything else. Without D-Bus: resolved's uplinks file.
+anything else. Without D-Bus: resolved's uplinks file. (Before: every
+default-route network's servers, in resolved's list order; with a full-tunnel
+VPN up, NetShield asked the LAN's server, past the tunnel, whenever the VPN's
+took 400 ms, and with OpenVPN it asked the LAN's first.)
+
+**While a network claims every name** (`~.`), resolved asks both it and
+NetShield (whose `~.` is equally long) about every name and takes the first
+answer. Measured on Fedora 45 (systemd 262) with NetworkManager's WireGuard:
+the first lookup of an ad host got NetShield's `0.0.0.0`, every later one the
+VPN's cached real address. So while one does, the drop-in also names, as
+routing domains, the top-level domains with the most names on the lists that
+are on (`Domains=~com ~net ~ru …`, at most 240: resolved takes 256 domains
+for the whole system before systemd 258), each a longer match than `~.`:
+resolved then asks only NetShield about names under them, and NetShield
+asks the VPN's servers. The lists' top-level domains are counted when a list
+is parsed and kept in `lists.json` (lists stored by an older version are
+fetched again once for it). A VPN's own domains (`corp.example.com`) are
+longer still and keep going straight to its servers. A reload doesn't drop
+domains from resolved's settings (systemd 262), so they stay until the
+service stops or NetShield is switched off, harmlessly: they point at
+NetShield, which asks the right servers.
 
 Why the drop-in lists only ABA's address, not the real servers after it:
 resolved, when one of a scope's servers fails, moves to the next and stays
@@ -248,10 +291,14 @@ configd, macOS's own network settings daemon, which builds the resolver list
 every program's lookups go through (mDNSResponder, and `/etc/resolv.conf`
 for the few programs that read it). NetShield adds one entry to its dynamic
 store, `State:/Network/Service/ABA-NetShield/DNS`:
-`ServerAddresses = (127.97.98.97)`, `SupplementalMatchDomains = ("")`. A
-supplemental resolver is what VPNs make for their company names; with the
-empty match domain it matches every name, and configd puts it first, before
-the network's own resolver (`scutil --dns` shows it as resolver #1, and
+`ServerAddresses = (127.97.98.97)`, `SupplementalMatchDomains = ("")`,
+`SupplementalMatchOrders = (1)`. A supplemental resolver is what VPNs make
+for their company names; with the empty match domain it matches every name,
+and with order 1 configd puts it first, before the network's own resolver
+(without an order it got about 102200, and a VPN that sets its server on the
+primary network with an order of its own came first: OpenVPN 2.7's
+`dns-updown` uses 5000, and in the lab every name went to the VPN's server,
+nothing was blocked, and NetShield said it was on) (`scutil --dns` shows it as resolver #1, and
 `State:/Network/Global/DNS` and `/etc/resolv.conf` follow it). More specific
 resolvers still win: a VPN's split DNS (`corp.example.com` to its servers)
 and `/etc/resolver/<domain>` files keep going straight to their servers.
