@@ -30,9 +30,10 @@ const (
 func InstalledCLI() string     { return filepath.Join(InstallDir(), CLIExe) }
 func InstalledService() string { return filepath.Join(InstallDir(), ServiceExe) }
 
-// InstalledApp is the desktop app, when it's installed (Windows only for
-// now): next to the CLI, in the admin-only install folder.
-func InstalledApp() string { return filepath.Join(InstallDir(), AppExe) }
+// InstalledApp is the desktop app's program, when it's installed: next to
+// the CLI, in the admin-only install folder (Windows, Linux), or inside
+// /Applications/ABA.app (macOS; paths_<os>.go).
+func InstalledApp() string { return installedApp() }
 
 func ConfigFile() string  { return filepath.Join(DataDir(), "config.json") }
 func StateFile() string   { return filepath.Join(DataDir(), "state.json") }
@@ -71,6 +72,17 @@ func AppWelcomedFile() string { return filepath.Join(AppDir(), "welcomed") }
 // ask (phone alerts, the traps, NetShield, updates: package tour). In the
 // admin-only data folder, like the settings it stands for.
 func TourFile() string { return filepath.Join(DataDir(), "welcome-tour.json") }
+
+// WhatsNewFile remembers which of the app's "What's new" items (package
+// whatsnew) this PC was shown. In the admin-only data folder, like the
+// welcome tour's file: nothing running as the person can bring the card
+// back, or keep it away.
+func WhatsNewFile() string { return filepath.Join(DataDir(), "whats-new.json") }
+
+// ToastAppID is the name Windows shows ABA's notifications under (with its
+// icon): registered by the install (package install), used by package
+// notify.
+const ToastAppID = "ABA.ABetterAntivirus"
 
 // AppOpenRequestFile is where a second start of the app in a session leaves
 // its alert for the copy already open there.

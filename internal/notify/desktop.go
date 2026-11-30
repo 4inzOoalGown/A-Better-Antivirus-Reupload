@@ -8,6 +8,7 @@ package notify
 import (
 	"fmt"
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
+	"runtime"
 	"strings"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
@@ -28,6 +29,30 @@ type Envelope struct {
 	// ToastOnly: only a notification (Alert.Title and Summary); the desktop
 	// app shows the rest. The alert carries nothing else (see ToastAlert).
 	ToastOnly bool `json:"toastOnly,omitempty"`
+	// AppArrived: only the one-time news that an update brought the desktop
+	// app (AppArrivedTitle, AppArrivedBody). Nothing else is in it.
+	AppArrived bool `json:"appArrived,omitempty"`
+}
+
+// What the one notification says after an update brought the desktop app
+// to a computer that didn't have it (Envelope.AppArrived). It only says
+// where the app is: clicking it opens nothing (the app runs as
+// administrator, and only a catch opens it by itself; opened by hand, the
+// system asks first).
+const AppArrivedTitle = "ABA has an app now"
+
+// AppArrivedBody is where to find the app, the way each system says it.
+func AppArrivedBody() string { return appArrivedBody(runtime.GOOS) }
+
+func appArrivedBody(goos string) string {
+	where := "the Start menu"
+	switch goos {
+	case "darwin":
+		where = "Applications, Launchpad or Spotlight"
+	case "linux":
+		where = "your applications"
+	}
+	return "Open ABA from " + where + " to see what's new. Your settings came along."
 }
 
 // ToastAlert is what a toast needs of a: no paths, no program details, no

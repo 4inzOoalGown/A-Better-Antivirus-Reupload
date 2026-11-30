@@ -174,6 +174,8 @@ func (s *server) run(ctx context.Context, ctl <-chan svcctl.Signal) error {
 		s.log.Printf("event log subscription not ready after 10 s; continuing")
 	}
 	s.markReady()
+	// The desktop app's socket, on macOS and Linux (docs/app-unix.md).
+	s.startAppHelper(subCtx)
 	s.safe("startup health check", func() { s.healthCheck(true) })
 	// The "ABA isn't running" warning, for installs from before it (or with
 	// it taken away): see package watchdog.
@@ -258,6 +260,7 @@ func (s *server) run(ctx context.Context, ctl <-chan svcctl.Signal) error {
 		case <-health.C:
 			s.safe("health check", func() { s.healthCheck(false) })
 			s.safe("learning check", s.learningCheck)
+			s.safe("app news", s.appNewsCheck)
 		case <-beat.C:
 			s.saveProgress()
 			s.safe("holds", s.reconcileHolds)

@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
+	"github.com/vulnix0x4/a-better-antivirus/internal/install"
 	"github.com/vulnix0x4/a-better-antivirus/internal/netshield"
 	"github.com/vulnix0x4/a-better-antivirus/internal/service"
 	"github.com/vulnix0x4/a-better-antivirus/internal/ui"
@@ -22,6 +23,7 @@ var Version = "dev"
 // Execute runs the CLI and returns the process exit code.
 func Execute() int {
 	service.Version = Version
+	install.InstalledVersion = Version
 	scanModes(os.Args[1:])
 	root := newRoot()
 	var captured func() string
@@ -94,6 +96,7 @@ func newRoot() *cobra.Command {
 	root.AddCommand(clipGuardCmds()...)
 	root.AddCommand(minerCmds()...)
 	root.AddCommand(windowCheckCmds()...)
+	root.AddCommand(appCmds()...)
 	return root
 }
 

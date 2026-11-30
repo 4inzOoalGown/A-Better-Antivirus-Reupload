@@ -69,6 +69,8 @@ type List struct {
 	// Suffixes is how many entries were whole public suffixes (skipped).
 	Suffixes int
 	Version  string // the list's "# Version:" or "# Last modified:" line, if any
+	// TLDs: how many of its names are under each top-level domain.
+	TLDs map[string]int
 }
 
 // ErrBadList is wrapped by every reason a downloaded list is refused.
@@ -85,7 +87,7 @@ var ErrBadList = errors.New("the list is refused")
 func ParseList(r io.Reader, maxEntries int) (*List, error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64<<10), 64<<10)
-	out := &List{}
+	out := &List{TLDs: map[string]int{}}
 	lines := 0
 	for sc.Scan() {
 		line := bytes.TrimSpace(sc.Bytes())
@@ -121,6 +123,7 @@ func ParseList(r io.Reader, maxEntries int) (*List, error) {
 			return nil, fmt.Errorf("%w: it would block %s (%s)", ErrBadList, name, why)
 		}
 		out.Hashes = append(out.Hashes, Hash(name))
+		out.TLDs[name[strings.LastIndexByte(name, '.')+1:]]++
 		if len(out.Hashes) > maxEntries {
 			return nil, fmt.Errorf("%w: more than %d names", ErrBadList, maxEntries)
 		}

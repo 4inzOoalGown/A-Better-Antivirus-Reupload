@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/netshield"
+	"github.com/vulnix0x4/a-better-antivirus/internal/whatsnew"
 )
 
 // NetShield on the Settings screen (`Settings().netshield`).
@@ -37,6 +38,7 @@ type NetShieldList struct {
 	Label        string     `json:"label"`
 	Says         string     `json:"says"`
 	Caveat       string     `json:"caveat,omitempty"`
+	Warn         string     `json:"warn,omitempty"` // a few words for next to its switch (the welcome tour)
 	On           bool       `json:"on"`
 	Recommended  bool       `json:"recommended"`
 	Names        int        `json:"names"`             // in the copies on this PC (0: not downloaded)
@@ -145,7 +147,7 @@ func (s *Source) NetShield() NetShieldView {
 	st := s.statsToday()
 	out.Today = NetShieldToday{Blocked: st.BlockedTotal, Answered: st.Answered, AvgMs: st.UpstreamAvgMs}
 	for _, c := range netshield.Categories {
-		l := NetShieldList{ID: c.ID, Label: c.Label, Says: c.Says, Caveat: c.Caveat, Recommended: c.Recommended,
+		l := NetShieldList{ID: c.ID, Label: c.Label, Says: c.Says, Caveat: c.Caveat, Warn: c.Warn, Recommended: c.Recommended,
 			On: slices.Contains(ns.Categories, c.ID), BlockedToday: st.Blocked[c.ID]}
 		var oldest time.Time
 		for _, src := range c.Sources {
@@ -196,4 +198,14 @@ func (s *Source) netShieldSummary() NetShieldSummary {
 	}
 	sort.SliceStable(out.ByCategory, func(i, j int) bool { return out.ByCategory[i].Count > out.ByCategory[j].Count })
 	return out
+}
+
+// WhatsNewFacts is NetShield as the "What's new" card needs it (package
+// whatsnew): whether it works here, whether it's on, and its lists.
+func (v NetShieldView) WhatsNewFacts() *whatsnew.NetShieldFacts {
+	f := &whatsnew.NetShieldFacts{Supported: v.Supported, On: v.On}
+	for _, l := range v.Lists {
+		f.Lists = append(f.Lists, whatsnew.Choice{ID: l.ID, Label: l.Label, On: l.On})
+	}
+	return f
 }

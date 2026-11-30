@@ -26,7 +26,14 @@ function probe() {
 export const gl = probe();
 const dev = window.__abaDev || {}; // set by the development bridge only
 export const reduced = dev.reduced ?? matchMedia('(prefers-reduced-motion: reduce)').matches;
-export const tier = dev.tier || (!gl.ok ? 'none' : gl.software ? 'light' : 'full');
+export let tier = dev.tier || (!gl.ok ? 'none' : gl.software ? 'light' : 'full');
+// The app says it's drawn without a GPU where the page can't see that
+// (WebKit names every renderer "Apple GPU"): the light scene, then.
+export function software() {
+  if (tier !== 'full' || dev.tier) return;
+  tier = 'light'; gl.software = true;
+  document.documentElement.dataset.gfx = tier;
+}
 // Frames are stepped by hand (tests, recordings) instead of by the clock.
 export const manual = !!dev.manual;
 
