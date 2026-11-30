@@ -158,12 +158,45 @@ func (s *server) initWatchers() {
 // already known to be a stealer, so it's stopped before the open goes
 // through: one that has been sweeping other apps' data, or a genuine browser
 // created suspended going through a fake profile (code a stealer put into it).
+//
+// Also a program whose first bait open is being decided right now (see
+// decideOpenOp): its other threads' opens are decided here too, while they're
+// still paused, so they wait for that decision without getting the file.
+// (Once the oplock is let go, the thread has the file and holding back the
+// decision about it would stop nothing.)
+//
+// Whatever it names is reported while its open is still paused: marked so
+// (markHeld), so decideOpenOp may make it wait.
 func (s *server) suspect(path string, pids []uint32) uint32 {
-	if p := s.eng.SweepSuspect(path, pids); p != 0 {
-		return p
+	p := s.eng.SweepSuspect(path, pids)
+	if p == 0 {
+		p = s.eng.HostSuspect(path, pids)
 	}
-	return s.eng.HostSuspect(path, pids)
+	if p == 0 {
+		var deciding []holdKey
+		for _, q := range pids {
+			if k := holdKeyOf(q); s.holds.pending(k) {
+				deciding = append(deciding, k)
+			}
+		}
+		if len(deciding) != 1 {
+			return 0 // none, or more than one at once: don't guess
+		}
+		p = deciding[0].pid
+	}
+	s.holds.markHeld(holdKeyOf(p))
+	return p
 }
+
+// holdOtherOpens is how long a program's other bait open waits, still
+// paused inside it, for the decision about its first one (Windows gives up
+// on an unanswered oplock break after about 35 s; a decision takes well
+// under a second, a few on a slow PC). The bait's guard is busy meanwhile.
+const holdOtherOpens = 5 * time.Second
+
+// openHeld reports whether k's open being decided now is still paused:
+// only those suspect marked (reported before the oplock was let go).
+func (s *server) openHeld(k holdKey) bool { return s.holds.takeHeld(k) }
 
 // prepare gets the process ready to protect, before anything else runs.
 func (s *server) prepare() {

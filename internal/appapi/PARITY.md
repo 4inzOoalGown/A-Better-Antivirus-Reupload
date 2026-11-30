@@ -38,6 +38,10 @@ command line (where any program on the PC can read them).
 | `aba autopsy <id>` | `Alert(id).report` (`sections` = what it prints) | | |
 | `aba autopsy <id> --now` | | `autopsy-now` (id) | then read `Alert(id)` again |
 | `aba export-ioc <id>` (`-o file`) | | `export-ioc` (id) | see "Where export-ioc writes" below; details `{path, ioc}` |
+| `aba ioc list <id>` | `Alert(id).report.addresses` (`n`, `takedown`) | | the numbers are the same |
+| `aba ioc webhook-delete <id> <n>` | `Alert(id).report.addresses[].takedown` | `webhook-delete` (id, arg: n) | "Shut down this webhook"; the page sends the number, never the address |
+| `aba ioc bot-report <id> <n>` | | `bot-report` (id, arg: n) | "Report this bot": details `{report}` (to copy and send) |
+| `aba alerts done <id> <n or step id> [--undo]` | `Alert(id).todo` | `step-done` / `step-undo` (id, arg: the step's id) | the ticks on "Do these now"; `aba alerts show` and `aba autopsy` show them too |
 
 ## Setup
 
@@ -50,6 +54,7 @@ command line (where any program on the PC can read them).
 | `aba bait add <path>` | | `bait-add-file` (arg: the path) | new flag `aba bait add --file` (the argument is a path even if it looks like an ID); paths are checked (below) |
 | `aba bait remove <id>`, setup's bait list (untick) | | `bait-remove` (id) | catalog or custom |
 | `aba bait rename` | | `bait-rename` | |
+| `aba bait replant <id>` | `Baits().items[].replant`, `.replantWhy` | `bait-replant` (id) | fresh fake content under the same name, through the bait guard |
 | `aba ignore list` | `Trusted().rules` | | each rule has an `id` |
 | `aba ignore add <pattern> [--signer S] [--note N] [--allow-tricks]` | | `ignore-add` (arg: JSON `{path, signer, note, allowTricks}`) | pattern checked (below) |
 | `aba ignore remove <number>` | | `ignore-remove` (id: the rule's ID) | new: `ignore remove` also takes the rule's ID, which can't come to mean another rule the way a number can |
@@ -69,9 +74,16 @@ command line (where any program on the PC can read them).
 | `aba netshield pause [minutes/off]` | `Settings().netshield.pausedUntil` | `netshield-pause` (arg `1`–`1440` or `off`) | |
 | `aba netshield update` | `Settings().netshield.lists[].updated` | `netshield-update` | |
 | `aba netshield forget` | | `netshield-forget` | clears the recent blocks |
+| `aba undo`, `undo on/off`, setup's "Keep copies of your files, to undo ransomware?" | `Settings().undo`, `Snapshot().traps.undo` | `undo` (`on`/`off`) | Settings › Undo; docs/ransomware-undo.md |
+| `aba undo now` | `Settings().undo.newest` | `undo-now` | |
+| `aba undo set --every/--keep/--cap` | `Settings().undo.everyHours`, `.keepDays`, `.capPercent` | `undo-every` / `undo-keep` / `undo-cap` | |
+| `aba undo preview <alert>` | `Alert().undo` | `undo-preview` (id: the alert) | the report's "Undo the damage" |
+| `aba undo restore <alert> [--plan <digest>] [--unsure]` | `Alert().undo.restored` | `undo-restore` (id: the alert, arg the preview's digest, `,unsure`) | `--path` and `--from` are terminal only |
+| `aba undo list` | | | terminal only (every copy on the disk, ABA's and the system's) |
 | `aba update` | `Settings().update` | `update` | |
 | `aba update --check` | | `update-check` | |
 | `aba update auto on/off`, setup's "Keep it up to date" | `Settings().update.auto` | `auto-update` | |
+| `aba update channel stable/beta` | `Settings().update.beta` | `update-channel` | new: betas a few days early (docs/beta.md) |
 | `aba phone test` | | `phone-test` | |
 | setup's phone alerts: ntfy (topic, server, token) | `Settings().phone.ntfy` (topic masked) | `phone-set` (arg: JSON, see CONTRACT.md) | new: `aba phone set` reads the same JSON on standard input |
 | setup's phone alerts: Discord webhook | `Settings().phone.discord` (only that it's set) | `phone-set` | |
@@ -80,6 +92,7 @@ command line (where any program on the PC can read them).
 | setup's "Get alerts on your phone too?" → Not now | `Settings().phone.on` | `phone-off` | new: `aba phone off` |
 | setup's "Which alerts should reach your phone?" | `Settings().phone.minTier` | `phone-tier` (arg `info`/`warn`/`critical`) | new: `aba phone tier` |
 | (see the ntfy topic you set) | | `phone-reveal` | shown in a window of the app's own |
+| `aba phone weekly on/off` | `Settings().phone.weekly` | `weekly-summary` (arg `on`/`off`) | off unless switched on; needs phone alerts |
 | setup's "Add canary tokens?" + email | `Settings().canary` | `canary-on` (arg: JSON `{email}`) | new: `aba canary` (status), `aba canary on` (email on standard input, or `--email` in a terminal) |
 | setup's "Keep baits out of your Recent files?" | `Settings().cleanRecent` | `recent` (`on`/`off`) | new: `aba recent on/off` |
 | setup's "Learning mode?" | see `learn-days` | | |
@@ -137,6 +150,10 @@ On top of the CLI's own checks (Command in act.go):
 - Canary email: a plain address. Clipboard key: a Bitcoin, Ethereum or Tron
   address's shape.
 - Responses: only the five actions, no repeats.
+- Addresses a caught program sent to: by their number in the alert (1 to
+  999), never the address itself; the CLI reads the address from the
+  alert's own file and checks it's a Discord webhook (or a Telegram bot for
+  `bot-report`). Steps of "Do these now": a step's ID (12 lowercase hex).
 
 ## Secrets
 

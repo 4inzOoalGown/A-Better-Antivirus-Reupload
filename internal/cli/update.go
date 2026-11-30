@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -24,8 +25,9 @@ func updateCmd() *cobra.Command {
 		Short: "Install the latest signed version",
 		Long: "Checks GitHub for a newer release. Updates are only installed if the release is signed\n" +
 			"with A Better Antivirus' release key and the download matches its signed checksum.\n" +
-			"Automatic updates can be turned on or off with `aba configure`.",
-		Example: "  aba update\n  aba update --check",
+			"Automatic updates can be turned on or off with `aba configure`.\n" +
+			"`aba update channel beta` also takes betas, a few days before everyone else.",
+		Example: "  aba update\n  aba update --check\n  aba update channel beta",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !check {
 				if err := requireAdmin(); err != nil {
@@ -35,11 +37,15 @@ func updateCmd() *cobra.Command {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 			defer cancel()
 			fmt.Println(ui.Dim.Render("Checking for a new version…"))
-			rel, err := update.Latest(ctx)
+			cfg, _ := config.LoadConfig()
+			channel, err := updateChannel()
 			if err != nil {
 				return err
 			}
-			cfg, _ := config.LoadConfig()
+			rel, err := update.Find(ctx, channel)
+			if err != nil {
+				return err
+			}
 			autoLine := func() {
 				if cfg == nil {
 					return
@@ -50,14 +56,19 @@ func updateCmd() *cobra.Command {
 					fmt.Println(ui.Dim.Render("Automatic updates are off. Turn them on with ") + ui.Code.Render("aba configure"))
 				}
 			}
-			setDetails(map[string]any{"current": Version, "latest": rel.Tag, "url": rel.HTMLURL,
+			setDetails(map[string]any{"current": Version, "latest": rel.Tag, "url": rel.HTMLURL, "channel": channel,
 				"available": update.Updatable(Version) && update.Newer(Version, rel.Tag)})
 			if !update.Updatable(Version) {
 				fmt.Printf("This is a %s build, which doesn't update itself. The latest release is %s.\n", Version, rel.Tag)
 				return nil
 			}
 			if !update.Newer(Version, rel.Tag) {
-				fmt.Println(ui.Good.Render(ui.IconOK) + " You're on the latest version (" + Version + ").")
+				if update.IsBeta(Version) && channel == update.Stable {
+					// Switched back from beta: the next release at least as new.
+					fmt.Println(ui.Good.Render(ui.IconOK) + " You have the beta " + Version + ". You'll move to the next release once it's out (" + strings.SplitN(Version, "-", 2)[0] + " or newer).")
+				} else {
+					fmt.Println(ui.Good.Render(ui.IconOK) + " You're on the latest version (" + Version + ").")
+				}
 				autoLine()
 				return nil
 			}
@@ -80,7 +91,7 @@ func updateCmd() *cobra.Command {
 				{Name: "Downloading " + rel.Tag, Run: func() (string, error) {
 					step("Downloading " + rel.Tag)
 					var err error
-					exe, err = update.Download(ctx, rel, update.Dir())
+					exe, err = update.Download(ctx, rel, update.Dir(), channel)
 					if err != nil {
 						return "", err
 					}
@@ -111,7 +122,7 @@ func updateCmd() *cobra.Command {
 	}
 	c.Flags().BoolVar(&check, "check", false, "only check, don't install")
 	c.Flags().BoolVarP(&yesMode, "yes", "y", yesMode, "don't ask for confirmation")
-	c.AddCommand(updateApplyCmd(), updateAutoCmd())
+	c.AddCommand(updateApplyCmd(), updateAutoCmd(), updateChannelCmd())
 	return c
 }
 
@@ -217,4 +228,93 @@ func updateAutoCmd() *cobra.Command {
 			return install.Reload()
 		},
 	}
+}
+
+// updateChannelCmd picks the update channel: stable (releases only, the
+// default) or beta (betas too, a few days early). See docs/beta.md.
+func updateChannelCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "channel [stable|beta]",
+		Short: "Get new versions early (beta), or releases only (stable)",
+		Long: "On the beta channel, this PC also gets betas: new versions a few days before everyone\n" +
+			"else, signed and checked exactly like releases. When the release comes out, it moves to it.\n" +
+			"Back on stable, a PC that runs a beta stays on it until a release at least as new is out:\n" +
+			"ABA never installs an older version.",
+		Example: "  aba update channel\n  aba update channel beta\n  aba update channel stable",
+		Args:    cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := requireAdmin(); err != nil {
+				return err
+			}
+			cfg, err := mustConfig()
+			if err != nil {
+				return err
+			}
+			cur := update.Channel(cfg.UpdateChannel)
+			if len(args) == 0 {
+				setDetails(map[string]any{"channel": cur})
+				word := "stable (releases only)"
+				if cur == update.Beta {
+					word = "beta (new versions a few days early)"
+				}
+				fmt.Println("Update channel: " + ui.Bold.Render(word) + ".  " + ui.Hint("Change:", "aba update channel stable|beta"))
+				return nil
+			}
+			want := strings.ToLower(strings.TrimSpace(args[0]))
+			if want != update.Stable && want != update.Beta {
+				return exitf("use `aba update channel stable` or `aba update channel beta`")
+			}
+			setDetails(map[string]any{"channel": want})
+			if want != cur {
+				if want == update.Beta {
+					cfg.UpdateChannel = update.Beta
+				} else {
+					cfg.UpdateChannel = ""
+				}
+				if err := config.SaveConfig(cfg); err != nil {
+					return err
+				}
+				// What the other channel last found isn't this one's to offer.
+				config.UpdateState(func(st *config.State) error {
+					if st.Update != nil {
+						st.Update.Latest = ""
+					}
+					return nil
+				})
+			}
+			switch {
+			case want == update.Beta:
+				fmt.Println(ui.Good.Render(ui.IconOK) + " This PC gets betas now: new versions a few days early, signed and checked like every release.")
+			case update.IsBeta(Version):
+				fmt.Println(ui.Good.Render(ui.IconOK) + " Back to releases only. You have the beta " + Version + ", and keep it until a release at least as new is out.")
+			default:
+				fmt.Println(ui.Good.Render(ui.IconOK) + " Releases only.")
+			}
+			if want == cur {
+				return nil
+			}
+			return install.Reload()
+		},
+	}
+}
+
+// updateChannel is the channel this PC is on. The config is for
+// administrators only, so without admin rights it comes from the status
+// file the service writes; a PC where ABA isn't set up is on stable. If
+// neither says, it's an error rather than a guess: a beta PC checked
+// against releases only would say it's up to date when it isn't.
+func updateChannel() (string, error) { return channelFrom(config.LoadConfig, config.LoadPublic) }
+
+func channelFrom(loadConfig func() (*config.Config, error), loadPublic func() (*config.Public, error)) (string, error) {
+	cfg, err := loadConfig()
+	switch {
+	case err == nil:
+		return update.Channel(cfg.UpdateChannel), nil
+	case errors.Is(err, config.ErrNotInstalled):
+		return update.Stable, nil
+	}
+	if pub, perr := loadPublic(); perr == nil && pub.UpdateChannel != "" {
+		return update.Channel(pub.UpdateChannel), nil
+	}
+	return "", exitf("can't tell which update channel this computer is on (stable or beta) without administrator rights: run it as administrator")
 }

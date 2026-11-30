@@ -115,7 +115,12 @@ const DEMO_EXTRA = `
 })();
 `;
 const minBridge = (await esbuild.transform('window.__FIXTURES = ' + JSON.stringify(fixtures) + ';\n' + bridge + DEMO_EXTRA, { loader: 'js', minify: true, target: 'es2022' })).code;
-fs.writeFileSync(path.join(OUT, 'demo.js'), minBridge);
+// The fixtures' placeholder webhook is never written out whole (see
+// internal/config/avfp_test.go: antivirus engines take a whole Discord
+// webhook address for a stealer): inside the strings, \x68 is the same h.
+const split = minBridge.replace(/(discord(?:app)?\.com\/api\/web)hooks/g, '$1\\x68ooks');
+if (/discord(app)?\.com\/api\/webhooks/.test(split)) throw new Error('demo.js: a whole webhook address is left');
+fs.writeFileSync(path.join(OUT, 'demo.js'), split);
 
 // 4. The page: the app's index.html without its import map (the bundle needs none).
 let html = fs.readFileSync(path.join(FRONTEND, 'index.html'), 'utf8');

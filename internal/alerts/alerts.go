@@ -3,6 +3,7 @@ package alerts
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -122,6 +123,106 @@ type Alert struct {
 	Autopsy *Autopsy `json:"autopsy,omitempty"`
 	// Mine is what a program caught by the miner trap asked for.
 	Mine *Mine `json:"mine,omitempty"`
+	// Undone: when the files it changed were restored (ransomware undo,
+	// through the CLI).
+	Undone time.Time `json:"undone,omitzero"`
+
+	// Ticks are the steps of "Do these now" (the autopsy's steps, or the
+	// checklist) the person ticked off, by StepKey. Only the CLI writes them
+	// (`aba alerts done`), never the service (see Merge).
+	Ticks []string `json:"ticks,omitempty"`
+	// Takedowns are what happened when the person shut down an address it
+	// was sending to (`aba ioc webhook-delete`), the latest try per address.
+	// Only the CLI writes them.
+	Takedowns []Takedown `json:"takedowns,omitempty"`
+}
+
+// Takedown is one try at shutting down an address a caught program sent to.
+type Takedown struct {
+	Kind  string    `json:"kind"`  // discord-webhook
+	Value string    `json:"value"` // the address, as in Autopsy.Addresses
+	State string    `json:"state"` // one of the Takedown* states
+	Words string    `json:"words"` // what happened, in a sentence
+	Time  time.Time `json:"time"`
+	// RetryAt: rate-limited; the service it was asked of said to wait until then.
+	RetryAt time.Time `json:"retryAt,omitzero"`
+}
+
+// Takedown states.
+const (
+	TakedownDeleted = "deleted"      // it's gone: deleted now
+	TakedownGone    = "already-gone" // it was gone already (deleted by someone, or its token no longer works)
+	TakedownFailed  = "failed"       // it couldn't be done (no answer, an error): it may still work
+	TakedownLimited = "rate-limited" // asked to wait: try again after RetryAt
+)
+
+// Done reports whether the takedown is over for good (nothing to try again).
+func (t Takedown) Done() bool { return t.State == TakedownDeleted || t.State == TakedownGone }
+
+// TakedownOf is the latest takedown of address value (nil: never tried).
+func (a *Alert) TakedownOf(value string) *Takedown {
+	for i := range a.Takedowns {
+		if a.Takedowns[i].Value == value {
+			return &a.Takedowns[i]
+		}
+	}
+	return nil
+}
+
+// SetTakedown records t as the latest takedown of its address.
+func (a *Alert) SetTakedown(t Takedown) {
+	for i := range a.Takedowns {
+		if a.Takedowns[i].Value == t.Value {
+			a.Takedowns[i] = t
+			return
+		}
+	}
+	a.Takedowns = append(a.Takedowns, t)
+}
+
+// StepKey identifies a step of "Do these now" by its words: a tick stays on
+// the step it was given to, even when the list is made again (a report
+// redone with "Look again") and steps come and go around it.
+func StepKey(step string) string {
+	h := sha256.Sum256([]byte(strings.TrimSpace(step)))
+	return hex.EncodeToString(h[:6])
+}
+
+// Todo is the "Do these now" list the app shows: the finished autopsy's
+// steps when it has any, else the checklist of a critical catch (urgent:
+// the steps of a report that found something read, or that checklist).
+func Todo(a *Alert) (steps []string, urgent bool) {
+	if ap := a.Autopsy; ap != nil && !ap.Finished.IsZero() && len(ap.Steps) > 0 {
+		return ap.Steps, ap.Answer == AnswerRead
+	}
+	if a.Tier != config.TierCritical || a.Test || a.Process == nil {
+		return nil, false
+	}
+	return Checklist(a), true
+}
+
+// Ticked reports whether the step with key k is ticked off.
+func (a *Alert) Ticked(k string) bool {
+	for _, t := range a.Ticks {
+		if t == k {
+			return true
+		}
+	}
+	return false
+}
+
+// SetTick ticks the step with key k off (on) or not.
+func (a *Alert) SetTick(k string, on bool) {
+	out := a.Ticks[:0:0]
+	for _, t := range a.Ticks {
+		if t != k {
+			out = append(out, t)
+		}
+	}
+	if on {
+		out = append(out, k)
+	}
+	a.Ticks = out
 }
 
 // The three answers an autopsy gives to "did it take my real data?".
@@ -212,6 +313,10 @@ type NetSend struct {
 	// doesn't know when that was, while it ran), roughly BytesAfter bytes.
 	After      bool  `json:"after"`
 	BytesAfter int64 `json:"bytesAfter,omitempty"`
+	// Since: it was already sending (from Since) when it opened your data,
+	// and went on; First is then when it opened your data. The record can't
+	// part the bytes of one burst, so Bytes covers the whole of it.
+	Since time.Time `json:"since,omitempty"`
 }
 
 // StoreWatch is how well one real store was watched while the program ran.
@@ -335,6 +440,12 @@ func file(id string) string { return filepath.Join(paths.AlertsDir(), id+".json"
 // what was written to the alert's file meanwhile by you, through the CLI
 // (`aba resume`, `kill`, `release`, `trust`, a popup's answer). See Merge.
 func SaveFromService(a *Alert) error {
+	// Read, merge and write under the alerts lock: the CLI's Update can't
+	// land in between and be written over. (Saved even without the lock:
+	// the alert matters more.)
+	if unlock, err := config.LockAlerts(); err == nil {
+		defer unlock()
+	}
 	if b, err := os.ReadFile(file(a.ID)); err == nil {
 		var disk Alert
 		if json.Unmarshal(b, &disk) == nil {
@@ -353,6 +464,8 @@ func SaveFromService(a *Alert) error {
 //   - the bait hits are both lists together;
 //   - an autopsy only on disk stays, and the evidence folder the CLI saved
 //     (see respond.Preserve) is kept in the service's autopsy;
+//   - the ticks and takedowns are the file's (only the CLI writes them),
+//     and so is the time its files were restored (undone);
 //
 // and everything else is the service's.
 func Merge(disk, svc *Alert) *Alert {
@@ -362,6 +475,9 @@ func Merge(disk, svc *Alert) *Alert {
 	out := *svc
 	if disk.Status == "resolved" && out.Status != "resolved" {
 		out.Status, out.Note = disk.Status, disk.Note
+	}
+	if out.Undone.IsZero() {
+		out.Undone = disk.Undone
 	}
 	out.Actions = append([]ActionResult(nil), svc.Actions...)
 	for _, d := range disk.Actions {
@@ -383,6 +499,8 @@ func Merge(disk, svc *Alert) *Alert {
 			out.Baits = append(out.Baits, d)
 		}
 	}
+	// The person's ticks and takedowns are the CLI's alone: the file's.
+	out.Ticks, out.Takedowns = disk.Ticks, disk.Takedowns
 	switch {
 	case out.Autopsy == nil:
 		out.Autopsy = disk.Autopsy
@@ -558,8 +676,14 @@ func CutOff(a *Alert, st *config.State) bool {
 	return a.Status == "open" && !a.Test && a.Process != nil && a.Process.Image != "" && st.IsBlocked(a.Process.Image)
 }
 
-// Update loads, modifies and saves an alert.
+// Update loads, modifies and saves an alert, under the alerts lock (see
+// SaveFromService).
 func Update(id string, fn func(*Alert)) (*Alert, error) {
+	unlock, err := config.LockAlerts()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	a, err := Load(id)
 	if err != nil {
 		return nil, err

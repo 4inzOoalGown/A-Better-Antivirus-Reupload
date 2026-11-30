@@ -230,6 +230,67 @@ func phoneTierCmd() *cobra.Command {
 	}
 }
 
+func phoneWeeklyCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "weekly [on|off]",
+		Short: "A short summary on your phone once a week",
+		Long: "Once a week (Sunday evening, or when this " + platform.PC + " is next on), one short message to the phone alerts you set\n" +
+			"up: how many baits are armed, what was caught, what NetShield blocked. Counts only: never a file, a\n" +
+			"program's name or a site. It comes whichever alerts you chose to get, since you asked for it. Off unless\n" +
+			"switched on, and only with phone alerts set up.",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := requireAdmin(); err != nil {
+				return err
+			}
+			cfg, err := mustConfig()
+			if err != nil {
+				return err
+			}
+			if len(args) == 0 {
+				w := "off"
+				if cfg.WeeklySummary {
+					w = "on"
+				}
+				setDetails(map[string]any{"on": cfg.WeeklySummary})
+				fmt.Println("The weekly summary is " + ui.Bold.Render(w) + ".  " + ui.Hint("Change:", "aba phone weekly on|off"))
+				return nil
+			}
+			on := false
+			switch strings.ToLower(args[0]) {
+			case "on":
+				on = true
+			case "off":
+			default:
+				return exitf("use `aba phone weekly on` or `off`")
+			}
+			if on {
+				sec, err := config.LoadSecrets()
+				if err != nil || !sec.Phone.Enabled() {
+					return exitf("phone alerts aren't set up: set them up first (aba phone set, or the app's Settings), then switch the weekly summary on")
+				}
+			}
+			if on != cfg.WeeklySummary {
+				cfg.WeeklySummary = on
+				cfg.WeeklySince = time.Time{}
+				if on {
+					cfg.WeeklySince = timeNow()
+				}
+				if err := config.SaveConfig(cfg); err != nil {
+					return err
+				}
+			}
+			setDetails(map[string]any{"on": on})
+			if on {
+				fmt.Println(ui.Good.Render(ui.IconOK) + " Your phone gets a short summary once a week, on Sunday evening.")
+			} else {
+				fmt.Println(ui.Good.Render(ui.IconOK) + " No weekly summary.")
+			}
+			return install.Reload()
+		},
+	}
+}
+
 // ---- canary ----
 
 func canaryCmd() *cobra.Command {

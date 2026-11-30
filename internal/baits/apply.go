@@ -649,3 +649,36 @@ func onlyPendingDeletes(dir string, bs *config.BaitState) bool {
 	})
 	return only
 }
+
+// Replantable says why bait bs can't be planted again with fresh fake
+// content ("" when it can): only a bait whose every file ABA made, and
+// still exactly as ABA left it. A file of yours you made a bait, a file
+// something rewrote since (the real app may have moved in), a retired
+// decoy: ABA never writes over those. Decided from each file's metadata
+// alone (Lstat): never opened, which would trip it.
+func Replantable(bs *config.BaitState) string {
+	switch {
+	case bs == nil:
+		return "it isn't planted"
+	case bs.Status == "retired":
+		return "the real app is installed where it was, so it isn't a bait any more"
+	case len(bs.Files) == 0:
+		return "it has no files ABA made"
+	}
+	for _, f := range bs.Files {
+		if !f.Created {
+			return f.Path + " is a file of yours (you made it a bait): ABA never writes over it"
+		}
+		fi, err := os.Lstat(f.Path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue // gone: planted again
+		}
+		if err != nil {
+			return fmt.Sprintf("ABA can't look at %s (%v)", f.Path, err)
+		}
+		if !fi.Mode().IsRegular() || fi.Size() != f.Size || !fi.ModTime().Equal(f.ModTime) {
+			return f.Path + " changed after ABA made it (something else may use it now): ABA leaves it as it is"
+		}
+	}
+	return ""
+}
