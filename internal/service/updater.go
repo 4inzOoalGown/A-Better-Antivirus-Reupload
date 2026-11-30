@@ -22,6 +22,15 @@ func (s *server) updateLoop(ctx context.Context) {
 	go s.safe("desktop app", func() {
 		update.KeepApp(ctx, Version, s.log.Printf, func() { s.safe("app news", s.appNewsCheck) })
 	})
+	// The app came with the update itself: say so a minute after the new
+	// service starts (then at every health check, until someone's signed in).
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Minute):
+			s.safe("app news", s.appNewsCheck)
+		}
+	}()
 	wait := 5*time.Minute + rand.N(15*time.Minute)
 	for {
 		select {
