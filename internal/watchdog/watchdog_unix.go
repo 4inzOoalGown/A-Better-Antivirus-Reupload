@@ -32,6 +32,7 @@ if [ -n "$p" ]; then sleep ` + fmt.Sprint(recheck) + `; p=$(problem); fi
 msg="Its background service (` + paths.ServiceDisplayName + `) $p. If you didn't do this on purpose, install ABA again: it repairs ABA and keeps your settings. If you can't, ask whoever looks after this ` + "computer" + `."
 echo "` + Message + ` $msg" >&2
 ` + notify + `
+exit 0 # (said in the log above even where no desktop shows notifications)
 `
 }
 
