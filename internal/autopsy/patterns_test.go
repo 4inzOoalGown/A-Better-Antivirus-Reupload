@@ -99,3 +99,59 @@ func BenchmarkScan(b *testing.B) {
 		s.Feed(chunk)
 	}
 }
+
+// A Go program keeps its strings back to back: the next one mustn't run on
+// into a webhook's token.
+func TestWebhookTokenStopsWhereTheTokenDoes(t *testing.T) {
+	tok := strings.Repeat("Ab3_-", 13) + "XYZ" // 68 characters, as Discord's are
+	for in, want := range map[string]string{
+		"https://discord.com/api/webhooks/1180000000000000001/" + tok + "https://api.telegram.org/bot1": tok,
+		"https://discord.com/api/webhooks/1180000000000000001/" + tok + "cgocheck":                      tok,
+		"https://discord.com/api/webhooks/1180000000000000001/short-but-twenty-chars:x":                  "short-but-twenty-chars",
+	} {
+		s := NewScanner()
+		s.Feed([]byte(" " + in + " "))
+		got := ""
+		for v, kind := range s.Found() {
+			if kind == KindDiscord {
+				got = v
+			}
+		}
+		if got != "https://discord.com/api/webhooks/1180000000000000001/"+want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+}
+
+// Many strings packed together, longer than any address: the webhook and
+// the bot at their start are still found.
+func TestAddressesInALongRunOfPackedStrings(t *testing.T) {
+	tok := strings.Repeat("Ab3_-", 13) + "XYZ"
+	run := "https://discord.com/api/webhooks/1180000000000000001/" + tok +
+		"https://discord.com/api/webhooks/1180000000000000002/" + strings.Repeat("Zz9", 22) + "xx" +
+		"https://api.telegram.org/bot7012345678:AAHdQwErTyUiOpAsDfGhJkLzXcVbNm12345/sendDocument" +
+		"https://discord.com/api/webhooks/1180000000000000003/" + strings.Repeat("Qq7", 22) + "yy" +
+		strings.Repeat("0001020304050607080910", 40)
+	s := NewScanner()
+	s.Feed([]byte("\x00" + run + "\x00"))
+	got := s.Found()
+	for _, want := range []string{"https://discord.com/api/webhooks/1180000000000000001/" + tok, "7012345678:AAHdQwErTyUiOpAsDfGhJkLzXcVbNm12345"} {
+		if got[want] == "" {
+			t.Errorf("missing %s in %v", want, got)
+		}
+	}
+	n := 0
+	for _, k := range got {
+		if k == KindDiscord {
+			n++
+		}
+	}
+	if n != 3 {
+		t.Errorf("%d webhooks: %v", n, got)
+	}
+	for v, k := range got {
+		if k == KindURL && len(v) > 120 {
+			t.Errorf("a run of strings kept as a web address: %q", v)
+		}
+	}
+}
