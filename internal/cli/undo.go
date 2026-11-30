@@ -350,6 +350,9 @@ func undoPlan(cmd *cobra.Command, args []string, restore bool) error {
 		if err != nil {
 			return err
 		}
+		if !undo.Offer(a) && from == "" {
+			return exitf("undo is for a critical catch of a program that went at your files, and this isn't one. To put back files from a copy anyway: aba undo restore --path <folder> --from <copy> (see aba undo list)")
+		}
 		req.Alert = a
 	} else if from == "" {
 		return exitf("say which catch (aba undo %s <alert-id>), or which copy (--from, see aba undo list)", cmd.Name())
