@@ -87,7 +87,7 @@ func Conflict() string {
 			return "another program (a VPN, as a rule) already sends every DNS lookup to its own server, so NetShield stands back while it does"
 		}
 	}
-	return ""
+	return selfBlocked(Probe)
 }
 
 var (
