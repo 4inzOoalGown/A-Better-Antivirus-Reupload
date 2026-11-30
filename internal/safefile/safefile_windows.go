@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"os"
 	"strings"
 	"time"
 	"unsafe"
@@ -336,4 +337,26 @@ func Stat(path string) (id string, size int64, mtime int64, skip string) {
 	windows.CloseHandle(h)
 	return idOf(fi), int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow),
 		int64(fi.LastWriteTime.HighDateTime)<<32 | int64(fi.LastWriteTime.LowDateTime), ""
+}
+
+// OpenRead opens the plain file at path for reading the way Look does: a
+// local drive only, no link followed, never waiting on someone's oplock.
+// The file returned reads through that one handle.
+func OpenRead(path string) (*os.File, error) {
+	h, _, skip, missing := open(path)
+	if h == 0 {
+		if missing {
+			return nil, &os.PathError{Op: "open", Path: path, Err: os.ErrNotExist}
+		}
+		return nil, &os.PathError{Op: "open", Path: path, Err: errors.New(skip)}
+	}
+	defer windows.CloseHandle(h)
+	rh, err := ntOpen(h, "", windows.FILE_READ_DATA|windows.FILE_READ_ATTRIBUTES)
+	switch {
+	case errors.Is(err, errHeld):
+		return nil, &os.PathError{Op: "open", Path: path, Err: errors.New(SkipHeld)}
+	case err != nil:
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	return os.NewFile(uintptr(rh), path), nil
 }

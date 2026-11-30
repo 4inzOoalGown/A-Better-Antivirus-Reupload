@@ -212,3 +212,42 @@ func TestLookHeldFile(t *testing.T) {
 		t.Fatalf("facts = %+v", f)
 	}
 }
+
+// OpenRead (the autopsy's reads of the program's files): a held file or a
+// path through a link is refused at once; a plain one reads.
+func TestOpenRead(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "prog.exe")
+	write(t, p, "MZ program")
+	f, err := OpenRead(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := make([]byte, 64)
+	n, _ := f.Read(b)
+	f.Close()
+	if string(b[:n]) != "MZ program" {
+		t.Fatalf("read %q", b[:n])
+	}
+	h := oplock(t, p)
+	defer windows.CloseHandle(h)
+	start := time.Now()
+	if f, err := OpenRead(p); err == nil {
+		f.Close()
+		t.Fatal("a held file was opened")
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("waited %v", d)
+	}
+	real := filepath.Join(dir, "real")
+	os.Mkdir(real, 0o755)
+	write(t, filepath.Join(real, "x.exe"), "MZ")
+	j := filepath.Join(dir, "j")
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", j, real).CombinedOutput(); err != nil {
+		t.Fatalf("mklink: %v %s", err, out)
+	}
+	if f, err := OpenRead(filepath.Join(j, "x.exe")); err == nil {
+		f.Close()
+		t.Fatal("opened through a junction")
+	}
+}
