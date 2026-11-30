@@ -48,6 +48,13 @@ const app = {
   bridge, go, openAlert, runTest, setPreset, answer, reload, watchProgress, replay, goodbye,
   refresh: () => loadSnap(), refreshAlert: id => loadAlert(id),
   openWelcome: () => screens.welcome && screens.welcome.show(),
+  // What the install left for the welcome tour to ask ([] once it's finished: SetupDone).
+  tourLeft: () => (S.info && Array.isArray(S.info.tour) ? S.info.tour : []),
+  setupDone: async () => {
+    if (!app.tourLeft().length) return;
+    await bridge.setupDone(); S.info.tour = [];
+    if (S.snap) screens.home.update(S.snap, true); screens.settings.tourChanged();
+  },
   sceneGo: name => { if (scene) scene.go(name || S.screen, { force: true }); },
   onFrame: f => { frameHooks.push(f); }, hasScene: () => !!scene, sceneTime: () => scene ? scene.time : 0,
   setScroll: y => scene && scene.setScroll(y), selectBait: id => scene && scene.select(id), currentAlert: () => S.alert,
@@ -320,8 +327,9 @@ async function startFull(info) {
 
   if (!gfx.manual) setInterval(poll, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { ticks = 4; poll(); } });
-  // The first time ABA opens after it's installed: the tour. Not over a catch (Setup ends with the safe
-  // test, which opens the app on its catch): that comes first, and the tour follows once you leave it.
+  // The first time ABA opens after it's installed (Setup's last page opens it): the tour, which asks
+  // what Setup didn't and ends with the safe test. Not over a catch: that comes first, and the tour
+  // follows once you leave it.
   if (info.welcome && !want) { if (a) S.welcomeOwed = true; else screens.welcome.show(); }
 }
 
