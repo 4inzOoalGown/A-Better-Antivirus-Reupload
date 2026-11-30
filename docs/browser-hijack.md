@@ -193,8 +193,8 @@ its own, and `Local State` never lists the fake profile.
 
 ## Decision
 
-**GO**, and it was already on by default (built in #34, shipped since
-v0.9.0). Real ABE-bypass code inside the genuine browser is caught every time
+**GO**, and it was already on by default (built in #34, in the current release,
+v0.10.2). Real ABE-bypass code inside the genuine browser is caught every time
 (9/9 ChromElevator runs on Arm, the x64 Edge run, and every way in tested with
 the lab injector), it is frozen inside the open (132–235 ms), and four hours
 of normal use raised nothing. This branch adds stopping the injector behind
