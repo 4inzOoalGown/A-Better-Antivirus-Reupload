@@ -1033,5 +1033,16 @@ export default {
  "wn.netshield.done": "NetShield is on.",
  "scene.aProgram": "A program",
  "word.pc": "{os, select, darwin {Mac} linux {computer} other {PC}}",
- "word.thisPc": "{os, select, darwin {this Mac} linux {this computer} other {this PC}}"
+ "word.thisPc": "{os, select, darwin {this Mac} linux {this computer} other {this PC}}",
+ "pf.english": "Phone alerts and the weekly summary are written in English.",
+ "catch.stealer": "Stealer",
+ "catch.miner": "Hidden miner",
+ "catch.clipper": "Clipper",
+ "catch.program": "Program",
+ "catch.frozen": "{what} frozen",
+ "catch.killed": "{what} killed",
+ "catch.cutoff": "{what} cut off",
+ "catch.stopped": "{what} stopped",
+ "catch.letgo": "{what} let go",
+ "catch.caught": "{what} caught"
 };

@@ -4,6 +4,7 @@
 // marker in focus). Days before ABA was installed are left out.
 import { h, s, fill, clamp } from '../dom.js';
 import { t, goT, monthDay } from '../i18n.js';
+import { catchLabel } from '../words.js';
 import { line } from '../icons.js';
 import { reduced } from '../gfx.js';
 
@@ -40,7 +41,7 @@ export function createTouchChart(app) {
     const d = T.days[i], today = T.days[T.days.length - 1].date, n = d.quiet + d.alerts;
     if (T.from && d.date < T.from) return [h('b', dayWords(d.date, today)), h('span', t('chart.beforeInstall'))];
     const c = T.catches.filter(x => x.date === d.date);
-    return [h('b', dayWords(d.date, today)), c.length ? c.map(x => h('span.tch-c', goT(x.label))) : null,
+    return [h('b', dayWords(d.date, today)), c.length ? c.map(x => h('span.tch-c', catchLabel(x.label))) : null,
       h('span', n === 0 ? t('chart.nothing') : t(d.quiet === n ? 'chart.allHarmless' : d.quiet ? 'chart.someHarmless' : 'chart.touches', { n, q: d.quiet }))];
   }
   plot.addEventListener('pointermove', e => {
@@ -85,7 +86,7 @@ export function createTouchChart(app) {
     fill(marks, [...byDay.entries()].map(([dd, cs]) => {
       const i = T.days.findIndex(x => x.date === dd); if (i < 0) return null;
       const x = xOf(i, n) / W0 * 100, top = y(vals[i]) / H0 * 100;
-      const words = t('chart.mark', { day: dayWords(dd, today), what: cs.map(c => goT(c.label)).join(', ') });
+      const words = t('chart.mark', { day: dayWords(dd, today), what: cs.map(c => catchLabel(c.label)).join(', ') });
       return h('button.tch-m', { type: 'button', 'aria-label': words, vars: { '--x': x + '%', '--y': top + '%' },
         on: { click: () => app.openAlert(cs[cs.length - 1].alertId), focus: () => show(i, dayTip(i)), blur: hide, pointerenter: () => show(i, dayTip(i)) } }, h('i'));
     }));
