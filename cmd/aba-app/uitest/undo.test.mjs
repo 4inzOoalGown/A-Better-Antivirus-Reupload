@@ -132,3 +132,27 @@ test('undo: "Also restore these" sends unsure; a path a program chose is shown a
   assert.deepEqual((await o.calls(['Act'])).slice(-1), ['Act undo-restore 20261127-134109-5e21 unsure']);
   await o.done();
 });
+
+test('undo: the welcome tour asks for it when Setup left it, ticked; Next turns it on; Skip leaves it off', async () => {
+  const o = await open('home=protected&tour=undo');
+  await o.page.waitForSelector('#welcome:not([hidden])');
+  const card = o.page.locator('#welcome .wl-card');
+  await card.getByRole('button', { name: 'Show me around' }).click();
+  await o.settle(2);
+  assert.equal(await o.page.evaluate(() => document.querySelector('#welcome').dataset.step), 'undo');
+  assert.match(await card.innerText(), /Recommended: on[\s\S]*Undo ransomware[\s\S]*Keep copies of my files[\s\S]*disk space/i);
+  assert.deepEqual(await o.calls(['Act']), [], 'nothing turned on by showing it');
+  await card.getByRole('button', { name: 'Turn on and continue' }).click();
+  await o.page.waitForFunction(() => window.__abaDev.state().settings.undo.on === true);
+  assert.deepEqual(await o.calls(['Act']), ['Act undo on']);
+  await o.done();
+
+  const p = await open('home=protected&tour=undo');
+  await p.page.waitForSelector('#welcome:not([hidden])');
+  await p.page.locator('#welcome .wl-card').getByRole('button', { name: 'Show me around' }).click();
+  await p.settle(2);
+  await p.page.locator('#welcome .wl-card').getByRole('button', { name: 'Skip for now' }).click();
+  assert.deepEqual(await p.calls(['Act']), []);
+  assert.equal(await p.page.evaluate(() => window.__abaDev.state().settings.undo.on), false);
+  await p.done();
+});

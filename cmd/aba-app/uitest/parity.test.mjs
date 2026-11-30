@@ -122,6 +122,8 @@ test('settings: your own response, learning mode, tabs by keyboard', async () =>
   await o.page.locator('.s-tabs button.on').focus(); await o.page.keyboard.press('ArrowRight'); await o.page.keyboard.press('ArrowRight');
   assert.equal(await o.page.evaluate(() => document.activeElement.dataset.tab), 'netshield');
   await o.page.keyboard.press('ArrowRight');
+  assert.equal(await o.page.evaluate(() => document.activeElement.dataset.tab), 'undo');
+  await o.page.keyboard.press('ArrowRight');
   assert.equal(await o.page.evaluate(() => document.activeElement.dataset.tab), 'phone');
   assert.equal(await o.page.locator('#sp-phone').isVisible(), true);
   await o.page.keyboard.press('Tab'); // into the tab's own controls

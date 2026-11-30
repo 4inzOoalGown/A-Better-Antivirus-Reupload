@@ -23,7 +23,7 @@
   // left to ask, the extras off, the tour not seen yet); ?tour=phone,netshield names what's left;
   // ?welcomed=1 says the tour was seen (skipped) but not finished: Home's "Finish setting up" only.
   const ALL_LEFT = ['phone', 'clipboard', 'miners', 'netshield', 'updates'];
-  let tourLeft = Q.get('tour') ? Q.get('tour').split(',').filter(x => ALL_LEFT.includes(x)) : Q.has('welcome') ? ALL_LEFT.slice() : [];
+  let tourLeft = Q.get('tour') ? Q.get('tour').split(',').filter(x => ALL_LEFT.includes(x) || x === 'undo') : Q.has('welcome') ? ALL_LEFT.slice() : [];
   if (!tourLeft.some(it => it !== 'updates')) tourLeft = []; // (updates alone: on already, no tour: internal/tour Asks)
   let welcomed = Q.has('welcomed') || !tourLeft.length, uninstalled = false;
   // strings a caught program (or a planted file name) could choose: they must stay text

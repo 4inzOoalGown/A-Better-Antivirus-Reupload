@@ -209,11 +209,11 @@ export function createSettings(app) {
   const shield = createShield(app, panes.netshield);
 
   /* ================ Ransomware undo ================ */
-  const undoHero = enter(h('div.panel.s-uhero.s-undo'), 'up', .2), undoHow = enter(h('div.panel.s-uhow'), 'right', .3);
+  const undoHero = enter(h('div.panel.s-undo'), 'up', .2), undoHow = enter(h('div.panel.s-udhow'), 'right', .3);
   panes.undo.append(undoHero, undoHow);
   const mac = () => host.os === 'darwin';
   function drawUndoHow() {
-    fill(undoHow, h('div.ph', h('h3', 'How it works')), h('ul.uh-list',
+    fill(undoHow, h('div.ph', h('h3', 'How it works')), h('ul.ud-list',
       [['history', COLORS.ice, 'A copy every few hours', mac() ? 'macOS’s own snapshots of your disk (the kind Time Machine keeps). Each costs only what changes after it.'
         : 'Windows’ own copies of your disk (the kind System Restore makes). Each costs only what changes after it.'],
       ['shield', COLORS.green, 'After a catch', 'ABA shows which of your files the program changed and puts them back as they were before it started. The damaged ones are kept, renamed.'],
@@ -261,15 +261,15 @@ export function createSettings(app) {
     if (disk && disk.total) line2 = disk.known ? `All shadow copies take ${size(disk.used)}${disk.max > 0 ? ' of at most ' + size(disk.max) : ''}; ${size(disk.free)} of ${size(disk.total)} free.` : `${size(disk.free)} of ${size(disk.total)} free on this disk.`;
     uEvery.set(String(u.everyHours)); uKeep.set(String(u.keepDays)); uCap.set(String(u.capPercent));
     fill(undoHero,
-      h('div.uh-top', tile('history', u.on ? COLORS.ice : COLORS.dim, 't-xl', { live: true }), h('div', h('h3', 'Ransomware undo'),
-        h('b.uh-ver', u.on ? String(n) : 'Off'), h('span.state', { data: { on: u.on && !u.problem ? '1' : '0' } }, !u.on ? 'Off' : u.problem ? 'Needs a look' : plural(n, 'copy', 'copies')))),
-      h('p.uh-line', line1), line2 ? h('p.ud-disk', line2) : null,
+      h('div.ud-top2', tile('history', u.on ? COLORS.ice : COLORS.dim, 't-xl', { live: true }), h('div', h('h3', 'Ransomware undo'),
+        h('b.ud-big', u.on ? String(n) : 'Off'), h('span.state', { data: { on: u.on && !u.problem ? '1' : '0' } }, !u.on ? 'Off' : u.problem ? 'Needs a look' : plural(n, 'copy', 'copies')))),
+      h('p.ud-line', line1), line2 ? h('p.ud-disk', line2) : null,
       u.on && u.problem ? h('p.sp-problem', { role: 'alert' }, u.problem.replace(/^./, c => c.toUpperCase()).replace(/([^.])$/, '$1.')) : u.on && u.warn ? h('p.sp-problem', u.warn.replace(/^./, c => c.toUpperCase()).replace(/([^.])$/, '$1.')) : null,
       u.on ? h('div.ud-sets', h('div.ud-set', h('h4', 'A copy every'), uEvery.el),
         mac() ? h('div.ud-set', h('h4', 'Keep copies for'), h('p.fine', 'A day: macOS deletes local snapshots after that.')) : h('div.ud-set', h('h4', 'Keep copies for'), uKeep.el),
         mac() ? null : h('div.ud-set', h('h4', 'Disk space at most'), uCap.el)) : null,
-      undoBusy ? h('div.s-prog', spinner(), h('span', 'Taking a copy of your disk…')) : u.on ? h('div.s-ubtns', button('Take a copy now', { icon: 'history', cls: 'sm', onClick: undoNow })) : null,
-      h('div.uh-auto', toggle(u.on, 'Ransomware undo', undoSwitch), h('div', h('b', 'Keep copies of my files'), h('p', u.on ? (mac() ? 'Snapshots every few hours; macOS keeps each for a day.' : `Every ${u.everyHours} hours, kept ${u.keepDays === 1 ? 'a day' : u.keepDays + ' days'}, at most ${u.capPercent}% of the disk.`)
+      undoBusy ? h('div.ud-prog', spinner(), h('span', 'Taking a copy of your disk…')) : u.on ? h('div.ud-acts', button('Take a copy now', { icon: 'history', cls: 'sm', onClick: undoNow })) : null,
+      h('div.ud-auto', toggle(u.on, 'Ransomware undo', undoSwitch), h('div', h('b', 'Keep copies of my files'), h('p', u.on ? (mac() ? 'Snapshots every few hours; macOS keeps each for a day.' : `Every ${u.everyHours} hours, kept ${u.keepDays === 1 ? 'a day' : u.keepDays + ' days'}, at most ${u.capPercent}% of the disk.`)
         : 'Uses some disk space. Off until you turn it on.'))));
   }
   drawUndoHow();
