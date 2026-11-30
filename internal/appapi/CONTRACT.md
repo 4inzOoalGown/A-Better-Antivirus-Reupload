@@ -35,7 +35,7 @@ an error.
 
 | method | returns | notes |
 |---|---|---|
-| `Info()` | `{mode, elevated, version, alert, runtime, guard, selftest, probe, welcome, tour}` | `mode` "full" or "locked"; `alert` is the alert the app was opened for (`--alert`), or ""; `tour` is what a first install left for the welcome tour to ask (`internal/tour` items), `welcome` whether the tour comes up by itself now |
+| `Info()` | `{mode, elevated, version, alert, runtime, guard, selftest, probe, welcome, tour, os?, service?, softwareGL?, gl?}` | `mode` "full" or "locked"; `alert` is the alert the app was opened for (`--alert`), or ""; `tour` is what a first install left for the welcome tour to ask (`internal/tour` items), `welcome` whether the tour comes up by itself now. macOS and Linux only (docs/app-unix.md): `os` (`darwin`, `linux`; absent: Windows) for the page's words and paths ("Mac", "computer", `/…`), `service` why ABA's service didn't answer, `softwareGL` the machine draws without a GPU (WebKit hides the renderer's name: the page draws its light scene), `gl` the renderer |
 | `Snapshot()` | Snapshot | Home + the frame (title bar state, version) |
 | `Alert(id)` | Alert | Caught screen + Full report |
 | `History()` | History | |
@@ -51,6 +51,10 @@ an error.
 | `WelcomeDone()` | bool | the welcome tour was seen (or skipped): it doesn't come up by itself again |
 | `SetupLeft(left)` | bool | the tour was gone through to its end; `left` is what it still owes (a "Turn on" that failed), only items the install left count; nothing left: no more "Finish setting up" |
 | `Pending()` | string | an alert ID to show now ("" if none): set when ABA catches something while the app is open (poll every ~2 s) |
+
+On macOS and Linux the same methods are answered by the service over its
+socket (package apphelp), which checks each request exactly as here; the
+data methods return the same JSON.
 
 In full mode the data methods read the files fresh on every call: call
 them again after an action and every few seconds on the Caught screen (the
