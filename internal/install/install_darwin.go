@@ -164,20 +164,9 @@ func tidyAfterData() { os.Remove(paths.SupportDir()) }
 // scheduleDelete deletes p (see deleteProgramFiles: now always works).
 func scheduleDelete(p string) { os.Remove(p) }
 
-// appSteps: the app bundle is where macOS looks for ABA (Full Disk Access
-// lists it by name); there's no list of installed programs to add it to.
-func appSteps(version string) []Step { return nil }
-func removeAppSteps() []Step         { return nil }
-
-// RefreshApp: nothing lists ABA's version on macOS.
-func RefreshApp(version string) error { return nil }
-
 // labelSteps: no security policy here that cares about the program's label.
 func labelSteps() []Step { return nil }
 
 // LabelProgramFiles runs after an update put new program files in place:
 // nothing to label here.
 func LabelProgramFiles() (string, error) { return "", nil }
-
-// appAsks: no ABA app here yet, so no welcome tour to leave anything to.
-func appAsks() bool { return false }

@@ -27,21 +27,24 @@ func TestWaitAppShown(t *testing.T) {
 		code       uint32
 		shownAt    int // tick the marker appears at (-1: never)
 		elevated   bool
+		unix       bool // exit 0 isn't "shown" (macOS, Linux)
 		want       bool
 		terminated bool
 	}{
-		{"shows its window", -1, 0, 3, true, true, false},
-		{"can't open (guard broke): exit 1", 2, 1, -1, true, false, false},
-		{"handed to the open copy: exit 0", 1, 0, -1, true, true, false},
-		{"stuck, elevated: ended, popup", -1, 0, -1, true, false, true},
-		{"locked view still running", -1, 0, -1, false, true, false},
-		{"locked view can't open", 4, 1, -1, false, false, false},
-		{"marker then exit 1 (closed with an error later)", 5, 1, 2, true, true, false},
+		{"shows its window", -1, 0, 3, true, false, true, false},
+		{"can't open (guard broke): exit 1", 2, 1, -1, true, false, false, false},
+		{"handed to the open copy: exit 0", 1, 0, -1, true, false, true, false},
+		{"stuck, elevated: ended, popup", -1, 0, -1, true, false, false, true},
+		{"locked view still running", -1, 0, -1, false, false, true, false},
+		{"locked view can't open", 4, 1, -1, false, false, false, false},
+		{"unix: exit 0 isn't shown (a second copy ended)", 1, 0, -1, true, true, false, false},
+		{"unix: shown, then closed", 4, 0, 2, true, true, true, false},
+		{"marker then exit 1 (closed with an error later)", 5, 1, 2, true, false, true, false},
 	} {
 		f := &fakeApp{endAt: c.endAt, code: c.code}
 		shown := func() bool { return c.shownAt >= 0 && f.ticks >= c.shownAt }
 		sleep := func(time.Duration) { f.ticks++ }
-		got := waitAppShown(f, shown, c.elevated, 10*time.Second, time.Second, sleep)
+		got := waitAppShown(f, shown, c.elevated, !c.unix, 10*time.Second, time.Second, sleep)
 		if got != c.want || f.terminated != c.terminated {
 			t.Errorf("%s: shown %v (want %v), terminated %v (want %v)", c.name, got, c.want, f.terminated, c.terminated)
 		}

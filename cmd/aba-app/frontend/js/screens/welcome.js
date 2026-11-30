@@ -19,6 +19,7 @@ import { tile, line, COLORS } from '../icons.js';
 import { button, toggle, toast, field, said } from '../ui.js';
 import { checks } from './settings.js';
 import { kindIcon, short } from './netshield.js';
+import { PC } from '../os.js';
 
 const ALL_STEPS = ['web', 'phone', 'traps', 'shield', 'updates', 'test'];
 let STEPS = ALL_STEPS.filter(x => x !== 'shield');
@@ -183,7 +184,7 @@ export function createWelcome(app) {
       body: [h('p.wl-kick', 'Optional'), h('h2', 'Alerts on your phone'),
         on ? [h('p.wl-text', 'Phone alerts are on: ', h('b', ph.describe || ph.via), '. When ABA catches something, your phone hears about it within seconds.'),
           h('div.wl-done', line('check'), 'All set. Change it any time in Settings › Phone alerts.')]
-          : [h('p.wl-text', 'Away from the PC? ABA can tell your phone the moment it freezes something. The quickest way is ntfy: a free app, no account.'),
+          : [h('p.wl-text', PC('Away from the PC? ABA can tell your phone the moment it freezes something. The quickest way is ntfy: a free app, no account.')),
             h('ol.wl-how', h('li', h('b', '1'), 'Install ntfy on your phone (App Store or Google Play).'), h('li', h('b', '2'), 'Subscribe to this topic in it:')),
             topic.el, h('div.wl-btns', setUp, h('span.wl-or', 'Discord, Pushover or email: in Settings › Phone alerts.'))]],
       hero: h('div.wl-phone', h('div.phone', h('div.ph-notch'), h('div.ph-time', '14:02'),
@@ -199,7 +200,7 @@ export function createWelcome(app) {
     const shows = it => st && st[it].supported && (!asked.length || asked.includes(it));
     const sw2 = (it, label, name) => asks(it) ? staged(stage[it], label, v => { stage[it] = v; }) : toggle(st[it].on, label, sw(it, name));
     if (shows('clipboard')) rows.push(h('div.wl-trap', tile('clipboard', COLORS.amber, 't-xl', { live: true }), h('div', h('b', 'Clipboard bait'), h('p', 'Clippers swap a crypto address you copied for the thief’s. ABA puts a bait address out now and then, and catches whatever swaps it.')), sw2('clipboard', 'Clipboard bait', 'the clipboard bait')));
-    if (shows('miners')) rows.push(h('div.wl-trap', tile('pick', COLORS.green, 't-xl', { live: true }), h('div', h('b', 'Miner trap'), h('p', 'Hidden miners use your PC to make money for someone else. ABA runs a fake mining pool they walk into. Turn it off if you mine crypto on this PC yourself.')), sw2('miners', 'Miner trap', 'the miner trap')));
+    if (shows('miners')) rows.push(h('div.wl-trap', tile('pick', COLORS.green, 't-xl', { live: true }), h('div', h('b', 'Miner trap'), h('p', PC('Hidden miners use your PC to make money for someone else. ABA runs a fake mining pool they walk into. Turn it off if you mine crypto on this PC yourself.'))), sw2('miners', 'Miner trap', 'the miner trap')));
     const waiting = asks('clipboard') || asks('miners');
     return {
       body: [h('p.wl-kick', 'Recommended: on'), h('h2', rows.length === 1 ? 'One more trap' : 'Two more traps'),
@@ -218,7 +219,7 @@ export function createWelcome(app) {
       st = await app.bridge.settings().catch(() => st); app.reload('settings', true); draw(false);
       return r.ok;
     };
-    const intro = h('p.wl-text', 'NetShield keeps every app on this PC away from sites on public block lists: malware and scams, ads and trackers, and more if you like. If ABA ever stops, your internet works as before.');
+    const intro = h('p.wl-text', PC('NetShield keeps every app on this PC away from sites on public block lists: malware and scams, ads and trackers, and more if you like. If ABA ever stops, your internet works as before.'));
     const kick = h('p.wl-kick', 'Recommended: malware and ads on');
     if (asks('netshield')) {
       // What the install left: chosen, not yet on.

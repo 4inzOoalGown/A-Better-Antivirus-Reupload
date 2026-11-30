@@ -15,6 +15,7 @@ import { glyph } from './js/glyphs.js';
 import { toast, spinner } from './js/ui.js';
 import { violations, diag, selftest } from './js/selftest.js';
 import { createLocked } from './js/screens/locked.js';
+import { setOS } from './js/os.js';
 
 window.__abaStarted = true;
 const dev = window.__abaDev || null;
@@ -344,6 +345,8 @@ async function startFull(info) {
 (async () => {
   const info = await bridge.info(); // waits on the Go side until the guard is in place
   S.info = info;
+  setOS(info.os);
+  if (info.softwareGL) gfx.software();
   document.body.dataset.mode = info.mode === 'full' ? 'full' : 'locked';
   $('#ver').textContent = info.version || '';
   if (info.mode === 'full') await startFull(info); else await startLocked(info);

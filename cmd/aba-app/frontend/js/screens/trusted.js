@@ -5,15 +5,26 @@
 import { h, $, fill, ago, day, plural, baseName } from '../dom.js';
 import { tile, line, COLORS } from '../icons.js';
 import { enter, button, toast, dialog, confirmDialog, field, tick, toggle, said, spinner } from '../ui.js';
+import { ex, unix } from '../os.js';
 
 // The page's own check of a pattern (ABA checks it again, properly).
 export function patternProblem(v) {
   if (!v) return 'Type the program’s path.';
+  if (unix()) return unixPatternProblem(v);
   if (/[\u0000-\u001f"]/.test(v)) return 'No quotes or line breaks.';
   if (!/^([A-Za-z]:\\|\*\*\\)/.test(v)) return 'A full path: C:\\… (or **\\ to match it in any folder).';
   if (/(^|\\)\.\.(\\|$)/.test(v)) return 'No “..” in it.';
   const name = v.split('\\').pop();
   if (!name || /^\*+(\.exe)?$/i.test(name) || name === '**') return 'Name the program: a pattern for every program would trust anything.';
+  return '';
+}
+
+function unixPatternProblem(v) {
+  if (!/^(\/|\*\*\/)/.test(v)) return 'A full path: /… (or **/ to match it in any folder).';
+  if (/[\u0000-\u001f"\\]/.test(v)) return 'No quotes, \\ or line breaks.';
+  if (/(^|\/)\.\.?(\/|$)/.test(v)) return 'No “..” in it.';
+  const name = v.split('/').pop();
+  if (!name || /^\*/.test(name) || name.replace(/[*?\[\]]/g, '').length < 3) return 'Name the program: a pattern for every program would trust anything.';
   return '';
 }
 
@@ -87,8 +98,8 @@ export function createTrusted(app) {
 
   // a rule of your own
   function addRule() {
-    const path = field('The program', { placeholder: 'C:\\Program Files\\Backup\\backup.exe', mono: true, max: 400, check: patternProblem,
-      hint: 'A full path. * matches within one folder, ** across folders: C:\\Tools\\**\\sync*.exe' });
+    const path = field('The program', { placeholder: ex.program(), mono: true, max: 400, check: patternProblem,
+      hint: ex.programHint() });
     const signer = field('Only when signed by (optional)', { placeholder: 'Backup Corp', max: 200, check: v => /[\r\n"]/.test(v) ? 'One line, no quotes.' : '' });
     const note = field('A note for yourself (optional)', { placeholder: 'my backup', max: 200, check: v => /[\r\n]/.test(v) ? 'One line.' : '' });
     let tricks = false;
