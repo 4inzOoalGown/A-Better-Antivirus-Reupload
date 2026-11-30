@@ -26,7 +26,7 @@ func TestScriptIsShell(t *testing.T) {
 // The check, run for real with a program that doesn't exist and a fake
 // notifier: it waits, looks again, then says what's wrong.
 func TestScriptSaysWhy(t *testing.T) {
-	s := strings.Replace(checkScript("false", `echo "NOTIFY: $msg"`), "sleep 90", "sleep 0", 1)
+	s := strings.Replace(checkScript("false", `echo "NOTIFY: $msg"`, "/"), "sleep 90", "sleep 0", 1)
 	s = strings.Replace(s, "prog="+shQuote(paths.InstalledService()), "prog=/nonexistent/famsvc", 1)
 	out, err := exec.Command("/bin/sh", "-c", s).CombinedOutput()
 	if err != nil {
@@ -36,9 +36,18 @@ func TestScriptSaysWhy(t *testing.T) {
 		t.Fatalf("output: %s", out)
 	}
 	// Running: says nothing.
-	s = strings.Replace(checkScript("true", `echo "NOTIFY: $msg"`), "prog="+shQuote(paths.InstalledService()), "prog=/bin/sh", 1)
+	s = strings.Replace(checkScript("true", `echo "NOTIFY: $msg"`, "/"), "prog="+shQuote(paths.InstalledService()), "prog=/bin/sh", 1)
 	out, err = exec.Command("/bin/sh", "-c", s).CombinedOutput()
 	if err != nil || strings.Contains(string(out), "NOTIFY") {
 		t.Fatalf("running: %v: %s", err, out)
+	}
+}
+
+// Uninstalled while it waited: nothing said.
+func TestScriptQuietOnceUninstalled(t *testing.T) {
+	s := strings.Replace(checkScript("false", `echo "NOTIFY: $msg"`, "/nonexistent/agent"), "sleep 90", "sleep 0", 1)
+	out, err := exec.Command("/bin/sh", "-c", s).CombinedOutput()
+	if err != nil || strings.Contains(string(out), "NOTIFY") {
+		t.Fatalf("%v: %s", err, out)
 	}
 }

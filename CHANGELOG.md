@@ -8,7 +8,12 @@
   (standard) account that runs ABA-Setup.exe and gets an administrator's password from a parent used to have the
   parent's account protected. Setup, `install.ps1` and `aba install` now protect the account signed in where Setup
   runs (Windows) or the account that logged in before `su`/`sudo` (macOS, Linux). Over SSH or in CI: the account
-  it runs as. `ABA_USER=<name>` still names someone outright.
+  it runs as. An administrator can name the account: `aba install --user <name>` (ABA-Setup.exe `/USER=<name>`);
+  on Linux and macOS `ABA_USER` still works when it's set for root (`sudo ABA_USER=<name> …`). On Windows
+  `ABA_USER` no longer counts: a person's own environment shouldn't decide whose files ABA protects.
+- **Already installed for the administrator instead of the person at the PC?** That stays as it is until ABA
+  protects every account on the PC (the next stage). To move protection to the right account now, run
+  `aba install --keep-settings --user <name>` as an administrator (or Setup with `/USER=<name>`).
 - **Running Setup again from another administrator's account no longer switches who is protected.** It keeps
   protecting the person ABA was set up for, and says so. Every bait now records whose folders it's in, so repairing
   and uninstalling always work through the right person's folders. Installs an older version had switched get
@@ -23,9 +28,11 @@
   ABA (Setup stops and says so); with Smart App Control on, Windows will most likely block ABA's unsigned programs,
   so Setup asks before trying. `aba doctor` and a failed service start say when Smart App Control is the likely
   reason.
-- **Deleting or renaming one of your own baits in Explorer (or Finder, or your Linux file manager) is no longer
-  alarming.** The bait is put back quietly at the next check and the delete is noted in the history; no popup, no
-  phone alert. Anything else deleting a bait is still alerted.
+- **Deleting one of your own baits in Explorer is no longer alarming (Windows).** When you delete a single bait
+  for good or to the Recycle Bin, it's put back quietly at the next check and the delete is noted in the
+  history; no popup, no phone alert. Several baits at once, a bait moved somewhere else, or anything that reads
+  the moved file is still alerted, and the moved file stays watched. On macOS and Linux every delete is still
+  alerted (a program can have the file manager do it for it, and ABA can't tell the two apart there).
 
 **NetShield: block harmful sites for every app (Windows, Linux)**
 

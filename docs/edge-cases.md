@@ -534,7 +534,7 @@ The account items below (A01–A12) are the edge-case view of it.
 - **Test**: none.
 
 ### B02: the person deletes a bait
-- **Status**: **Done in stage 1** for Explorer (VM-verified), Finder and Linux file managers (not verified by hand).
+- **Status**: **Done in stage 1, Windows only**: one bait deleted for good or to the Recycle Bin by its owner's Explorer is put back quietly; several baits, moves elsewhere and reads of the moved file are alerted, and the moved file stays watched by its file ID. Linux and macOS alert as before (a program can drive the file manager).
 - **Today**: as B01: put back, alert.
 - **Severity**: Low.
 - **Fix**: deletion by Explorer as the bait's owner: quiet re-plant with a

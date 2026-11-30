@@ -15,8 +15,10 @@ import (
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // checkScript is the check, in the shell: running tells whether the service
-// is running (a shell condition), notify shows the message (in $msg).
-func checkScript(running, notify string) string {
+// is running (a shell condition), notify shows the message (in $msg), and
+// installed is a file that's there while the check is (it says nothing once
+// uninstalling took it away, while it waited).
+func checkScript(running, notify, installed string) string {
 	return `# A Better Antivirus: the "ABA isn't running" check. Run as you (no
 # administrator rights) when you log in and every hour, by the system's own
 # scheduler, so it works even if ABA's programs are gone. It only reads the
@@ -29,6 +31,7 @@ problem() {
 p=$(problem)
 if [ -n "$p" ]; then sleep ` + fmt.Sprint(recheck) + `; p=$(problem); fi
 [ -n "$p" ] || exit 0
+[ -e ` + shQuote(installed) + ` ] || exit 0
 msg="Its background service (` + paths.ServiceDisplayName + `) $p. If you didn't do this on purpose, install ABA again: it repairs ABA and keeps your settings. If you can't, ask whoever looks after this ` + "computer" + `."
 echo "` + Message + ` $msg" >&2
 ` + notify + `
