@@ -13,7 +13,7 @@ import (
 // What Setup's command-line options decide isn't asked again in the app's
 // welcome tour; what they leave open is.
 func TestTourLeft(t *testing.T) {
-	all := support{true, true, true, true}
+	all := support{true, true, true}
 	for _, c := range []struct {
 		name string
 		f    installFlags
@@ -21,12 +21,14 @@ func TestTourLeft(t *testing.T) {
 		want []string
 	}{
 		{"nothing given (Setup clicked through)", installFlags{}, all, tour.Items},
-		{"phone given", installFlags{ntfyTopic: "aba-x"}, all, []string{tour.Clipboard, tour.Miners, tour.Undo, tour.NetShield, tour.Updates}},
-		{"one trap given", installFlags{setMiners: true}, all, []string{tour.Phone, tour.Clipboard, tour.Undo, tour.NetShield, tour.Updates}},
-		{"traps off is a decision too", installFlags{setClippers: true, setMiners: true, clippers: false}, all, []string{tour.Phone, tour.Undo, tour.NetShield, tour.Updates}},
-		{"undo off is a decision", installFlags{setUndo: true}, all, []string{tour.Phone, tour.Clipboard, tour.Miners, tour.NetShield, tour.Updates}},
-		{"netshield off is a decision", installFlags{netshield: "off"}, all, []string{tour.Phone, tour.Clipboard, tour.Miners, tour.Undo, tour.Updates}},
-		{"updates given", installFlags{setUpdate: true}, all, []string{tour.Phone, tour.Clipboard, tour.Miners, tour.Undo, tour.NetShield}},
+		{"phone given", installFlags{ntfyTopic: "aba-x"}, all, []string{tour.Clipboard, tour.Miners, tour.NetShield, tour.Updates}},
+		{"one trap given", installFlags{setMiners: true}, all, []string{tour.Phone, tour.Clipboard, tour.NetShield, tour.Updates}},
+		{"traps off is a decision too", installFlags{setClippers: true, setMiners: true, clippers: false}, all, []string{tour.Phone, tour.NetShield, tour.Updates}},
+		// Ransomware undo is never asked: turned on in Settings › Undo (or --undo).
+		{"undo is never left to ask", installFlags{}, all, []string{tour.Phone, tour.Clipboard, tour.Miners, tour.NetShield, tour.Updates}},
+		{"undo given changes nothing to ask", installFlags{setUndo: true, undo: true}, all, []string{tour.Phone, tour.Clipboard, tour.Miners, tour.NetShield, tour.Updates}},
+		{"netshield off is a decision", installFlags{netshield: "off"}, all, []string{tour.Phone, tour.Clipboard, tour.Miners, tour.Updates}},
+		{"updates given", installFlags{setUpdate: true}, all, []string{tour.Phone, tour.Clipboard, tour.Miners, tour.NetShield}},
 		{"everything given", installFlags{ntfyTopic: "aba-x", setClippers: true, setMiners: true, setUndo: true, netshield: "default", setUpdate: true}, all, nil},
 		{"what this system lacks isn't asked", installFlags{}, support{}, []string{tour.Phone, tour.Updates}},
 	} {
@@ -40,14 +42,14 @@ func TestTourLeft(t *testing.T) {
 // flags real) parse into what tourLeft reads: a flag counts as decided only
 // when it was given.
 func TestInstallFlagsDecide(t *testing.T) {
-	all := support{true, true, true, true}
+	all := support{true, true, true}
 	for _, c := range []struct {
 		args []string
 		want []string
 	}{
 		{[]string{"--yes", "--keep-settings", "--preset", "balanced", "--learning", "0"}, tour.Items},
 		{[]string{"--yes", "--keep-settings", "--preset", "balanced", "--learning", "0", "--auto-update=false", "--ntfy-topic", "aba-ci", "--miners=true"},
-			[]string{tour.Clipboard, tour.Undo, tour.NetShield}},
+			[]string{tour.Clipboard, tour.NetShield}},
 		{[]string{"--yes", "--clippers=false", "--miners=false", "--undo=false", "--netshield=off", "--auto-update=true", "--ntfy-topic", "x"}, nil},
 	} {
 		var got installFlags

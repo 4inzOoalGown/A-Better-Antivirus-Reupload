@@ -6,8 +6,12 @@ point-in-time copies of the disk (Volume Shadow Copies on Windows, APFS local sn
 ransomware catch it shows exactly which of your files the attack changed and puts them back as they were before it
 started.
 
-It is **off until you turn it on** (it uses disk space): the welcome tour, the "What's new" card after an update,
-Settings › Ransomware undo, `aba undo on`, `aba install --undo`, or the terminal setup ask for it.
+It is **off until you turn it on yourself** (it uses disk space): in the app's **Settings › Undo**, or with `aba undo
+on`. Nothing offers it or turns it on for you (owner decision, 2026-12-01): the welcome tour has no undo step (an
+install whose `welcome-tour.json` still lists `undo` from before has it dropped: never asked, never owed, no
+"Finish setting up" for it), the terminal setup (`aba configure`) doesn't ask, and the "What's new" card after an
+update only says it exists, with one button that opens Settings › Undo (no "Turn on"). For administrators
+scripting installs, `aba install --undo` (Setup's `/UNDO=1`) stays an explicit opt-in.
 
 Code: `internal/undo` (policy, planner, restore, per-system snapshots), `internal/service/undo.go` (schedule,
 pruning, the tripwire on ABA's copies), `internal/cli/undo.go` (`aba undo`), the app's Settings panel and the
@@ -43,27 +47,51 @@ does; ABA's baits do), it only gives a catch a way back.
   deletes, changes or counts as its own a copy it didn't make: System Restore points and other backup programs'
   copies are left exactly as they are. A restore may *read* the others (read-only, harmless) when they hold the
   version from before an attack.
-- **Disk-space cap.** All shadow copies of a volume share one storage area ("shadow storage") with a maximum size.
-  Client Windows doesn't let programs create that area (`AddDiffArea` answers "not implemented"): Windows makes it
-  at the first copy with its own default (10 % in the lab). ABA's cap (10 % of the disk by default) is then applied
-  to its maximum (`FitLimit`):
-  - a smaller maximum (System Restore's own, typically 3-5 %): raised to the cap, because ABA's extra copies would
-    otherwise push System Restore's points out sooner; what it was is remembered;
-  - a larger or unlimited one: left alone (and remembered as it is);
-  - the cap changed later: the maximum ABA set follows it, up or down, but never below what it was before ABA, and
-    never below what the copies hold now (Windows would delete copies to fit, System Restore's too: the lab showed
-    that a resize below the used space deletes copies at once);
-  - someone changed it since ABA set it or looked (an administrator in System Protection, lowering or raising it):
-    it's theirs. ABA marks it so, never changes it again (and never puts it "back"), and `aba doctor` and Settings
-    say so.
-  **Once undo is off and ABA's last copy is gone, or ABA is uninstalled, it's put back** to what it was, unless the
-  copies now hold more than that (then it stays and ABA says so, rather than have Windows delete System Restore
-  points to fit).
-  ABA's cap counts **only ABA's share**: what everyone else's copies (System Restore's) held when ABA had none on
-  that disk is its baseline, and only what's above it counts against the cap, so a big System Restore doesn't
-  starve undo (doctor notes it when System Restore alone takes more than the cap). Over the cap, no new copy is taken
-  and ABA lets go of its own oldest copy at each check (never the newest, never one held for a catch, never anyone
-  else's).
+- **Disk-space cap: 3 % of the disk for ABA's own copies** (choices 2, 3, 5 %). It counts **only ABA's share**:
+  what everyone else's copies (System Restore's) held when ABA had none on that disk is its baseline, and only
+  what's above it counts, so a big System Restore doesn't starve undo (doctor and Settings note it when System
+  Restore alone takes more than the cap). At the cap, no new copy is taken, and over it ABA lets go of its own
+  oldest copy at each check (never the newest, never one held for a catch, never anyone else's). That is what
+  keeps ABA's copies to 3 %, whatever Windows' own limit below is.
+- **Windows' shadow storage limit.** All shadow copies of a volume, System Restore's and ABA's, share one storage
+  area ("shadow storage") with one maximum size, and when it's full **Windows deletes the oldest copies, whoever's
+  they are** (restore points too), and does so at once if the maximum is set below what the copies hold (seen in the
+  lab). So ABA never makes a maximum smaller than what the person, System Restore or Windows had set. What it does
+  (`FitLimit`, at every check while undo is on):
+  - **a maximum already there** (System Restore's own, typically 3-5 %, or one an administrator set): **raised by
+    ABA's cap** (5 % becomes 8 %), so ABA's copies get their own room on top and never push System Restore's points
+    out sooner. What it was is remembered;
+  - **unlimited, or half the disk or more:** left alone (remembered as it is): there's room, and ABA's own pruning
+    keeps its share at the cap. (An unlimited one ABA created counts as larger than any cap: it's lowered only
+    once the copies fit, like any other lowering.);
+  - **none yet:** client Windows doesn't let programs create the area (`AddDiffArea` answers "not implemented"), so
+    Windows makes it at ABA's first copy with its own default (10 % in the lab). That one is ABA's: right after the
+    first copy (when it holds only that copy) it's set to the cap;
+  - **the cap changed later** (or the default went from 10 % to 3 %, see below): the maximum ABA set follows it, up
+    at once, down never below what it was before ABA and only while what the copies hold now is at least half a
+    percent of the disk under the new maximum. Until then it stays as it is and the next check (every 30 minutes)
+    tries again, while ABA's pruning brings its own copies down to the cap. So lowering the cap never makes Windows
+    delete a copy, ABA's or anyone's;
+  - **someone changed it since ABA set it or looked** (an administrator in System Protection, lowering or raising
+    it): it's theirs. ABA marks it so, never changes it again (and never puts it "back"), and `aba doctor` and
+    Settings say so.
+  - **ABA's state can't be read or saved** (a scanner holding `state.json`): nothing changes that check. The record
+    of what the maximum was before ABA is saved *before* the maximum is changed, and if Windows refuses the change
+    the record goes back; so ABA never takes the maximum it set itself for the person's own.
+  **Once undo is off and ABA's last copy on that disk is gone, or ABA is uninstalled, it's put back** to what it
+  was. Not while ABA's copies are still there (turned off, they stay up to "keep"): putting it back then would leave
+  them pushing System Restore's points out. The service puts it back at its first check after the last one goes.
+  And only if what the copies left hold is at least half a percent of the disk under it; else it stays and ABA
+  says so, rather than have Windows delete System Restore points to fit. A maximum ABA created or left alone has
+  nothing to put back.
+- **From the old 10 % default** (before 2026-12-01; only test machines had undo then): a config that never chose a
+  cap gets 3 % from the next start. ABA stops taking copies while its share is over 3 % and lets go of its own
+  oldest one per check (one at a time; copies also age out after 3 days); the maximum it had raised comes down to
+  what it was before plus 3 %, or to 3 % where ABA created it, once the copies fit under that with room to spare,
+  never sooner. Nothing of System Restore's is touched. A cap chosen explicitly then (`--cap 10`, `15`, `20`) is
+  kept as it is, though no longer offered (Settings › Undo shows it as one more choice, "10 % (your earlier
+  choice)", until another is picked). A maximum the old rule left alone because it was already above the cap (an
+  administrator's 12 %) is now raised by the cap like any other (12 % becomes 15 %), and put back to 12 % later.
 - **Free-space floor.** No new copy while less than 10 % of the disk is free; ABA lets go of its own oldest copies
   first. (Windows also drops the oldest copies by itself when the storage area can't grow.)
 - **At most 32 of ABA's copies per disk.** Windows keeps at most 64 copies per volume and drops the oldest
@@ -83,8 +111,9 @@ does; ABA's baits do), it only gives a catch a way back.
   them).
 - **macOS deletes local snapshots after 24 hours, and sooner when space runs low**, whoever made them. So on a Mac,
   "keep" is at most a day: a Mac must be restored within a day of a catch. ABA doesn't take a copy while less than
-  10 % of the disk is free. APFS doesn't say how much a snapshot holds, so there is no ABA-side size cap on a Mac:
-  macOS's own thinning is the cap.
+  10 % of the disk is free. APFS doesn't say how much a snapshot holds, and macOS gives no per-program limit for
+  local snapshots, so **the disk-space cap doesn't apply on a Mac** (Settings › Undo doesn't show it; `--cap` is
+  ignored there): macOS's own thinning is the cap (a day, and sooner when space runs low).
 - To read one, ABA mounts it read-only (`mount_apfs -o rdonly,nobrowse -s <snapshot>`) in a private folder of
   its own, and unmounts it after.
 
@@ -100,13 +129,20 @@ The app and `aba undo` say "not available on Linux" with that reason.
 
 ## When copies are taken (defaults, all settings)
 
-| setting | default (proposed) | choices | CLI |
+| setting | default | choices | CLI |
 |---|---|---|---|
-| on/off | **off** until you choose | | `aba undo on` / `off` |
+| on/off | **off** until you turn it on (Settings › Undo) | | `aba undo on` / `off` |
 | a copy every | **4 hours** while the computer is on | 2, 4, 8, 24 h | `--every 4h` |
 | keep copies for | **3 days** (Mac: 1 day, macOS's limit) | 1, 3, 7 days | `--keep 3d` |
-| disk space at most | **10 %** of the disk (Windows) | 5, 10, 15, 20 % | `--cap 10` |
+| disk space at most | **3 %** of the disk for ABA's copies (Windows; a Mac has none, see above) | 2, 3, 5 % | `--cap 3` |
 | free-space floor | **10 %** of the disk free (no new copy below it) | fixed | |
+
+3 % (owner decision 2026-12-01: 10 % was far too much) still fits the other defaults: copies are copy-on-write, so
+together they hold about what changed on the disk since the oldest one, not 18 whole disks. A disk where a couple
+of GB change a day holds 3 days of copies in about 6 GB, under 3 % of a 256 GB disk (7.7 GB). On a disk that
+changes more (a big Windows update, a game download), ABA lets go of its oldest copies first, so fewer days are
+kept while the newest copies, the ones a restore needs most, stay; nothing else changes. If someone wants more
+days, 5 % is a click away.
 
 - One is taken right after turning it on, and at service start when the newest is older than the interval.
 - **After a catch of a stealer or loader** (a critical catch of a reader, a clipper or a miner), one more, at once
@@ -120,7 +156,8 @@ The app and `aba undo` say "not available on Linux" with that reason.
 - **Not "just before the freeze":** ABA doesn't know ransomware is coming before it touches a bait, and a copy takes
   a second or more; any copy taken at the catch is after the damage.
 - **Turned off** (the app, `aba undo off`, Setup's `/UNDO=0`), ABA takes no new copies, and **its copies stay until
-  they're older than "keep"**, when the service lets them go: whatever turns undo off (a program clicking in the
+  they're older than "keep"** (and Windows' shadow storage limit stays where ABA set it until the last is gone),
+  when the service lets them go: whatever turns undo off (a program clicking in the
   app) can't take the copies with it. The service says once that undo went off, as a warning on the desktop and
   the phone. Only `aba uninstall`, or `aba undo off --delete-copies` typed at a terminal (it asks first), deletes them
   at once.
@@ -199,7 +236,7 @@ CLI:
 
 ```
 aba undo                         on or off, the copies, space used
-aba undo on [--every 4h] [--keep 3d] [--cap 10]
+aba undo on [--every 4h] [--keep 3d] [--cap 3]
 aba undo off                     stop; ABA's copies age out (--delete-copies: delete them now, asks first)
 aba undo now                     take a copy now
 aba undo list                    every copy on this computer (ABA's and the system's)
@@ -246,9 +283,12 @@ On a Mac, macOS deleting snapshots after a day or under low space is normal, so 
 
 - **Unit tests** (`internal/undo`): the policy (due, prune by age/count/cap/floor/clock, holds), the limit
   (`FitLimit`, `LimitBack`), the planner (every case above on two real folders), the restore (exact bytes and
-  times, renames, conflicts, a folder turned into a link, a renamed bait never read). Setup's question, the tour
-  item, the What's new item, the app's actions (`internal/appapi` parity) and the page (`cmd/aba-app/uitest/
-  undo.test.mjs`: Settings › Undo, the report's Undo the damage, hostile file names as text).
+  times, renames, conflicts, a folder turned into a link, a renamed bait never read), the cap's default and the
+  move from 10 % (`TestCapLoweredFromTheOldDefault`). That nothing offers it: no tour item (`internal/tour`, an old
+  "undo" dropped), no setup question (`internal/ui`), the What's new item only opens Settings
+  (`internal/whatsnew`). The app's actions (`internal/appapi` parity) and the page (`cmd/aba-app/uitest/
+  undo.test.mjs`: Settings › Undo, no tour step, the report's Undo the damage, hostile file names as text;
+  `whatsnew.test.mjs`: the card's button opens Settings › Undo and turns nothing on).
 - **CI** (Windows runner, elevated): `TestLabShadowCopies` makes, reads and deletes a real shadow copy and checks no
   other copy changed.
 - **VMs** with a harmless ransomware simulator (kept in the lab, not in ABA: AES-CTR with a published key, four

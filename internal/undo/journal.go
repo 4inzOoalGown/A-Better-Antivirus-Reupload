@@ -101,7 +101,7 @@ func Reconcile(sys System) []string {
 	if len(live) == 0 {
 		return nil
 	}
-	st, err := config.LoadState()
+	st, err := loadState()
 	if err != nil {
 		return nil
 	}

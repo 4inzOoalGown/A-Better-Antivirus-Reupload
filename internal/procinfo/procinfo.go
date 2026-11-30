@@ -32,6 +32,9 @@ type Parent struct {
 	Image       string `json:"image,omitempty"`
 	CommandLine string `json:"commandLine,omitempty"`
 	Exited      bool   `json:"exited,omitempty"`
+	// Signer is who vouches for its file, when the signature is valid
+	// (filled in while the caught program is frozen; "" otherwise).
+	Signer string `json:"signer,omitempty"`
 }
 
 // ParentChain walks up to depth ancestors, stopping at PID reuse.

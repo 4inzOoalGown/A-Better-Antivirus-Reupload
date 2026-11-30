@@ -28,6 +28,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/detect"
 	"github.com/vulnix0x4/a-better-antivirus/internal/engine"
+	"github.com/vulnix0x4/a-better-antivirus/internal/hosted"
 	"github.com/vulnix0x4/a-better-antivirus/internal/logx"
 	"github.com/vulnix0x4/a-better-antivirus/internal/netguard"
 	"github.com/vulnix0x4/a-better-antivirus/internal/netrec"
@@ -36,6 +37,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
 	"github.com/vulnix0x4/a-better-antivirus/internal/recorder"
+	"github.com/vulnix0x4/a-better-antivirus/internal/safefile"
 	"github.com/vulnix0x4/a-better-antivirus/internal/session"
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
 	"github.com/vulnix0x4/a-better-antivirus/internal/undo"
@@ -903,3 +905,13 @@ type formerCopy struct {
 	where  string // its path now ("" if it's gone)
 	exists bool   // false: deleted for good
 }
+
+func (s *server) Resolve(image, cmdline, cwd, sid string) *hosted.Target {
+	return hosted.Machine(image, cmdline, cwd, sid, true)
+}
+
+func (s *server) Examine(p string, o safefile.Options) safefile.Facts { return safefile.Look(p, o) }
+
+func (s *server) Modules(pid uint32) ([]string, bool) { return procinfo.Modules(pid) }
+
+func (s *server) FileID(p string) (string, bool) { return safefile.ID(p) }

@@ -15,7 +15,7 @@ command line (where any program on the PC can read them).
 |---|---|---|---|
 | `aba`, `aba status`, `status --once` | `Snapshot()` | | the Home screen is the dashboard |
 | `aba alerts`, `alerts --all` | `History()` (the newest 500) | | |
-| `aba alerts show <id>` | `Alert(id)` | | |
+| `aba alerts show <id>` | `Alert(id)` | | what a host program ran (`program.payload`), what it had loaded (`program.modules`), the chain that started it (`program.startChain`); `--json`: the whole alert |
 | `aba alerts json <id>` | | `alert-json` (id) | details: the alert file as is (for "Copy raw") |
 | `aba test` | | `test` | progress via `Progress()` |
 | `aba doctor` | | `doctor` | details: `{checks}`; a check, so an Act (it looks at the service, Windows auditing, every bait file's metadata) rather than a read on every refresh |
@@ -74,7 +74,7 @@ command line (where any program on the PC can read them).
 | `aba netshield pause [minutes/off]` | `Settings().netshield.pausedUntil` | `netshield-pause` (arg `1`–`1440` or `off`) | |
 | `aba netshield update` | `Settings().netshield.lists[].updated` | `netshield-update` | |
 | `aba netshield forget` | | `netshield-forget` | clears the recent blocks |
-| `aba undo`, `undo on/off`, setup's "Keep copies of your files, to undo ransomware?" | `Settings().undo`, `Snapshot().traps.undo` | `undo` (`on`/`off`) | Settings › Undo; docs/ransomware-undo.md |
+| `aba undo`, `undo on/off`, `aba install --undo` (Setup's `/UNDO=1`) | `Settings().undo`, `Snapshot().traps.undo` | `undo` (`on`/`off`) | Settings › Undo only (never offered by setup, the welcome tour or What's new); docs/ransomware-undo.md |
 | `aba undo now` | `Settings().undo.newest` | `undo-now` | |
 | `aba undo set --every/--keep/--cap` | `Settings().undo.everyHours`, `.keepDays`, `.capPercent` | `undo-every` / `undo-keep` / `undo-cap` | |
 | `aba undo preview <alert>` | `Alert().undo` | `undo-preview` (id: the alert) | the report's "Undo the damage" |

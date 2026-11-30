@@ -33,7 +33,49 @@
       "url": "javascript:alert(3)//https://example.com/\"\u003e\u003cb\u003ebold\u003c/b\u003e",
       "referrer": "https://discord.com/channels/@me",
       "line": "Downloaded from javascript:alert(3)//https://example.com/\"\u003e\u003cb\u003ebold\u003c/b\u003e (NitroGen-Free.exe)"
-    }
+    },
+    "startChain": "\u003cmarquee\u003e‹U+202E›.exe → explorer.exe (pid 5124) → \u003cimg src=x onerror=alert(1)\u003e.exe",
+    "startSteps": [
+      {
+        "name": "\u003cmarquee\u003e‹U+202E›.exe"
+      },
+      {
+        "name": "explorer.exe",
+        "pid": 5124
+      },
+      {
+        "name": "\u003cimg src=x onerror=alert(1)\u003e.exe"
+      }
+    ],
+    "payload": {
+      "kind": "dll",
+      "label": "Ran this DLL",
+      "line": "Ran this DLL: C:\\Users\\sam\\AppData\\Local\\Temp\\‹U+202E›\u003csvg onload=alert(8)\u003e.dll, function \"\u003e\u003cimg src=x onerror=alert(9)\u003e (signed by Evil \u003cb\u003eCorp\u003c/b\u003e)",
+      "path": "C:\\Users\\sam\\AppData\\Local\\Temp\\‹U+202E›\u003csvg onload=alert(8)\u003e.dll",
+      "entry": "\"\u003e\u003cimg src=x onerror=alert(9)\u003e",
+      "signed": true,
+      "signer": "Evil \u003cb\u003eCorp\u003c/b\u003e",
+      "signature": "signed by Evil \u003cb\u003eCorp\u003c/b\u003e"
+    },
+    "modules": [
+      {
+        "path": "C:\\Users\\sam\\AppData\\Local\\Temp\\‹U+200B›\u003cscript\u003ealert(10)\u003c/script\u003e.dll",
+        "signed": false,
+        "signature": "not signed",
+        "sha256": "\u003ci\u003ex\u003c/i\u003e"
+      }
+    ],
+    "security": [
+      "Started by \u003cmarquee\u003e‹U+202E›.exe, which is signed by AO Kaspersky Lab (Kaspersky, a security company). Security programs sometimes open files like this while they scan them. But a signed program can also be made to run someone else's code, so ABA didn't let it go for that: you decide."
+    ],
+    "securityNotes": [
+      {
+        "of": "parent",
+        "name": "\u003cmarquee\u003e‹U+202E›.exe",
+        "signer": "AO Kaspersky Lab",
+        "vendor": "Kaspersky"
+      }
+    ]
   },
   "baits": [
     {
@@ -427,7 +469,11 @@
           "Signature: unsigned",
           "Fingerprint (SHA-256): 9f2c41d077ab03e5c1b6f28e4d9a0c73b5e18d2f6a4c90b7e3d1f5a8c2b6e41b",
           "Downloaded from: javascript:alert(3)//https://example.com/\"\u003e\u003cb\u003ebold\u003c/b\u003e (NitroGen-Free.exe)",
-          "Started by: explorer.exe (pid 5124)",
+          "Ran this DLL: C:\\Users\\sam\\AppData\\Local\\Temp\\\"‹U+202E›\u003csvg onload=alert(8)\u003e.dll\", function \"\u003e\u003cimg src=x onerror=alert(9)\u003e (signed by Evil \u003cb\u003eCorp\u003c/b\u003e)",
+          "Started by: \u003cmarquee\u003e‹U+202E›.exe → explorer.exe (pid 5124) → \u003cimg src=x onerror=alert(1)\u003e.exe",
+          "Started by \u003cmarquee\u003e‹U+202E›.exe, which is signed by AO Kaspersky Lab (Kaspersky, a security company). Security programs sometimes open files like this while they scan them. But a signed program can also be made to run someone else's code, so ABA didn't let it go for that: you decide.",
+          "Other add-ons (DLLs) it had loaded, not Windows' own:",
+          "  C:\\Users\\sam\\AppData\\Local\\Temp\\\"‹U+200B›\u003cscript\u003ealert(10)\u003c\"/script\u003e.dll  not signed  SHA-256 \u003ci\u003ex\u003c/i\u003e",
           "Command line: \"\u003cscript\u003ealert('cmd')\u003c/script\u003e\" --x=\"\u003c/textarea\u003e\u003csvg onload=alert(2)\u003e\"",
           "Ran as: DESKTOP-4K2\\sam"
         ]
