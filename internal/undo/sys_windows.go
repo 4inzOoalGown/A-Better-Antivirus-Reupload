@@ -362,8 +362,11 @@ func (sysWindows) Gone(c Copy) bool {
 		return false
 	}
 	_, err = windows.GetFileAttributes(p)
+	// A deleted copy's device answers "not ready" for a while, then
+	// "not found". (Vanished asks the shadow copy service before it alarms.)
 	return errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) ||
-		errors.Is(err, windows.ERROR_INVALID_NAME) || errors.Is(err, windows.ERROR_BAD_PATHNAME)
+		errors.Is(err, windows.ERROR_INVALID_NAME) || errors.Is(err, windows.ERROR_BAD_PATHNAME) ||
+		errors.Is(err, windows.ERROR_NOT_READY)
 }
 
 type winReader struct {
@@ -496,10 +499,10 @@ func (sysWindows) Limit(volume string, want int64) (*config.UndoStorage, error) 
 		vol, _ := windows.UTF16PtrFromString(volume)
 		switch {
 		case !found:
-			if _, err := diff.call(diffAddDiffArea, uintptr(unsafe.Pointer(vol)), uintptr(unsafe.Pointer(vol)), uintptr(want)); err != nil {
-				return err
-			}
-			ch = &config.UndoStorage{Volume: volume, Before: 0, Created: true, Set: want}
+			// None yet: Windows makes it with its own default at the first
+			// copy (adding one isn't open to programs on client Windows), and
+			// ABA raises it after.
+			return nil
 		case max == vssAssocNoMaxSpace || max >= want:
 			return nil // as big already: left alone
 		default:
@@ -553,4 +556,21 @@ func ServiceProblem() string {
 		return "Windows' Volume Shadow Copy service is disabled (Services, \"Volume Shadow Copy\": set it to Manual)"
 	}
 	return ""
+}
+
+// DiskName is how people know a disk ("C:").
+func DiskName(volume string) string {
+	p, err := windows.UTF16PtrFromString(volume)
+	if err != nil {
+		return volume
+	}
+	buf := make([]uint16, 512)
+	var n uint32
+	if windows.GetVolumePathNamesForVolumeName(p, &buf[0], uint32(len(buf)), &n) != nil {
+		return volume
+	}
+	if name := windows.UTF16ToString(buf); name != "" {
+		return strings.TrimSuffix(name, `\`)
+	}
+	return volume
 }

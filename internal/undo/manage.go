@@ -91,28 +91,46 @@ func Take(sys System, cfg *config.Config, now time.Time) (made []Copy, skipped [
 			skipped = append(skipped, why)
 			continue
 		}
-		// The shadow storage limit first (Windows): at least the cap.
-		if want := sp.Total / 100 * int64(p.CapPercent); want > 0 {
+		// The shadow storage limit (Windows): at least the cap. There may be
+		// no shadow storage yet: Windows makes it at the first copy, and
+		// it's raised after that.
+		want := sp.Total / 100 * int64(p.CapPercent)
+		noStorage := sp.Known && sp.Max == 0
+		limit := func(created bool) bool {
+			if want <= 0 {
+				return true
+			}
 			ch, err := sys.Limit(v, want)
 			if err != nil {
 				errs = append(errs, "setting the space limit: "+err.Error())
-				continue
+				return false
 			}
-			if ch != nil {
-				update(func(u *config.UndoState) {
-					for _, s := range u.Storage {
-						if strings.EqualFold(s.Volume, ch.Volume) {
-							return // the first one is what it was before ABA
-						}
+			update(func(u *config.UndoState) {
+				for _, s := range u.Storage {
+					if strings.EqualFold(s.Volume, v) {
+						return // the first one is what it was before ABA
 					}
+				}
+				switch {
+				case ch != nil:
+					ch.Created = ch.Created || created
 					u.Storage = append(u.Storage, *ch)
-				})
-			}
+				case created:
+					u.Storage = append(u.Storage, config.UndoStorage{Volume: v, Created: true})
+				}
+			})
+			return true
+		}
+		if !noStorage && !limit(false) {
+			continue
 		}
 		c, err := sys.Create(v)
 		if err != nil {
 			errs = append(errs, err.Error())
 			continue
+		}
+		if noStorage {
+			limit(true)
 		}
 		c.Ours, c.Kind = true, "ABA"
 		if err := update(func(u *config.UndoState) {
@@ -206,6 +224,32 @@ func Vanished(sys System, cfg *config.Config) (gone []config.UndoCopy, evicted b
 			gone = append(gone, c)
 		}
 	}
+	if len(gone) == 0 {
+		return nil, false
+	}
+	// Asked properly (the cheap look can be wrong): only what the system
+	// no longer lists is gone.
+	listed := map[string]bool{}
+	vols := map[string]bool{}
+	for _, g := range gone {
+		vols[g.Volume] = true
+	}
+	for v := range vols {
+		cs, err := sys.List(v)
+		if err != nil {
+			return nil, false
+		}
+		for _, c := range cs {
+			listed[strings.ToLower(c.ID)] = true
+		}
+	}
+	var really []config.UndoCopy
+	for _, g := range gone {
+		if !listed[strings.ToLower(g.ID)] {
+			really = append(really, g)
+		}
+	}
+	gone = really
 	if len(gone) == 0 {
 		return nil, false
 	}
@@ -358,6 +402,15 @@ func Window(a *alerts.Alert, now time.Time) (from, to time.Time, stopped, known 
 			to, stopped = r.Time, true
 		}
 	}
+	if !stopped && a.Process != nil && a.Process.Exited {
+		// It had finished when ABA looked: nothing of it runs on.
+		to, stopped = a.Time, true
+		for _, b := range a.Baits {
+			if b.Time.After(to) {
+				to = b.Time
+			}
+		}
+	}
 	if !stopped {
 		to = now
 	}
@@ -372,9 +425,25 @@ func Window(a *alerts.Alert, now time.Time) (from, to time.Time, stopped, known 
 	return from, to, stopped, known
 }
 
-// Ransomware reports whether an alert is a ransomware or wiper catch.
+// Ransomware reports whether an alert is a ransomware or wiper catch (it
+// went to overwrite or delete baits).
 func Ransomware(a *alerts.Alert) bool {
 	return !a.Test && (a.Kind == alerts.KindWrite || a.Kind == alerts.KindDelete) && a.Tier == config.TierCritical
+}
+
+// Offer reports whether undo has something to say about an alert: a
+// critical catch of a program that went at files. Ransomware usually reads
+// a file before it rewrites it, so it's mostly caught as a reader (a
+// "stealer"): what it changed before that shows only in the preview.
+func Offer(a *alerts.Alert) bool {
+	if a.Test || a.Tier != config.TierCritical || a.Process == nil {
+		return false
+	}
+	switch a.Kind {
+	case alerts.KindRead, alerts.KindWrite, alerts.KindDelete:
+		return true
+	}
+	return false
 }
 
 // Choose is the copy to restore volume from: the newest taken before
@@ -460,9 +529,6 @@ func PlanFor(sys System, cfg *config.Config, st *config.State, req Request) (*Pl
 		}
 		if !stopped {
 			p.Notes = append(p.Notes, a.ExeName()+" wasn't stopped: end it first (Kill it), or it can damage the files again.")
-		}
-		if !Ransomware(a) {
-			p.Notes = append(p.Notes, "This catch isn't one of ransomware: only files that changed while it ran and look scrambled are restored.")
 		}
 	}
 	// Each root's copy, chosen up front.

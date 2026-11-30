@@ -77,6 +77,15 @@ const (
 	ActNetShieldPause   = "netshield-pause"   // arg: minutes (1-1440) or off
 	ActNetShieldUpdate  = "netshield-update"  // fetch the lists now
 	ActNetShieldForget  = "netshield-forget"  // clear the recent blocks
+
+	// Ransomware undo (docs/ransomware-undo.md).
+	ActUndo        = "undo"         // arg on/off (off deletes ABA's copies)
+	ActUndoNow     = "undo-now"     // take a copy now
+	ActUndoEvery   = "undo-every"   // arg: hours (2, 4, 8, 24)
+	ActUndoKeep    = "undo-keep"    // arg: days (1, 3, 7)
+	ActUndoCap     = "undo-cap"     // arg: percent of the disk (5, 10, 15, 20)
+	ActUndoPreview = "undo-preview" // id: an alert; the dry run (details: undo.Plan)
+	ActUndoRestore = "undo-restore" // id: an alert; arg "" or "unsure" (also the files that don't look encrypted)
 )
 
 var (
@@ -231,6 +240,10 @@ func timeout(kind string) time.Duration {
 		return 5 * time.Minute
 	case ActNetShieldUpdate:
 		return 11 * time.Minute
+	case ActUndo, ActUndoNow, ActUndoPreview:
+		return 10 * time.Minute
+	case ActUndoRestore:
+		return 2 * time.Hour
 	}
 	return 2 * time.Minute
 }

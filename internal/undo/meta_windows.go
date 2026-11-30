@@ -20,6 +20,9 @@ var skipTop = []string{"AppData"}
 
 const MaxKeep = 0
 
+// listBuf is the buffer a folder is listed through.
+var listBuf = 16 << 10
+
 // File attributes that mean "never touch it".
 const (
 	attrSystem         = 0x4
@@ -57,7 +60,9 @@ func listDir(dir string) ([]Meta, error) {
 	}
 	defer windows.CloseHandle(h)
 	var out []Meta
-	buf := make([]byte, 64<<10)
+	// 8-byte aligned, as the call wants.
+	words := make([]uint64, listBuf/8)
+	buf := unsafe.Slice((*byte)(unsafe.Pointer(&words[0])), listBuf)
 	class := uint32(windows.FileIdBothDirectoryRestartInfo)
 	for {
 		err := windows.GetFileInformationByHandleEx(h, class, &buf[0], uint32(len(buf)))
@@ -155,5 +160,3 @@ func longPath(p string) string {
 	}
 	return `\\?\` + p
 }
-
-var _ = unsafe.Pointer(nil)

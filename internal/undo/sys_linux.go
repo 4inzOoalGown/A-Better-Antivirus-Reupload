@@ -29,3 +29,6 @@ func (sysLinux) Unlimit(config.UndoStorage) error                 { return errLi
 
 // ServiceProblem: nothing the system needs is switched off ("").
 func ServiceProblem() string { return "" }
+
+// DiskName is how people know a disk.
+func DiskName(v string) string { return v }

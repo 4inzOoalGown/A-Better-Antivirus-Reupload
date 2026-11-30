@@ -1,6 +1,9 @@
 package undo
 
 import (
+	"unsafe"
+
+	"golang.org/x/sys/windows"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,6 +42,19 @@ func TestLabShadowCopies(t *testing.T) {
 	}
 	ch, err := sys.Limit(vol, sp.Total/10)
 	t.Logf("limit: %+v err %v", ch, err)
+	if os.Getenv("ABA_UNDO_LAB_CHANGE") == "1" {
+		err := withCOM(func() error {
+			diff, err := diffMgmt()
+			if err != nil {
+				return err
+			}
+			defer diff.release()
+			vp, _ := windows.UTF16PtrFromString(vol)
+			_, err = diff.call(diffChangeDiffAreaMaximumSize, uintptr(unsafe.Pointer(vp)), uintptr(unsafe.Pointer(vp)), uintptr(sp.Total/10))
+			return err
+		})
+		t.Logf("change without an association: %v", err)
+	}
 	sp2, _ := sys.Space(vol)
 	t.Logf("space after limit: %+v", sp2)
 	start := time.Now()
@@ -81,6 +97,15 @@ func TestLabShadowCopies(t *testing.T) {
 	if string(b[:n]) != "before the copy" {
 		t.Fatalf("copy has %q", b[:n])
 	}
+	if ms, err := listDir(dir); err != nil || len(ms) == 0 {
+		t.Errorf("listing the live folder: %v %v", ms, err)
+	}
+	for _, n := range []int{4096, 16 << 10, 64 << 10} {
+		listBuf = n
+		ms, err := listDir(rd.Path(dir))
+		t.Logf("buffer %d: %d entries, err %v", n, len(ms), err)
+	}
+	listBuf = 16 << 10
 	ms, err := listDir(rd.Path(dir))
 	if err != nil || len(ms) == 0 {
 		t.Fatalf("listing in the copy: %v %v", ms, err)
@@ -104,7 +129,9 @@ func TestLabShadowCopies(t *testing.T) {
 		time.Sleep(250 * time.Millisecond)
 	}
 	if !sys.Gone(c) {
-		t.Error("still there after delete")
+		p, _ := windows.UTF16PtrFromString(c.Device + `\`)
+		a, err := windows.GetFileAttributes(p)
+		t.Errorf("still there after delete: attrs %x err %v (%d)", a, err, err)
 	}
 	after, _ := sys.List(vol)
 	if len(after) != len(others) {
@@ -125,4 +152,9 @@ func TestLabShadowCopies(t *testing.T) {
 		t.Logf("space after unlimit: %+v", sp4)
 	}
 	t.Logf("service problem: %q", ServiceProblem())
+	if os.Getenv("ABA_UNDO_LAB_CLEAN") == "1" {
+		for _, o := range others {
+			t.Logf("deleting the lab's own leftover %s: %v", o.ID, sys.Delete(o))
+		}
+	}
 }
