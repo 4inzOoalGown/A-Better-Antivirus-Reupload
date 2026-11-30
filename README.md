@@ -255,6 +255,8 @@ aba export-ioc <id>   a local file to share if you want: the program's fingerpri
                       Nothing of yours, and nothing is uploaded.
 ```
 
+**Shut the thief's mailbox down.** When the stealer was sending to a Discord webhook, the app's report has **Shut down this webhook** (`aba ioc webhook-delete <id> <n>`): Discord lets whoever has a webhook's address delete it, so one request (nothing of yours in it, only when you click) stops that thief receiving anything there, from every PC it's on. A Telegram bot can only be shut down by Telegram: **Report this bot** (`aba ioc bot-report <id> <n>`) writes the email for Telegram's abuse desk for you to send; ABA never uses the bot's key. The report's "Do these now" steps can be ticked off (`aba alerts done <id> <n>`), and **Replant** (`aba bait replant <id>`) plants a bait again with fresh fake passwords after a catch.
+
 Before anything can end the program, an **evidence folder** only administrators can read is saved: the findings, a copy of the program, copies of what it staged, and a copy of its memory. Those last two hold whatever it collected, which may be your own passwords and cookies; the folder says so, and `export-ioc` leaves them out. `aba kill` waits for it. All the evidence folders together are kept to 2 GB: when there's more, the oldest lose their big parts (the memory copy first) and keep their findings.
 
 How the network record works: on **Windows**, from Windows' own event tracing, no driver: one private trace session (`ABA Network Record`) with three of Windows' providers, filtered by Windows to the few events used: a TCP connection made, TCP or UDP data sent (not what's received, which is most traffic), a process started or exited, and the answers to name lookups (to say `discord.com`, not an address). It keeps a small summary per process (where to, a few bursts of sending each, at most 64 addresses), forgets a process three hours after it exits, and costs well under a tenth of a percent of one processor core (measured during browsing, downloads and a 100 MB upload). It runs while the flight recorder is on (`aba recorder off` stops both). On Linux and macOS there's no network record yet: the autopsy says it can't tell whether anything left.
@@ -290,6 +292,8 @@ NetShield blocks harmful sites for every program on the PC, not only browsers: m
 ## Phone alerts
 
 ntfy (free, no account), Discord webhook, Pushover or email (SMTP with TLS). Secrets are stored DPAPI-encrypted in a file only SYSTEM and Administrators can read. ABA remembers the alert server's IP addresses, so alerts still get out when the PC is isolated and DNS is blocked.
+
+Optional **weekly summary** (off unless you switch it on: Settings › Phone alerts, or `aba phone weekly on`): one short message on Sunday evening, counts only ("All quiet this week: 20 baits armed, 0 catches, NetShield blocked 1,240 unwanted sites"), never a file, a program or a site.
 
 Your phone gets what your PC shows you, from the level you choose (suspicious and critical, by default): anything ABA froze, cut off or popped up about. What the PC only notes quietly (a signed, installed program such as Copilot or Edge reading the password list it sees on your Desktop) stays in `aba alerts` and never goes to the phone, whatever you chose; neither does a program you haven't answered about reading the same bait again within 12 hours.
 
