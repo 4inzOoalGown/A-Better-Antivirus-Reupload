@@ -128,6 +128,7 @@ func Take(sys System, cfg *config.Config, now time.Time) (made []Copy, skipped [
 		}
 		c.Ours, c.Kind = true, "ABA"
 		Logf("ransomware undo: made %s (%s)", c.ID, c.Created.Local().Format(time.DateTime))
+		note("made", config.UndoCopy{ID: c.ID, Volume: c.Volume, Device: c.Device, Created: c.Created})
 		if err := update(func(u *config.UndoState) {
 			u.Copies = append(u.Copies, config.UndoCopy{ID: c.ID, Volume: c.Volume, Device: c.Device, Created: c.Created})
 		}); err != nil {
@@ -269,8 +270,33 @@ func DueNow(sys System, cfg *config.Config, now time.Time) bool {
 	return false
 }
 
+// Refit fits each disk's shadow storage limit to the cap now (after the
+// setting changed; the service does it at every check).
+func Refit(sys System, cfg *config.Config) error {
+	vols, err := Volumes(sys, cfg.User)
+	if err != nil {
+		return err
+	}
+	p := PolicyOf(cfg.Undo)
+	var errs []string
+	for _, v := range vols {
+		sp, err := sys.Space(v)
+		if err != nil {
+			continue
+		}
+		if err := fitLimit(sys, v, sp, sp.Total/100*int64(p.CapPercent), false); err != nil {
+			errs = append(errs, err.Error())
+		}
+	}
+	if len(errs) > 0 {
+		return errors.New(strings.Join(errs, "; "))
+	}
+	return nil
+}
+
 // PruneNow deletes the copies Prune picks, and forgets copies that are gone.
 func PruneNow(sys System, cfg *config.Config, now time.Time) ([]Drop, error) {
+	Refit(sys, cfg)
 	p := PolicyOf(cfg.Undo)
 	own := ownCopies()
 	vols := map[string]bool{}
@@ -288,6 +314,7 @@ func PruneNow(sys System, cfg *config.Config, now time.Time) ([]Drop, error) {
 				update(func(u *config.UndoState) { u.Copies = append(u.Copies, d.Copy) })
 				continue
 			}
+			note("deleted", d.Copy)
 			done = append(done, d)
 		}
 	}
@@ -387,6 +414,9 @@ func Vanished(sys System, cfg *config.Config) (gone []config.UndoCopy, evicted b
 		ids[i] = g.ID
 	}
 	Logf("ransomware undo: gone from the system: %s", strings.Join(ids, ", "))
+	for _, g := range gone {
+		note("gone", g)
+	}
 	// Forgotten and noted in one write; each is told about once.
 	var news []config.UndoCopy
 	update(func(u *config.UndoState) {
@@ -432,6 +462,12 @@ func TurnOff(sys System) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Any copy only the journal still knows is ABA's goes too.
+	if Reconcile(sys) != nil {
+		if st, err = config.LoadState(); err != nil {
+			return nil, err
+		}
+	}
 	if st.Undo == nil {
 		return []string{"there were none"}, nil
 	}
@@ -448,6 +484,7 @@ func TurnOff(sys System) ([]string, error) {
 			failed = append(failed, c)
 			continue
 		}
+		note("deleted", c)
 		n++
 	}
 	if len(failed) > 0 {

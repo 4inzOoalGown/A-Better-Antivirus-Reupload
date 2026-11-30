@@ -83,6 +83,7 @@ func (s *server) undoMaintain() {
 	s.undoMu.Lock()
 	defer s.undoMu.Unlock()
 	sys, now := undo.Sys(), time.Now()
+	undo.Reconcile(sys)
 	s.undoWatchLocked(cfg)
 	if drops, err := undo.PruneNow(sys, cfg, now); err != nil {
 		s.log.Printf("ransomware undo: pruning: %v", err)
