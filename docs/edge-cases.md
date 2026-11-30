@@ -833,3 +833,21 @@ The account items below (A01–A12) are the edge-case view of it.
    *Recommendation: no*: if it was done in Explorer by the account's own
    person, put it back quietly and note it in the app. Deletion by anything
    else still alerts.
+
+## P. The caught program's own files (Windows)
+
+### P01: a program that holds, pads or links its own file
+
+Before its alert, ABA looks at a caught program's file (its signature, its fingerprint, whether it's ABA's own
+program) without following a link, never waiting on an oplock the program holds, and within a time limit
+(internal/safefile, service/filesafety_windows.go). What couldn't be checked is never trusted: a program on another
+computer (a UNC path or a mapped network drive) is taken as unsigned, and a trust rule pinned to a fingerprint never
+matches it; neither does one bigger than 512 MB. Its fingerprint and download mark are added a moment after the
+alert, so the popup and the phone alert don't carry "Downloaded from"; the app and the report do.
+
+### P02: a copy of ABA's program running something else (process herpaderping, ghosting)
+
+"Is this ABA's own program?" compares the file on disk (its identity, then its size and SHA-256), not the image the
+process is running. A process created from a file that was then overwritten with a copy of aba.exe would be taken for
+ABA's own tool if it runs as administrator. This only matters for an attacker who already has administrator rights;
+a check of the running image against the file (reading its in-memory headers) is a possible follow-up.

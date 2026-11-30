@@ -12,7 +12,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/classify"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
-	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
+	"github.com/vulnix0x4/a-better-antivirus/internal/safefile"
 )
 
 // Suspects lists the programs in this session that a clipper Windows can't
@@ -46,7 +46,9 @@ func Suspects() []uint32 {
 		if err != nil || img == "" || paths.Same(img, self) || cls.ProtectedProcess(img) {
 			continue
 		}
-		sig := provenance.Verify(img)
+		// (Safely and briefly: a clipper holding its own file can't hold
+		// the list up. Unknown counts as unsigned: it's paused, that's all.)
+		sig := safefile.Signature(img, 2*time.Second)
 		switch {
 		case !sig.Valid:
 			unsigned = append(unsigned, pid)

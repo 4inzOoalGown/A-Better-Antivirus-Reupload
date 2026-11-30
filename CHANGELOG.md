@@ -10,8 +10,12 @@
   fingerprint are read after the alert. A program that held its own file used to stop its alert (or its freeze)
   for good; one padded to 1.5 GB used to get 6-7 seconds before the freeze, now about 0.1 s like any other.
 - The autopsy and "Kill it" read the program's files the same way, so a held file can't make them wait.
-- Sideloading is judged from the DLLs Windows says are loaded, not the program's own list; a DLL from its folder
-  that couldn't be checked counts against it.
+- Sideloading is judged from the DLLs Windows says are loaded, not the program's own list; only an unsigned DLL
+  from its folder counts against it (one that couldn't be checked in time is mentioned, not held against a genuine
+  app).
+- A program on another computer (a UNC path, a mapped network drive) is now always taken as unsigned before its
+  alert, and trust rules pinned to a fingerprint don't match it. The popup and phone alert no longer say where the
+  program was downloaded from (that's read after the alert); the app and the report show it.
 
 **What a caught Windows host program really ran (#78)**
 

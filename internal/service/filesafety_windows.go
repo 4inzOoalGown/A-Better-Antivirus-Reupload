@@ -25,6 +25,7 @@ import (
 
 const (
 	verifyWait = 5 * time.Second
+	statWait   = 2 * time.Second
 	hashWait   = 4 * time.Second
 	// maxHash: a bigger program isn't fingerprinted before the alert (a
 	// padded stealer can be gigabytes): no trust rule pinned to a hash
@@ -34,9 +35,9 @@ const (
 	// (it's taken as unsigned).
 	maxVerify = 512 << 20
 	factsFor  = 2 * time.Minute // what's found is reused that long, per file identity
-	// sideLoad*: listing what a program loaded and checking the DLLs from
-	// its own folder, before its verdict.
-	sideLoadList  = 300 * time.Millisecond
+	// sideLoadCheck: checking the DLLs from a program's own folder, before
+	// its verdict (it's frozen by then; listing them takes procinfo's usual
+	// bound).
 	sideLoadCheck = 3 * time.Second
 )
 
@@ -49,54 +50,33 @@ type fileFacts struct {
 var (
 	factsMu sync.Mutex
 	facts   = map[string]*fileFacts{}
-
-	selfOnce             sync.Once
-	selfID, cliID        string
-	selfSize, cliSize    int64
-	selfHash, cliHashSum string
 )
 
-// within runs fn, giving up after d (a stuck system call is left to finish
-// on its own). ok is false when it gave up.
-func within(d time.Duration, fn func()) bool {
-	done := make(chan struct{})
-	go func() {
-		defer func() {
-			recover()
-			close(done)
-		}()
-		fn()
-	}()
-	select {
-	case <-done:
-		return true
-	case <-time.After(d):
-		return false
-	}
+// stat is a file's identity, size and change time (or why it couldn't be
+// reached safely).
+type stat struct {
+	id            string
+	size, changed int64
+	skip          string
 }
 
-// cachedSized is cached, with the file's size.
-func cachedSized(p string) (*fileFacts, int64, string) {
-	f, key, skip := cached(p)
-	if f == nil {
-		return nil, 0, skip
+// statOf is safefile.Stat, bounded.
+func statOf(p string) stat {
+	v, ok := safefile.Bounded(statWait, func() stat {
+		id, size, changed, skip := safefile.Stat(p)
+		return stat{id, size, changed, skip}
+	})
+	if !ok {
+		return stat{skip: "looking at it took too long"}
 	}
-	parts := strings.Split(key, "|")
-	var n int64
-	for _, c := range parts[1] {
-		n = n*10 + int64(c-'0')
-	}
-	return f, n, ""
+	return v
 }
 
-// cached is what's known about the file at p now (nil: nothing, or it
-// can't be reached safely: skip says why), and its key.
-func cached(p string) (f *fileFacts, key, skip string) {
-	id, size, mtime, skip := safefile.Stat(p)
-	if skip != "" {
-		return nil, "", skip
-	}
-	key = id + "|" + itoa(size) + "|" + itoa(mtime)
+// cached is what's known about the file st describes (its identity, size
+// and change time: the change time can't be set back, so a file rewritten
+// in place gets a new entry).
+func cached(st stat) *fileFacts {
+	key := st.id + "|" + itoa(st.size) + "|" + itoa(st.changed)
 	factsMu.Lock()
 	defer factsMu.Unlock()
 	for k, e := range facts {
@@ -104,13 +84,14 @@ func cached(p string) (f *fileFacts, key, skip string) {
 			delete(facts, k)
 		}
 	}
-	if f = facts[key]; f == nil {
+	f := facts[key]
+	if f == nil {
 		f = &fileFacts{at: time.Now()}
 		if len(facts) < 4096 {
 			facts[key] = f
 		}
 	}
-	return f, key, ""
+	return f
 }
 
 func itoa(n int64) string {
@@ -134,15 +115,16 @@ func itoa(n int64) string {
 
 // verifyFile checks p's signature safely, within verifyWait.
 func (s *server) verifyFile(p string) provenance.Result {
-	f, size, skip := cachedSized(p)
+	st := statOf(p)
 	switch {
-	case f == nil:
-		return provenance.Result{Error: "not checked: " + skip}
-	case size > maxVerify:
+	case st.skip != "":
+		return provenance.Result{Unknown: true, Error: "not checked: " + st.skip}
+	case st.size > maxVerify:
 		// Checking a signature means hashing the whole file: a program
 		// padded to gigabytes isn't given the seconds that takes.
 		return provenance.Result{Error: "not checked: too big to check before the alert"}
 	}
+	f := cached(st)
 	factsMu.Lock()
 	if f.sig != nil {
 		r := *f.sig
@@ -150,18 +132,17 @@ func (s *server) verifyFile(p string) provenance.Result {
 		return r
 	}
 	factsMu.Unlock()
-	var r provenance.Result
-	if !within(verifyWait, func() {
-		lf := safefile.Look(p, safefile.Options{NoHash: true})
-		if lf.Signature != nil {
-			r = *lf.Signature
-		} else {
-			r = provenance.Result{Error: "not checked: " + lf.Skip}
-		}
-	}) {
-		return provenance.Result{Error: "not checked: checking it took too long"}
+	lf, ok := safefile.Bounded(verifyWait, func() safefile.Facts { return safefile.Look(p, safefile.Options{NoHash: true}) })
+	switch {
+	case !ok:
+		return provenance.Result{Unknown: true, Error: "not checked: checking it took too long"}
+	case lf.Signature == nil:
+		return provenance.Result{Unknown: true, Error: "not checked: " + lf.Skip}
 	}
-	if !strings.HasPrefix(r.Error, "not checked") {
+	r := *lf.Signature
+	// (Only for the very file that was looked at: one swapped in between
+	// gets its result, not the cache's entry.)
+	if lf.ID == st.id && lf.Size == st.size {
 		factsMu.Lock()
 		f.sig = &r
 		factsMu.Unlock()
@@ -169,13 +150,23 @@ func (s *server) verifyFile(p string) provenance.Result {
 	return r
 }
 
-// hashFile is p's SHA-256 read safely within hashWait ("" otherwise, or
-// when it's bigger than maxHash).
+// lookHash reads p's SHA-256 safely within hashWait ("" if it can't, or
+// it's bigger than maxHash), and the identity and size of what was read.
+func lookHash(p string) safefile.Facts {
+	lf, _ := safefile.Bounded(hashWait, func() safefile.Facts {
+		return safefile.Look(p, safefile.Options{NoSignature: true, MaxHash: maxHash, Deadline: time.Now().Add(hashWait)})
+	})
+	return lf
+}
+
+// hashFile is p's SHA-256 (for trust rules pinned to one file), cached per
+// identity, size and change time.
 func (s *server) hashFile(p string) string {
-	f, _, _ := cached(p)
-	if f == nil {
+	st := statOf(p)
+	if st.skip != "" {
 		return ""
 	}
+	f := cached(st)
 	factsMu.Lock()
 	if f.hash != "" {
 		h := f.hash
@@ -183,57 +174,71 @@ func (s *server) hashFile(p string) string {
 		return h
 	}
 	factsMu.Unlock()
-	var h string
-	if !within(hashWait, func() {
-		h = safefile.Look(p, safefile.Options{NoSignature: true, MaxHash: maxHash, Deadline: time.Now().Add(hashWait)}).SHA256
-	}) {
-		return ""
-	}
-	if h != "" {
+	lf := lookHash(p)
+	if lf.SHA256 != "" && lf.ID == st.id && lf.Size == st.size {
 		factsMu.Lock()
-		f.hash = h
+		f.hash = lf.SHA256
 		factsMu.Unlock()
 	}
-	return h
+	return lf.SHA256
+}
+
+// self is what ABA's own programs are: learnt once it could be (a first
+// try that fails is tried again next time).
+var self struct {
+	sync.Mutex
+	known             bool
+	selfID, cliID     string
+	selfSize, cliSize int64
+	selfHash, cliHash string
+}
+
+func (s *server) ownFiles() (selfID, cliID string, selfSize, cliSize int64, selfHash, cliHash string) {
+	self.Lock()
+	defer self.Unlock()
+	if !self.known {
+		a, b := statOf(s.selfExe), statOf(s.cliExe)
+		ha, hb := lookHash(s.selfExe).SHA256, lookHash(s.cliExe).SHA256
+		self.selfID, self.cliID, self.selfSize, self.cliSize, self.selfHash, self.cliHash = a.id, b.id, a.size, b.size, ha, hb
+		self.known = a.id != "" && ha != "" && (s.cliExe == "" || (b.id != "" && hb != ""))
+	}
+	return self.selfID, self.cliID, self.selfSize, self.cliSize, self.selfHash, self.cliHash
 }
 
 // isSelf: the very file of the service or the installed CLI (by identity),
 // or a copy of either (the same size, then the same SHA-256: `aba test`'s
 // reader is a copy in Temp). A file of another size is never read, so a
 // huge padded program costs nothing here; one that can't be looked at
-// safely in time isn't ABA's.
+// safely in time isn't ABA's. Never cached: a copy could be rewritten in
+// place and its times put back (reading a file of ABA's size is quick).
 func (s *server) isSelf(image string) bool {
-	selfOnce.Do(func() {
-		selfID, selfSize, _, _ = safefile.Stat(s.selfExe)
-		cliID, cliSize, _, _ = safefile.Stat(s.cliExe)
-		selfHash, cliHashSum = s.hashFile(s.selfExe), s.hashFile(s.cliExe)
-	})
-	id, size, _, skip := safefile.Stat(image)
+	selfID, cliID, selfSize, cliSize, selfHash, cliHash := s.ownFiles()
+	st := statOf(image)
 	switch {
-	case skip != "":
+	case st.skip != "":
 		return false
-	case id != "" && (id == selfID || id == cliID):
+	case st.id != "" && (st.id == selfID || st.id == cliID):
 		return true
-	case size != selfSize && size != cliSize:
+	case st.size != selfSize && st.size != cliSize:
 		return false
 	}
-	h := s.hashFile(image)
-	return h != "" && (h == selfHash || h == cliHashSum)
+	lf := lookHash(image)
+	return lf.SHA256 != "" && lf.ID == st.id && (lf.SHA256 == selfHash || lf.SHA256 == cliHash)
 }
 
 // sideLoaded looks for a DLL loaded from the program's own folder (or
 // below it) that isn't validly signed: DLL sideloading, a stealer riding
 // inside a signed program started from a folder it controls. The DLLs are
 // named by Windows (procinfo.Modules), not by the program's own list, and
-// checked safely. It's used to judge the program, so what can't be told
-// counts against it: unsure says why when the list couldn't be finished or
-// a DLL from its folder couldn't be checked (held, behind a link, too slow).
+// checked safely. unsure says why ABA couldn't tell (the list unfinished, a
+// DLL from its folder held, behind a link, too slow): that's said, not held
+// against it (a genuine app on a slow PC); only an unsigned DLL is.
 func (s *server) sideLoaded(pid uint32, image string) (dll, unsure string) {
 	dir := strings.ToLower(filepath.Dir(image)) + `\`
 	if len(dir) < 4 {
 		return "", ""
 	}
-	files, complete := procinfo.ModulesWithin(pid, sideLoadList)
+	files, complete := procinfo.Modules(pid)
 	until := time.Now().Add(sideLoadCheck)
 	for _, f := range files {
 		if !strings.HasPrefix(strings.ToLower(f), dir) || paths.Same(f, image) {

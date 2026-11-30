@@ -555,9 +555,14 @@ func (s *server) baitFor(path string) (bait string, gone bool) {
 	if n == 0 || len(path) < 3 {
 		return "", false
 	}
-	id, ok := paths.FileID(path)
-	if !ok {
+	// (The path is whatever the opener named: its identity is asked the
+	// safe way, through no link and nothing on another computer.)
+	id, _, _, skip := safefile.Stat(path)
+	switch {
+	case skip == safefile.SkipGone:
 		return "", true
+	case skip != "":
+		return "", false // (reached through a link, held, not local: not taken for a bait)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

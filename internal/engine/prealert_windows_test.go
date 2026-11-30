@@ -8,21 +8,32 @@ import (
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
+	"github.com/vulnix0x4/a-better-antivirus/internal/detect"
+	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
 )
 
 // A signed program in a user folder whose loaded DLLs ABA couldn't all
-// check (one held, the list unfinished) is judged as if one were the
-// stealer's: what can't be told counts against it.
-func TestSideloadUnsureIsCritical(t *testing.T) {
+// check (a slow laptop, a cold cache) keeps its verdict, with the reason
+// said: a genuine app reading its own decoy isn't frozen for that.
+func TestSideloadUnsureIsSaidNotHeldAgainst(t *testing.T) {
 	e, f := setup("balanced")
 	img := `C:\Users\bob\Downloads\Setup\VendorUpdater.exe`
 	signed(f, img, "Vendor Inc")
-	f.sideUnsure[100] = "ABA couldn't check version.dll (another program is holding it, so ABA didn't wait for it)"
+	f.sideUnsure[100] = "ABA couldn't check version.dll (reading it took too long)"
 	f.sideDLL[100] = `C:\Users\bob\Downloads\Setup\version.dll`
 	e.HandleAccess(ev(100, img, desktopBait, 1))
 	a := only(f)
-	if a == nil || a.Tier != config.TierCritical || !a.Did(config.ActionFreeze) || !strings.Contains(a.Summary, "couldn't check version.dll") {
+	if a == nil || a.Tier != config.TierWarn || len(f.state.Frozen) != 0 || !strings.Contains(strings.Join(a.Verdict.Reasons, "; "), "couldn't check everything it loaded") {
 		t.Fatalf("%+v", a)
+	}
+	// The genuine app reading its own decoy stays the decoy's owner.
+	e2, f2 := setup("balanced")
+	installed := `C:\Users\bob\AppData\Local\Discord\app-1.0.9172\Discord.exe`
+	signed(f2, installed, "Discord Inc.")
+	f2.sideUnsure[300] = "ABA couldn't finish listing what it had loaded"
+	e2.HandleAccess(ev(300, installed, discordBait, 1))
+	if a := only(f2); len(f2.retired) != 1 || a.Kind != alerts.KindDecoyRetired || a.Tier == config.TierCritical {
+		t.Fatalf("genuine install, unsure: %+v retired=%v", a, f2.retired)
 	}
 }
 
@@ -77,5 +88,22 @@ func TestProcessDetailsReadsNoFile(t *testing.T) {
 	}
 	if p.CommandLine == "" {
 		t.Error("the command line is still read")
+	}
+}
+
+// An administrator's program from a folder only administrators can write
+// to whose signature couldn't be checked in time isn't frozen on the spot
+// for that: the event log judges its read.
+func TestUnknownSignatureInAdminFolderNotFrozenOnTheSpot(t *testing.T) {
+	if !instantJudgesAdmins {
+		t.Skip("the instant path leaves administrators to the event log anyway")
+	}
+	e, f := setup("balanced")
+	img := `C:\Program Files\Vendor\tool.exe`
+	f.images[777] = img
+	f.sigs[img] = provenance.Result{Unknown: true, Error: "not checked: checking it took too long"}
+	ok, why := e.DecideInstantOpWhy(777, desktopBait, detect.OpRead)
+	if ok || !strings.Contains(why, "couldn't be checked in time") {
+		t.Fatalf("froze it: %v %q", ok, why)
 	}
 }

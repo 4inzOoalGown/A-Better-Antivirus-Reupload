@@ -10,9 +10,11 @@ import (
 	"os/exec"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/tailscale/wf"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
+	"github.com/vulnix0x4/a-better-antivirus/internal/safefile"
 	"golang.org/x/sys/windows"
 )
 
@@ -303,31 +305,28 @@ const volumeNameNT = 0x2
 // heuristics flag a program that uses it next to the rest of WFP as one of
 // them (Kaspersky did, on ABA 0.10.0). The result is the same name: the
 // netguard tests compare the two on every Windows test run. The final path
-// also follows 8.3 short names (C:\Users\RUNNER~1\...), links and
-// junctions to the file itself, which is what the running program's name is.
+// also follows 8.3 short names (C:\Users\RUNNER~1\...) to the file
+// itself, which is what the running program's name is. (The kernel's name
+// for a running program has no link in it, so the safe open that refuses
+// links refuses nothing real.)
 func appIDFor(exe string) (string, error) {
-	p, err := windows.UTF16PtrFromString(paths.Long(exe))
-	if err != nil {
-		return "", err
+	// The caught program's own file, named by Windows: opened the safe way
+	// (safefile: a local drive, no link followed, attributes only) and not
+	// for longer than a moment. A program on another computer isn't
+	// opened (Windows would sign in there as this computer).
+	type res struct {
+		name string
+		err  error
 	}
-	// Opened only to ask its name: no read, no write, and never in the way
-	// of anyone else's use of it.
-	h, err := windows.CreateFile(p, windows.FILE_READ_ATTRIBUTES,
-		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
-		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
-	if err != nil {
-		return "", err
+	r, ok := safefile.Bounded(3*time.Second, func() res {
+		n, err := safefile.FinalPath(exe)
+		return res{n, err}
+	})
+	if !ok {
+		return "", errors.New("finding the program's name took too long")
 	}
-	defer windows.CloseHandle(h)
-	buf := make([]uint16, 512)
-	for {
-		n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), volumeNameNT)
-		if err != nil {
-			return "", err
-		}
-		if int(n) < len(buf) {
-			return strings.ToLower(windows.UTF16ToString(buf[:n])), nil
-		}
-		buf = make([]uint16, n+1)
+	if r.err != nil {
+		return "", r.err
 	}
+	return strings.ToLower(r.name), nil
 }

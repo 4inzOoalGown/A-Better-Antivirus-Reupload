@@ -425,6 +425,13 @@ func (e *Engine) DecideInstantOpWhy(pid uint32, path string, op detect.Op) (bool
 		}
 	}
 	sig := e.Ops.Verify(image)
+	if elevated && sig.Unknown && !cls.UserWritable(image) {
+		// An administrator's program from a folder only administrators can
+		// write to whose signature couldn't be checked in time: not a
+		// reason to freeze it on the spot. The event log judges its read.
+		done(false)
+		return false, image + "'s signature couldn't be checked in time" + asAdmin
+	}
 	if elevated && classify.OSVendorSigned(sig) {
 		// A part of Windows running as administrator is an admin console
 		// (PowerShell, cmd) or a system tool: Windows often doesn't say what
@@ -1044,17 +1051,14 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		// also means it isn't "the real app reading its own data".
 		if !v.Evasion && !v.ByRule && sig.Valid && cls.UserWritable(image) && (v.DecoyOwner || (!v.Ignored && v.Tier != config.TierCritical)) {
 			switch dll, unsure := e.Ops.SideLoaded(oa.PID, image); {
-			case unsure != "":
-				// It's judged on what it loaded: what couldn't be checked is
-				// held against it (a stealer would hold its DLL or hide it).
-				why := []string{filepath.Base(image) + " is signed and runs from a folder anyone can write to, but " + unsure + ": a stealer riding inside a signed program looks like that"}
-				if dll != "" {
-					why = append(why, "the DLL: "+dll)
-				}
-				v = classify.Verdict{Tier: config.TierCritical, Swept: v.Swept, Reasons: append(why, v.Reasons...)}
-			case dll != "":
+			case dll != "" && unsure == "":
 				v = classify.Verdict{Tier: config.TierCritical, Swept: v.Swept, Reasons: append([]string{
 					filepath.Base(image) + " is signed, but it's running an unsigned DLL from its own folder (" + filepath.Base(dll) + "): that's how stealers ride inside legitimate programs", "the DLL: " + dll}, v.Reasons...)}
+			case unsure != "":
+				// Not judged on what couldn't be checked (a slow laptop, a cold
+				// cache: a genuine app reading its own decoy mustn't be frozen
+				// for that); only said.
+				v.Reasons = append(v.Reasons, "ABA couldn't check everything it loaded from its own folder: "+unsure)
 			}
 		}
 	}
@@ -1811,7 +1815,11 @@ func (e *Engine) partOfIt(cls *classify.Classifier, pid uint32, image string) bo
 	if image == "" || !e.touchable(pid, image) || !e.Ops.UserSession(pid) || e.Ops.Elevated(pid) || e.Ops.IsSelf(image) {
 		return false
 	}
-	v := cls.Final(image, pid, classify.Bait{}, e.Ops.Verify(image))
+	sig := e.Ops.Verify(image)
+	if sig.Unknown && !cls.UserWritable(image) {
+		return false // (couldn't be checked, but where only administrators write: not frozen with it)
+	}
+	v := cls.Final(image, pid, classify.Bait{}, sig)
 	return !v.Ignored && v.Tier == config.TierCritical
 }
 

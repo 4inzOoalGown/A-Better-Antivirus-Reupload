@@ -21,6 +21,9 @@ type Result struct {
 	Signer  string `json:"signer,omitempty"`  // who: the publisher's display name
 	Catalog bool   `json:"catalog,omitempty"` // Windows: signed through a system catalog, not in the file
 	Error   string `json:"error,omitempty"`
+	// Unknown: it couldn't be checked (in time, or safely): not vouched
+	// for, but no sign it isn't either.
+	Unknown bool `json:"unknown,omitempty"`
 }
 
 func (r Result) String() string { return describe(r) }

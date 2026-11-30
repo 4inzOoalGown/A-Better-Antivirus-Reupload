@@ -160,3 +160,24 @@ func TestSideLoaded(t *testing.T) {
 		t.Fatalf("found %q, want %q", dll, unsigned)
 	}
 }
+
+// A stream of ABA's own program shares its identity: never taken for it.
+// And a first try at learning ABA's own files that fails is tried again.
+func TestIsSelfStreamsAndRetry(t *testing.T) {
+	dir := t.TempDir()
+	exe, _ := os.Executable()
+	b, _ := os.ReadFile(exe)
+	own := filepath.Join(dir, "aba.exe")
+	s := &server{selfExe: own, cliExe: own} // not there yet
+	if s.IsSelf(exe) {
+		t.Fatal("ABA's files unknown, yet something was taken for one")
+	}
+	os.WriteFile(own, b, 0o755)
+	if !s.IsSelf(own) {
+		t.Fatal("ABA's files weren't learnt once they were there")
+	}
+	os.WriteFile(own+":x", []byte("MZ evil"), 0o644)
+	if s.IsSelf(own + ":x") {
+		t.Fatal("a stream of ABA's program was taken for it")
+	}
+}
