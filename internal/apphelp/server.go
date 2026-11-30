@@ -415,7 +415,7 @@ func (s *Server) act(c *net.UnixConn, p Peer, r Request) {
 		reply(c, Response{Error: err.Error(), Refused: true})
 		return
 	}
-	if !s.busy.CompareAndSwap(false, true) {
+	if !s.claim(busyGrace) {
 		reply(c, Response{Error: "ABA is still busy with the last thing you asked. Try again in a moment.", Refused: true})
 		return
 	}
@@ -435,6 +435,24 @@ func (s *Server) act(c *net.UnixConn, p Peer, r Request) {
 	if err := writeWithFile(c, b, out); err != nil {
 		s.logf("app: handing over the output of %s: %v", r.Kind, err)
 	}
+}
+
+// busyGrace is how long a new action waits for the one before it to be
+// done. The app reads the CLI's output to its end and may ask for the next
+// action at once (the welcome tour does), a moment before the service has
+// seen the CLI exit and cleared busy; a real overlap still gets refused.
+const busyGrace = 2 * time.Second
+
+// claim takes the one action slot, waiting up to d for it to come free.
+func (s *Server) claim(d time.Duration) bool {
+	end := time.Now().Add(d)
+	for !s.busy.CompareAndSwap(false, true) {
+		if time.Now().After(end) {
+			return false
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return true
 }
 
 // outlives: actions that stop or remove the service. They're started
