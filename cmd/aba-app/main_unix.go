@@ -55,6 +55,12 @@ func main() {
 	elevate := flag.Bool("elevate", false, "ask for an administrator's password first (the launcher's ABA)")
 	fromService := flag.Bool("from-service", false, "started by the service for --alert (its ticket on standard input)")
 	flag.Parse()
+	// macOS starts an app from Launchpad, Spotlight, the Dock or Finder
+	// with no arguments at all: that's the launcher, as --elevate is on
+	// Linux (the desktop entry passes it) and Windows (the Start menu's).
+	if goruntime.GOOS == "darwin" && flag.NFlag() == 0 && flag.NArg() == 0 {
+		*elevate = true
+	}
 	if *debugLog != "" {
 		if f, err := os.Create(*debugLog); err == nil {
 			trace = func(f2 string, args ...any) {
