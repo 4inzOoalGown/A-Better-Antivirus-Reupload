@@ -98,7 +98,7 @@ test('i18n: the theme: the system’s unless picked; picking Light changes it at
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light', 'a picked theme stays, whatever the system does');
   // the 3D icons are drawn again in the light palette
   const green = await page.evaluate(() => { const t = [...document.querySelectorAll('.tile[data-tc]')].find(x => x.dataset.tc === '--c|#6ee7a0'); return t && t.style.getPropertyValue('--c'); });
-  assert.equal(green, '#2fae6b', 'a green tile is drawn in the light palette');
+  assert.equal(green, '#23955a', 'a green tile is drawn in the light palette');
   await ctx.close();
 });
 
