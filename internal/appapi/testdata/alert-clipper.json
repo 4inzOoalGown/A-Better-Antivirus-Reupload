@@ -64,6 +64,17 @@
     "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.",
     "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/c0ffee5a1e9b2d7f48a3e61b90d5c27f3e8a14b6d02c9f75e1a3b8d4c6f20e19"
   ],
+  "todo": {
+    "urgent": false,
+    "steps": [
+      {
+        "id": "6f088a14ecef",
+        "text": "Don't send crypto from this PC until it's cleaned.",
+        "done": false
+      }
+    ],
+    "done": 0
+  },
   "clipper": {
     "wallet": "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh",
     "note": "what it swapped in for yours"
@@ -163,8 +174,6 @@
     ]
   },
   "absent": [
-    "checklistTicks",
-    "webhookShutdown",
     "blockedSends",
     "programSize"
   ]

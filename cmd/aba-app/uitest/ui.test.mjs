@@ -66,7 +66,9 @@ for (const home of ['protected', 'frozen']) {
       assert.equal(await page.locator('#home .dial').getAttribute('aria-valuetext'), snap.preset.name);
       if (home === 'frozen') { assert.ok(t.includes(snap.waiting[0].program)); assert.match(t, /Decide now/); }
       else assert.match(t, /14 baits armed\. Quiet for 8 days\./);
-      for (const r of snap.recentQuiet) assert.ok(t.includes(r.program));
+      // the 30-day chart (Snapshot.touches), or without it the last harmless touches
+      if (snap.touches) { assert.match(t, /Bait touches, last 30 days/); assert.equal(await page.locator('#home .tch-m').count(), new Set(snap.touches.catches.map(c => c.date)).size); }
+      else for (const r of snap.recentQuiet) assert.ok(t.includes(r.program));
       if (tier !== 'none') assert.equal(await page.locator('#tags .btag.show').count() > 0, true, 'bait labels on the web');
       await done();
     });
@@ -216,12 +218,16 @@ test('hostile strings render as plain text', async () => {
 
 /* ---------------- what Phase 1 has no data for is not there ---------------- */
 test('absent parts are hidden, with no empty boxes', async () => {
-  let o = await open('home=protected&screen=home&tier=light');
-  assert.ok(fixture('home-protected').absent.includes('touchChart'));
+  // the 30-day chart is there when the service keeps its counts; an older service's isn't
+  assert.ok(!fixture('home-protected').absent.includes('touchChart'));
+  let o = await open('home=protected&screen=home&tier=light&notouch=1');
   let t = await screenText(o.page);
-  assert.ok(!/last 30 days/i.test(t), 'no 30-day chart'); assert.equal(await o.page.locator('#homeChart, .chart').count(), 0);
+  assert.ok(!/last 30 days/i.test(t), 'no 30-day chart'); assert.equal(await o.page.locator('.tch:not([hidden])').count(), 0);
   await o.done();
-  o = await open('home=protected&screen=home&tier=light&empty=1'); // and nothing lately: no box at all
+  o = await open('home=protected&screen=home&tier=light&empty=1'); // just installed: the chart, empty, says so
+  assert.match(await o.page.locator('.h-activity').textContent(), /Nothing touched a bait in the last 30 days\./);
+  await o.done();
+  o = await open('home=protected&screen=home&tier=light&empty=1&notouch=1'); // and without the chart, nothing lately: no box at all
   assert.equal(await o.page.locator('.h-activity').isVisible(), false);
   assert.match(await screenText(o.page), /No baits are planted yet\./);
   await o.done();
@@ -229,11 +235,12 @@ test('absent parts are hidden, with no empty boxes', async () => {
   o = await open('home=frozen&screen=report&tier=light');
   await o.page.evaluate(() => window.__aba.revealAll()); await o.settle(9, 12);
   t = await screenText(o.page);
-  for (const [why, re] of [['checklistTicks', /\d of \d done/i], ['webhookShutdown', /shut down this webhook/i], ['blockedSends', /sends? blocked|never left|stopped by the freeze/i], ['programSize', /^Size$/m]]) {
+  for (const [why, re] of [['blockedSends', /sends? blocked|never left|stopped by the freeze/i], ['programSize', /^Size$/m]]) {
     assert.ok(fixture('alert-frozen-sent').absent.includes(why)); assert.ok(!re.test(t), why + ' is not shown');
   }
+  // (the ticks and "Shut down this webhook" have their data now: extras.test.mjs)
+  assert.match(t, /0 of 3 done/); assert.match(t, /Shut down this webhook/);
   assert.match(t, /Copy/, 'Copy stays');
-  assert.equal(await o.page.locator('#report input[type=checkbox], #report .tick').count(), 0);
   // no panel is an empty box
   const empty = await o.page.evaluate(() => [...document.querySelectorAll('.screen.on .panel')].filter(p => p.offsetParent && p.innerText.trim().length < 3).length);
   assert.equal(empty, 0);
@@ -241,7 +248,7 @@ test('absent parts are hidden, with no empty boxes', async () => {
 
   o = await open('home=protected&screen=baits&tier=light');
   t = await screenText(o.page);
-  assert.ok(!/replant/i.test(t), 'no Replant'); assert.equal(await o.page.locator('#ecg, .bd-health svg').count(), 0, 'no heartbeat line');
+  assert.match(t, /Replant/); assert.equal(await o.page.locator('#ecg, .bd-health svg').count(), 0, 'no heartbeat line');
   assert.match(t, /Armed\s+Checked 2 min ago/);
   await o.done();
 
@@ -376,9 +383,10 @@ test('keyboard: focus order is sane and stays on what is shown', async () => {
   let o = await open('home=frozen&screen=home&tier=light');
   // A screen puts the focus on its heading, so Tab goes into the screen
   // first: what matters most, then the rest, then the window's buttons.
-  let s = await walk(o.page, 9);
+  let s = await walk(o.page, 11);
   assert.ok(!s.some(x => x.startsWith('HIDDEN') || x === 'body'), s.join(' | '));
-  assert.deepEqual(s, ['home:Decide now', 'home:Protection level', 'home:See all history', 'home:SearchProtocolHost.exePasswo', 'home:MsMpEng.exeRecovery phrase.', 'home:Run the safe test', 'window:Minimise', 'window:Maximise', 'window:Close']);
+  assert.deepEqual(s, ['home:Decide now', 'home:Protection level', 'home:See all history', 'home:Oct 29: Stealer killed. Open it.', 'home:Nov 11: Clipper killed. Open it.',
+    'home:Nov 19: Hidden miner killed. Open it.', 'home:Today: Stealer frozen. Open it.', 'home:Run the safe test', 'window:Minimise', 'window:Maximise', 'window:Close']);
   // and backwards from the heading: the rail, last screen first
   await o.page.locator('#home h1').focus();
   const back = []; for (let i = 0; i < 4; i++) { await o.page.keyboard.press('Shift+Tab'); back.push(await o.page.evaluate(() => document.activeElement.textContent.trim())); }

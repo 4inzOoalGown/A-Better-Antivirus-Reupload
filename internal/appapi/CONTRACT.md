@@ -16,16 +16,13 @@ are bytes. Optional times are left out when unknown. Lists are always
 present (`[]`, never `null`).
 
 `absent` (on every model that has it) lists parts of the design the
-Phase 1 app does not have data for. Hide those parts:
+app does not have data for. Hide those parts:
 
 | absent value | hide |
 |---|---|
-| `touchChart` | Home: "Bait touches, last 30 days" |
-| `checklistTicks` | Full report: "0 of 3 done" and the ticks |
-| `webhookShutdown` | Full report: "Shut down this webhook" (keep "Copy") |
+| `touchChart` | Home: "Bait touches, last 30 days" (the service hasn't started its activity log yet: an older service, or not run since the update); show the last harmless touches (`recentQuiet`) instead |
 | `blockedSends` | Full report: "3 sends blocked", "194 KB never left", the blue "stopped by the freeze" flow |
 | `programSize` | Full report: the program's Size row |
-| `replant` | Baits: "Replant" |
 | `heartbeatTrace` | Baits: the heartbeat line (show "Armed, checked N min ago" from `lastCheck`) |
 
 ## Bridge (window.go.main.API)
@@ -86,6 +83,15 @@ report fills in as `report.pending` turns false).
   `waiting[0]`.
 - `frozen[]`: {alertId, program, pid, since} what's frozen now.
 - `recentQuiet[]`: the last ≤10 harmless touches (AlertRows).
+- `touches` (absent: `touchChart`): "Bait touches, last 30 days" (package
+  activity: counts only, kept by the service, administrators only).
+  `days[]` {date `2006-01-02`, quiet, alerts} the last 30 days, oldest
+  first, today last (`quiet`: harmless, noted quietly or by a program ABA
+  trusts; `alerts`: touches that made or added to an alert); `from` the
+  install day when it's within them (days before it are before ABA: draw
+  nothing there); `catches[]` {alertId, date, time, label ("Hidden miner
+  killed"), icon} the catches on those days, oldest first (the diamonds:
+  open the alert); `total`, `quiet`. Safe tests aren't counted.
 
 UpdateView: `version` running, `latest` newest seen, `available` (latest is
 newer), `auto` (updates install themselves), `beta` (on the beta channel:
@@ -137,6 +143,12 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
 - `trustForGood`: "It's mine" trusts it from now on (for the baits it
   read); false: it lets it run this once and trusts nothing (say so).
 - `checklist[]`: what to do after a critical catch (sentences; no ticks).
+- `todo` (absent: nothing to do): "Do these now" as the report shows it,
+  with the ticks: `urgent` ("Do these now", else "To be safe"), `steps[]`
+  {id, text, done}, `done` ("1 of 3 done"). The finished report's steps,
+  else a critical catch's checklist. A tick is Act `step-done` / `step-undo`
+  with the step's `id` (it stays with the step's words); ABA keeps the
+  ticks in the alert (`aba alerts done`, `aba alerts show` shows them).
 - `mine` {pool, wallet, agent} for a miner; `clipper` {wallet, note} for a
   clipper.
 - `report`: the full report, absent when ABA didn't look into the program.
@@ -161,8 +173,15 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
   bytesAfter, after (sent after it had your data), first, last, offsetMs,
   conns, lan, udp, pid, image, via}. "What left your PC" draws these.
 - `addresses[]`: {kind `discord-webhook|telegram-bot|url|connection`, label,
-  value, where `memory|file|memory+file|connection`, shareable}. "Where it
-  was sending": show the first webhook/bot; Copy uses `Copy(value)`.
+  value, where `memory|file|memory+file|connection`, shareable, n, action,
+  takedown}. "Where it was sending": show the first webhook/bot; Copy uses
+  `Copy(value)`. `n` is the address's number in the alert: what
+  `webhook-delete` and `bot-report` take (the page never sends an address
+  back). `action`: `shutdown` (a Discord webhook: "Shut down this webhook",
+  ask first), `report` (a Telegram bot: "Report this bot"), or "".
+  `takedown` (absent: not tried) {state `deleted|already-gone|failed|rate-limited`,
+  words, time, retryAt?}: deleted and already-gone are done (no button);
+  failed offers "Try again"; rate-limited too, not before `retryAt`.
 - `staged[]`: {path, name, folder, size, appeared, heldOpen (certainly
   its), what, archive, entries[] {name, size, tag, what}, more (not listed),
   saved (copy in evidence), baits, real}. `tag`: `bait` (fake, nothing lost),
@@ -188,7 +207,10 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
 the real one"), category, kind (`file|decoy|canary`), health
 (`ok|missing|error`), healthNote, custom, createdAt, lastCheck, files[]
 {path, tripwire, size}, hasText ("See what's inside" has text: Act
-`bait-show`), touchedBy[] {alertId, program, time, outcome, access}}.
+`bait-show`), touchedBy[] {alertId, program, time, outcome, access},
+replant ("Replant" can plant it again with fresh fake content: Act
+`bait-replant`), replantWhy (why not, when it can't: a file of yours, a
+file something rewrote since, a retired decoy)}.
 
 Icons (baits): `doc grid hashi vault globe chrome firefox wallet telegram
 discord server cloud key git`.
@@ -227,7 +249,8 @@ The rest of `aba configure` (PARITY.md has every step):
   `discord` {host}, `pushover` {set}, `email` {host, port, implicitTls,
   username, hasPassword, from, to}, and `problem` when alerts set up this way
   aren't sent (an ntfy server on plain http:// over the internet: "alerts
-  aren't sent: ..."). **No stored secret is ever in it**:
+  aren't sent: ..."), and `weekly` (the weekly summary is on: Act
+  `weekly-summary`; it goes only while phone alerts are on). **No stored secret is ever in it**:
   "Show my topic" is Act `phone-reveal` (the app shows it in its own
   window); a form saved with a secret field left empty keeps the stored one.
 
@@ -318,6 +341,11 @@ string holding a JSON object (unknown fields are refused, 8 KB at most).
 | `netshield-pause` | | `1`–`1440` (minutes) or `off` | block nothing until then | |
 | `netshield-update` | | | fetch the lists now (up to ~10 min) | |
 | `netshield-forget` | | | clear the recent blocks | |
+| `webhook-delete` | alert | the address's number (`n`, 1–999) | delete that Discord webhook (`aba ioc webhook-delete`): one DELETE to the webhook's own address, nothing of yours in it; refused while the PC is cut off; what came of it is kept in the alert (`takedown`). `ok` false when it wasn't deleted (the message says why) | `{"n", "takedown"}` |
+| `bot-report` | alert | the address's number | write the report for Telegram's abuse desk about that bot (`aba ioc bot-report`); ABA sends nothing and never uses the bot's token | `{"n", "report": {to, subject, body, botId, notes[]}}` |
+| `step-done` `step-undo` | alert | a step's `id` (12 hex) | tick a step of "Do these now" off, or not (`aba alerts done [--undo]`) | `{"step", "done", "doneCount", "total"}` |
+| `bait-replant` | bait | | plant it again with fresh fake content, under the same name (`aba bait replant`); only a bait whose files are all ABA's, as ABA left them | |
+| `weekly-summary` | | `on`/`off` | the weekly phone summary (`aba phone weekly`): only with phone alerts set up | |
 
 `phone-set` takes `{"kind": "ntfy"|"discord"|"pushover"|"email", "minTier"?:
 "info"|"warn"|"critical"}` plus the channel's own object:

@@ -1171,3 +1171,86 @@ html:not([data-gfx=full]) .h-shield{-webkit-backdrop-filter:none;backdrop-filter
    hidden-inset title bar): room for them, and none of the page's buttons. */
 body[data-os="darwin"] .titlebar .brand{padding-left:calc(88px / var(--k, 1))}
 body[data-os="darwin"] .wc{display:none}
+
+/* ---------- Home: bait touches, last 30 days ---------- */
+.h-activity.chart{padding:18px 24px 12px}
+.h-activity .ph-r{display:flex;align-items:center;gap:22px}
+.tch-legend{font-size:13px}
+.lg.g{background:var(--green);box-shadow:0 0 8px var(--green)}
+.lg.d{width:9px;height:9px;border-radius:2px;transform:rotate(45deg);background:linear-gradient(135deg,#fff,var(--ice));box-shadow:0 0 9px var(--ice)}
+.tch{position:relative}
+.tch-plot{position:relative;height:118px;margin:0 2px;cursor:crosshair}
+.tch-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.tch-grid{stroke:rgba(255,255,255,.055);stroke-width:1;vector-effect:non-scaling-stroke;fill:none}
+.tch-before{fill:rgba(255,255,255,.025)}
+.tch-glow{fill:none;stroke:rgba(110,231,160,.35);stroke-width:7;vector-effect:non-scaling-stroke;filter:blur(4px)}
+.tch-line{fill:none;stroke:var(--green);stroke-width:2.4;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round}
+.tch.draw .tch-line{stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset 1.6s cubic-bezier(.3,.6,.2,1) .9s}
+.tch.draw .tch-area,.tch.draw .tch-glow{opacity:0;transition:opacity 1s ease 1.8s}
+.tch.draw.in .tch-line{stroke-dashoffset:0}
+.tch.draw.in .tch-area,.tch.draw.in .tch-glow{opacity:1}
+.tch-marks{position:absolute;inset:0;pointer-events:none}
+.tch-m{position:absolute;left:var(--x);top:0;height:var(--y);width:26px;margin-left:-13px;pointer-events:auto;display:flex;justify-content:center}
+.tch-m::after{content:"";position:absolute;top:14px;bottom:0;left:50%;width:1.5px;margin-left:-.75px;background:linear-gradient(var(--ice),rgba(166,219,255,.15))}
+.tch-m i{width:15px;height:15px;margin-top:-2px;border-radius:3px;transform:rotate(45deg);background:linear-gradient(135deg,#fff 10%,var(--ice) 55%,#5ea9dc);box-shadow:0 0 14px rgba(166,219,255,.8),inset 0 1px 0 #fff;transition:transform .15s}
+.tch-m:hover i,.tch-m:focus-visible i{transform:rotate(45deg) scale(1.25)}
+.tch-m:focus-visible{outline:none}
+.tch.draw .tch-m{opacity:0;transition:opacity .5s ease 2.2s}.tch.draw.in .tch-m{opacity:1}
+.tch-hair{position:absolute;top:0;bottom:0;left:var(--x);width:1px;background:rgba(255,255,255,.18);pointer-events:none}
+.tch-tip{position:absolute;left:var(--x);top:-8px;transform:translate(-50%,-100%);z-index:3;pointer-events:none;padding:9px 13px;border-radius:14px;white-space:nowrap;
+  background:linear-gradient(160deg,rgba(44,54,48,.97),rgba(22,27,24,.98));box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 16px 30px -12px #000;display:flex;flex-direction:column;gap:1px;font-size:13px;color:var(--ink2)}
+.tch-tip b{color:var(--ice);font-size:14px;font-weight:600}
+.tch-tip .tch-c{color:var(--ink);font-weight:500}
+.tch-axis{position:relative;height:20px;margin-top:6px;font-size:12.5px;color:var(--ink3)}
+.tch-axis span{position:absolute;left:var(--x);transform:translateX(-50%);white-space:nowrap}
+.tch-axis span:first-child{transform:none}.tch-axis span:last-child{transform:translateX(-100%)}
+.tch-note{position:absolute;left:0;right:0;top:44px;text-align:center;color:var(--ink3);font-size:14px}
+
+/* ---------- report: ticks, shutting a webhook down ---------- */
+.td-count{color:var(--ink3);font-size:14px;transition:color .3s}
+.td-count.all{color:var(--green)}
+.tickn{position:relative;cursor:pointer;transition:background .25s,box-shadow .25s,color .25s}
+.tickn .ic{position:absolute;font-size:20px;opacity:0;transform:scale(.4);transition:opacity .2s,transform .25s cubic-bezier(.3,1.6,.5,1)}
+.tickn span{transition:opacity .2s}
+.tickn:hover{box-shadow:inset 0 2px 6px #000,0 0 0 2px rgba(110,231,160,.55)}
+.r-todo li.done .tickn{background:linear-gradient(160deg,#8ff5b8,#3fbf7c);color:#062313;box-shadow:0 0 0 2px rgba(110,231,160,.35),0 0 16px -2px rgba(110,231,160,.7)}
+.r-todo li.done .tickn .ic{opacity:1;transform:none}
+.r-todo li.done .tickn span{opacity:0}
+.r-todo li.done:first-child .num{box-shadow:0 0 0 2px rgba(110,231,160,.35),0 0 16px -2px rgba(110,231,160,.7)}
+.r-todo li{transition:opacity .3s}
+.r-todo li.done>div{opacity:.55}
+.r-todo li.done>div b{text-decoration:line-through;text-decoration-color:rgba(110,231,160,.7);text-decoration-thickness:2px}
+.btn.shut{color:#ffb4a8}
+.btn.shut .ic{color:var(--red)}
+.hook-btns{flex-wrap:wrap}
+.hook-why{margin-top:12px}
+.hook-row.gone b{color:var(--ink2)}
+.url.struck{color:var(--ink3);text-decoration:line-through;text-decoration-color:rgba(255,255,255,.25)}
+.td-state{display:flex;gap:12px;align-items:flex-start;margin-top:14px;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,.04)}
+.td-state .ic{font-size:19px;margin-top:2px}
+.td-state b{display:block;font-size:15px}
+.td-state p{color:var(--ink2);font-size:14px;overflow-wrap:anywhere}
+.td-state small{color:var(--ink3);font-size:12.5px}
+.td-state.good{background:rgba(110,231,160,.08)}.td-state.good .ic,.td-state.good b{color:var(--green)}
+.td-state.bad{background:rgba(255,85,69,.08)}.td-state.bad .ic,.td-state.bad b{color:var(--red)}
+.td-state.warn{background:rgba(255,207,102,.08)}.td-state.warn .ic,.td-state.warn b{color:var(--amber)}
+.hm.gone p{text-decoration:line-through;color:var(--ink3)}
+.br-row{display:grid;grid-template-columns:80px 1fr auto;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.06)}
+.br-l{color:var(--ink3);font-size:13.5px}
+.br-v{font-size:14.5px;overflow-wrap:anywhere}
+.br-notes{margin-top:14px;color:var(--ink2);font-size:13.5px}
+.br-notes li{margin-top:4px}
+
+/* ---------- Settings › Phone: the weekly summary ---------- */
+.pf-weekly{margin-top:14px}
+.sp-weekly{display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:18px;background:linear-gradient(160deg,rgba(255,255,255,.05),rgba(255,255,255,.015));box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.sp-weekly>div{flex:1;min-width:0}
+.sp-weekly b{display:block;font-size:15px}
+.sp-weekly span{display:block;color:var(--ink2);font-size:13.5px}
+.sp-weekly.off{opacity:.6}
+.push.p3{margin-top:10px;transform:scale(.93);opacity:.75}
+.screen.enter .push.p3{animation:pushIn .8s cubic-bezier(.2,1.4,.4,1) 1.9s both}
+.tch-dot{fill:var(--green);filter:drop-shadow(0 0 6px var(--green))}
+.tch-bef{position:absolute;left:0;top:0;bottom:0;width:var(--w);display:grid;place-items:center;pointer-events:none;color:var(--ink3);font-size:13px}
+/* three buttons: what's inside on a row of its own, Replant and Remove under it */
+.bd-btns.three{flex-wrap:wrap}.bd-btns.three .btn:first-child{flex-basis:100%}

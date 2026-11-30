@@ -45,7 +45,7 @@ func (s *Source) phoneView() Phone {
 	if tier == "" {
 		tier = string(config.TierWarn)
 	}
-	out := Phone{On: s.PhoneVia != "", Via: s.PhoneVia, MinTier: tier}
+	out := Phone{On: s.PhoneVia != "", Via: s.PhoneVia, MinTier: tier, Weekly: s.cfg().WeeklySummary}
 	if s.Secrets == nil || !s.Secrets.Phone.Enabled() {
 		return out
 	}

@@ -7,10 +7,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vulnix0x4/a-better-antivirus/internal/activity"
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
 	"github.com/vulnix0x4/a-better-antivirus/internal/autopsy"
 	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
+	"github.com/vulnix0x4/a-better-antivirus/internal/takedown"
 	"github.com/vulnix0x4/a-better-antivirus/internal/trust"
 )
 
@@ -40,6 +42,8 @@ type Source struct {
 	// the running version (update.Newer).
 	Updatable bool
 	Newer     func(current, tag string) bool
+	// Activity is the day-by-day counts (package activity; nil: none yet).
+	Activity *activity.Log
 }
 
 // staleAfter: a service that hasn't checked in for this long isn't running
@@ -80,7 +84,7 @@ func nonNil[T any](x []T) []T {
 func (s *Source) Snapshot() *Snapshot {
 	cfg, st := s.cfg(), s.state()
 	out := &Snapshot{Schema: Schema, Mode: "full", Version: s.Version, Now: s.Now, QuietDays: -1,
-		Absent: []string{AbsentTouchChart}}
+		Absent: []string{}}
 	out.Baits = s.baitsSummary()
 	out.Preset = presetView(cfg)
 	out.Traps = Traps{Baits: out.Baits.Total, Instant: cfg.InstantFreeze, Recorder: !cfg.NoRecorder,
@@ -112,7 +116,68 @@ func (s *Source) Snapshot() *Snapshot {
 		out.QuietDays = int(s.Now.Sub(since) / (24 * time.Hour))
 	}
 	out.Protection = s.protection(out.Baits)
+	if s.Activity != nil {
+		out.Touches = s.touchChart()
+	} else {
+		out.Absent = append(out.Absent, AbsentTouchChart)
+	}
 	return out
+}
+
+// chartDays is how many days Home's chart shows.
+const chartDays = 30
+
+// touchChart is "Bait touches, last 30 days".
+func (s *Source) touchChart() *TouchChart {
+	out := &TouchChart{Days: []TouchDay{}, Catches: []TouchCatch{}}
+	days := s.Activity.Last(chartDays, s.Now)
+	for _, d := range days {
+		out.Days = append(out.Days, TouchDay{Date: d.Date, Quiet: d.Quiet, Alerts: d.Alerts})
+		out.Total += d.Touches()
+		out.Quiet += d.Quiet
+	}
+	if inst := s.cfg().InstalledAt; !inst.IsZero() {
+		if day := activity.DayOf(inst.In(s.Now.Location())); day > days[0].Date && day <= days[len(days)-1].Date {
+			out.From = day
+		}
+	}
+	for i := len(s.Alerts) - 1; i >= 0; i-- { // oldest first
+		a := s.Alerts[i]
+		day := activity.DayOf(a.Time.In(s.Now.Location()))
+		if day < days[0].Date || day > days[len(days)-1].Date {
+			continue
+		}
+		r := s.row(a)
+		if !caught(a, r.Outcome) {
+			continue
+		}
+		out.Catches = append(out.Catches, TouchCatch{AlertID: a.ID, Date: day, Time: a.Time, Label: catchLabel(r), Icon: r.Icon})
+	}
+	return out
+}
+
+// catchLabel is a catch in a few words: "Hidden miner frozen".
+func catchLabel(r AlertRow) string {
+	what := map[string]string{CategoryStealer: "Stealer", CategoryMiner: "Hidden miner", CategoryClipper: "Clipper"}[r.Category]
+	if what == "" {
+		what = "Program"
+		if r.Program != "" {
+			what = r.Program
+		}
+	}
+	switch r.Outcome {
+	case OutcomeFrozen:
+		return what + " frozen"
+	case OutcomeKilled:
+		return what + " killed"
+	case OutcomeCutOff:
+		return what + " cut off"
+	case OutcomeStopped:
+		return what + " stopped"
+	case OutcomeResumed:
+		return what + " let go"
+	}
+	return what + " caught"
 }
 
 // caught: an alert about a program that ABA stopped, or that it rated
@@ -467,7 +532,7 @@ func (s *Source) Alert(a *alerts.Alert) *Alert {
 		Outcome: r.Outcome, Status: a.Status, Note: a.Note, Title: a.Title, Summary: a.Summary, Test: a.Test,
 		Learning: a.Learning, Instant: a.Instant, LatencyMS: a.LatencyMS, Baits: []BaitHit{},
 		Reasons: nonNil(a.Verdict.Reasons), Did: []Done{}, Buttons: s.buttons(a), Checklist: []string{},
-		Absent: []string{AbsentChecklistTicks, AbsentWebhookShutdown, AbsentBlockedSends, AbsentProgramSize}}
+		Absent: []string{AbsentBlockedSends, AbsentProgramSize}}
 	for _, f := range st.Frozen {
 		if f.AlertID == a.ID {
 			out.FrozenNow = true
@@ -508,6 +573,17 @@ func (s *Source) Alert(a *alerts.Alert) *Alert {
 	}
 	if a.Autopsy != nil {
 		out.Report = report(a, st)
+	}
+	if steps, urgent := alerts.Todo(a); len(steps) > 0 {
+		out.Todo = &Todo{Urgent: urgent, Steps: []TodoStep{}}
+		for _, t := range steps {
+			k := alerts.StepKey(t)
+			done := a.Ticked(k)
+			if done {
+				out.Todo.Done++
+			}
+			out.Todo.Steps = append(out.Todo.Steps, TodoStep{ID: k, Text: t, Done: done})
+		}
 	}
 	return out
 }
@@ -633,9 +709,23 @@ func report(a *alerts.Alert, st *config.State) *Report {
 			First: sd.First, Last: sd.Last, OffsetMS: off(sd.First), Conns: sd.Conns, LAN: sd.LAN, UDP: sd.UDP,
 			PID: sd.PID, Image: sd.Image, Via: sd.Via})
 	}
-	for _, ad := range ap.Addresses {
-		out.Addresses = append(out.Addresses, Address{Kind: ad.Kind, Label: addressLabel(ad.Kind), Value: ad.Value,
-			Where: ad.Where, Shareable: autopsy.Shareable(ad.Kind, ad.Value, ad.Where)})
+	for i, ad := range ap.Addresses {
+		x := Address{Kind: ad.Kind, Label: addressLabel(ad.Kind), Value: ad.Value, Where: ad.Where,
+			Shareable: autopsy.Shareable(ad.Kind, ad.Value, ad.Where), N: i + 1}
+		switch ad.Kind {
+		case autopsy.KindDiscord:
+			if _, _, err := takedown.Webhook(ad.Value); err == nil {
+				x.Action = "shutdown"
+			}
+		case autopsy.KindTelegram:
+			if takedown.BotID(ad.Value) != "" {
+				x.Action = "report"
+			}
+		}
+		if t := a.TakedownOf(ad.Value); t != nil {
+			x.Takedown = &Takedown{State: t.State, Words: t.Words, Time: t.Time, RetryAt: tp(t.RetryAt)}
+		}
+		out.Addresses = append(out.Addresses, x)
 	}
 	for _, sg := range ap.Staged {
 		x := Staged{Path: sg.Path, Name: base(sg.Path), Folder: dir(sg.Path), Size: sg.Size, Appeared: sg.Appeared,
@@ -782,7 +872,11 @@ func (s *Source) Baits() *Baits {
 	st := s.state()
 	sum := s.baitsSummary()
 	out := &Baits{Schema: Schema, Total: sum.Total, Healthy: sum.Healthy, LastCheck: sum.LastCheck, Items: []Bait{},
-		Checks: healthItems(st.Health), ServiceRunning: s.ServiceRunning, Absent: []string{AbsentReplant, AbsentHeartbeatTrace}}
+		Checks: healthItems(st.Health), ServiceRunning: s.ServiceRunning, Absent: []string{AbsentHeartbeatTrace}}
+	listed := map[string]bool{}
+	for _, bc := range s.cfg().Baits {
+		listed[bc.ID] = true
+	}
 	touches := map[string][]Touch{}
 	for _, a := range s.Alerts {
 		seen := map[string]bool{}
@@ -803,6 +897,14 @@ func (s *Source) Baits() *Baits {
 		for _, f := range bs.Files {
 			b.Files = append(b.Files, BaitFile{Path: f.Path, Tripwire: f.Audit, Size: f.Size})
 			b.HasText = b.HasText || f.Text != ""
+		}
+		switch why := baits.Replantable(bs); {
+		case !listed[id]:
+			b.ReplantWhy = "it's being taken away"
+		case why != "":
+			b.ReplantWhy = why
+		default:
+			b.Replant = true
 		}
 		out.Items = append(out.Items, b)
 	}

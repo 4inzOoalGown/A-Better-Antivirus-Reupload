@@ -19,16 +19,16 @@ import "time"
 // removed or changes meaning (adding a field doesn't change it).
 const Schema = 1
 
-// Things the Phase 1 app leaves out: a model lists the ones its screen would
+// Things the app has no data for: a model lists the ones its screen would
 // show in Absent, so the page hides them instead of showing zeros.
 const (
-	AbsentTouchChart      = "touchChart"      // Home: bait touches over the last 30 days
-	AbsentChecklistTicks  = "checklistTicks"  // Full report: which of "Do these now" were done
-	AbsentWebhookShutdown = "webhookShutdown" // Full report: "Shut down this webhook"
-	AbsentReplant         = "replant"         // Baits: "Replant"
-	AbsentBlockedSends    = "blockedSends"    // Full report: "3 sends blocked", "194 KB never left"
-	AbsentProgramSize     = "programSize"     // Full report: the program's size (not recorded)
-	AbsentHeartbeatTrace  = "heartbeatTrace"  // Baits: the bait's health over time (the heartbeat line)
+	// AbsentTouchChart: Home's "Bait touches, last 30 days" has no data
+	// yet (the service hasn't started its activity log: an older service,
+	// or not running since the update).
+	AbsentTouchChart     = "touchChart"
+	AbsentBlockedSends   = "blockedSends"   // Full report: "3 sends blocked", "194 KB never left"
+	AbsentProgramSize    = "programSize"    // Full report: the program's size (not recorded)
+	AbsentHeartbeatTrace = "heartbeatTrace" // Baits: the bait's health over time (the heartbeat line)
 )
 
 // ---- Home ----
@@ -59,7 +59,40 @@ type Snapshot struct {
 	// RecentQuiet are the latest harmless touches ABA only noted (signed
 	// programs like Windows Search), newest first, at most 10.
 	RecentQuiet []AlertRow `json:"recentQuiet"`
-	Absent      []string   `json:"absent"`
+	// Touches is "Bait touches, last 30 days" (absent: AbsentTouchChart).
+	Touches *TouchChart `json:"touches,omitempty"`
+	Absent  []string    `json:"absent"`
+}
+
+// TouchChart is Home's "Bait touches, last 30 days": every day's touches
+// (package activity: counts only), with the catches marked.
+type TouchChart struct {
+	// Days are the last 30 days, oldest first, today last.
+	Days []TouchDay `json:"days"`
+	// From is the first day there's anything to count from (the day ABA
+	// was installed, when that's within the 30 days): days before it are
+	// before ABA, not quiet days.
+	From string `json:"from,omitempty"`
+	// Catches are the catches in these days, oldest first (markers).
+	Catches []TouchCatch `json:"catches"`
+	Total   int          `json:"total"` // touches in the 30 days
+	Quiet   int          `json:"quiet"` // of which harmless (noted, nothing done)
+}
+
+// TouchDay is one day of the chart.
+type TouchDay struct {
+	Date   string `json:"date"`   // 2006-01-02, local
+	Quiet  int    `json:"quiet"`  // harmless: noted quietly, or a program ABA trusts
+	Alerts int    `json:"alerts"` // that made (or added to) an alert
+}
+
+// TouchCatch is a catch on the chart: "Nov 19, Hidden miner frozen".
+type TouchCatch struct {
+	AlertID string    `json:"alertId"`
+	Date    string    `json:"date"`
+	Time    time.Time `json:"time"`
+	Label   string    `json:"label"` // "Hidden miner frozen"
+	Icon    string    `json:"icon"`  // stealer | miner | clipper | system
 }
 
 // Protection is the one-word state at the top of Home and in the title bar.
@@ -266,6 +299,10 @@ type Alert struct {
 	TrustForGood bool `json:"trustForGood"`
 	// Checklist is what to do after a catch, in words (no tick state).
 	Checklist []string `json:"checklist"`
+	// Todo is the "Do these now" the report shows, with what's ticked off:
+	// the finished report's steps, or else the checklist (absent: nothing
+	// to do). Ticks are Act step-done / step-undo with a step's ID.
+	Todo *Todo `json:"todo,omitempty"`
 
 	// Mine is what a caught miner asked the fake pool for.
 	Mine *Mine `json:"mine,omitempty"`
@@ -276,6 +313,20 @@ type Alert struct {
 	// the program (an alert about ABA itself, an old alert, Alert only).
 	Report *Report  `json:"report,omitempty"`
 	Absent []string `json:"absent"`
+}
+
+// Todo is "Do these now".
+type Todo struct {
+	Urgent bool       `json:"urgent"` // "Do these now" (else "To be safe")
+	Steps  []TodoStep `json:"steps"`
+	Done   int        `json:"done"` // "1 of 3 done"
+}
+
+// TodoStep is one step.
+type TodoStep struct {
+	ID   string `json:"id"` // for step-done / step-undo (it stays the step's while its words do)
+	Text string `json:"text"`
+	Done bool   `json:"done"`
 }
 
 // The answers a Caught screen offers.
@@ -457,6 +508,25 @@ type Address struct {
 	// Shareable: it's safe to share (not just a string from its memory that
 	// may be your own data it collected).
 	Shareable bool `json:"shareable"`
+	// N is its number (from 1) in the alert: what webhook-delete and
+	// bot-report take. The page never sends an address back.
+	N int `json:"n"`
+	// Action is what can be done about it: "shutdown" (a Discord webhook:
+	// "Shut down this webhook"), "report" (a Telegram bot: "Report this
+	// bot"), or "".
+	Action string `json:"action,omitempty"`
+	// Takedown is what came of shutting it down (nil: not tried).
+	Takedown *Takedown `json:"takedown,omitempty"`
+}
+
+// Takedown is what came of "Shut down this webhook".
+type Takedown struct {
+	// State: deleted | already-gone (done: nothing more to do), failed |
+	// rate-limited (it may still work: the button stays, as "Try again").
+	State   string     `json:"state"`
+	Words   string     `json:"words"`
+	Time    time.Time  `json:"time"`
+	RetryAt *time.Time `json:"retryAt,omitempty"` // rate-limited: not before then
 }
 
 // Staged is a file that appeared while it ran.
@@ -557,6 +627,10 @@ type Bait struct {
 	HasText bool `json:"hasText"`
 	// TouchedBy are the alerts about this bait, newest first.
 	TouchedBy []Touch `json:"touchedBy"`
+	// Replant: "Replant" can plant it again with fresh fake content (Act
+	// bait-replant); ReplantWhy says why not when it can't.
+	Replant    bool   `json:"replant"`
+	ReplantWhy string `json:"replantWhy,omitempty"`
 }
 
 // BaitFile is one file of a bait.
@@ -669,6 +743,9 @@ type Phone struct {
 	// Problem: why alerts aren't sent as set up ("" when nothing stops
 	// them), e.g. an ntfy server on plain http:// over the internet.
 	Problem string `json:"problem,omitempty"`
+	// Weekly: the weekly summary is on (Act weekly-summary; it goes only
+	// while phone alerts are on).
+	Weekly bool `json:"weekly"`
 }
 
 // PhoneNtfy is ntfy's settings.

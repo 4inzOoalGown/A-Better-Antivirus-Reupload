@@ -43,6 +43,9 @@ const SHOTS = {
   '14-report-hostile': ['home=protected&alert=hostile&screen=report', 'full'],
   '15-report-miner': ['home=protected&alert=miner&screen=report', 'full'],
   '16-bait-contents': ['home=protected&screen=baits', 'inside'],
+  // the extras (extras.test.mjs)
+  '40-home-chart': ['home=protected'],
+  '41-baits-replant': ['home=protected&screen=baits', 'pick:desktop-passwords'],
   '17-safe-test-running': ['home=protected&slow=1', 'test'],
   '18-settings-strict': ['home=protected&screen=settings', 'strict'],
   '19-home-alert-only': ['home=protected', 'alertonly'],
@@ -101,6 +104,7 @@ if (mode === 'shots') {
     if (what === 'full') { await step(page, 0, 2); const hgt = await page.evaluate(() => { window.__aba.revealAll(); return window.__aba.reportHeight(); }); await page.context().close(); page = await open(q + '&stageh=856', 2, hgt + 44); await page.evaluate(() => window.__aba.revealAll()); }
     await step(page, 0, 9);
     if (what === 'kill') { await page.click('button[data-act=kill]'); await page.waitForSelector('.c-result[data-kind=ok]'); await settle(page); await step(page, 9, 13); }
+    if (what && what.startsWith('pick:')) { await page.evaluate(id => window.__aba.screens.baits.select(id), what.slice(5)); await step(page, 9, 11); }
     if (what === 'inside') { await page.evaluate(() => window.__aba.screens.baits.select('desktop-passwords')); await step(page, 9, 10); await page.click('.bd-btns button:first-child'); await page.waitForSelector('.dlg'); await step(page, 10, 12); }
     if (what === 'test') { await page.evaluate(() => { window.__aba.app.runTest(); }); await page.waitForSelector('.tc-steps li:nth-child(2)'); await step(page, 9, 11.6); }
     if (what === 'strict') { await page.click('button[data-preset=strict]'); await settle(page); await step(page, 9, 12); }

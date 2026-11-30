@@ -74,6 +74,22 @@
     "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.",
     "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/9f2c41d077ab03e5c1b6f28e4d9a0c73b5e18d2f6a4c90b7e3d1f5a8c2b6e41b"
   ],
+  "todo": {
+    "urgent": false,
+    "steps": [
+      {
+        "id": "dd8577c22922",
+        "text": "Kill Setup.exe.",
+        "done": true
+      },
+      {
+        "id": "2cfa8a959227",
+        "text": "To be safe, change your important passwords from another device, email first.",
+        "done": false
+      }
+    ],
+    "done": 1
+  },
   "report": {
     "pending": false,
     "started": "2026-11-26T22:15:30.2Z",
@@ -168,7 +184,7 @@
         "key": "steps",
         "title": "To be safe",
         "lines": [
-          "1. Kill Setup.exe.",
+          "1. (done) Kill Setup.exe.",
           "2. To be safe, change your important passwords from another device, email first."
         ]
       },
@@ -254,8 +270,6 @@
     ]
   },
   "absent": [
-    "checklistTicks",
-    "webhookShutdown",
     "blockedSends",
     "programSize"
   ]

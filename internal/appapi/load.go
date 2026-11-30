@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vulnix0x4/a-better-antivirus/internal/activity"
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
 	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
@@ -114,6 +115,9 @@ func Load(version string) (*Source, error) {
 		if sec.Phone.Enabled() {
 			s.PhoneVia = sec.Phone.Kind
 		}
+	}
+	if l, err := activity.Load(activity.File()); err == nil {
+		s.Activity = l
 	}
 	if st.ServiceVersion != "" && version == "dev" {
 		s.Version = st.ServiceVersion

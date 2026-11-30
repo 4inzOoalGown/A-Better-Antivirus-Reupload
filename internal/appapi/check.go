@@ -484,6 +484,55 @@ func prepareMore(kind, id, arg string, ex Exists) (args []string, stdin []byte, 
 		return []string{"netshield", "update"}, nil, none()
 	case ActNetShieldForget:
 		return []string{"netshield", "forget"}, nil, none()
+
+	// The app's extras (CONTRACT.md).
+	case ActWebhookDelete, ActBotReport:
+		// arg: the address's number in the alert's report (Address.N),
+		// never the address itself: the CLI reads that from the alert.
+		if !ValidAlertID(id) {
+			return nil, nil, fmt.Errorf("not an alert: %q", id)
+		}
+		if ex.Alert == nil || !ex.Alert(id) {
+			return nil, nil, fmt.Errorf("no alert %s", id)
+		}
+		if n, err := strconv.Atoi(arg); err != nil || n < 1 || n > 999 || strconv.Itoa(n) != arg {
+			return nil, nil, fmt.Errorf("%s takes the address's number (1 to 999), not %q", kind, arg)
+		}
+		sub := "webhook-delete"
+		if kind == ActBotReport {
+			sub = "bot-report"
+		}
+		return []string{"ioc", sub, "--", id, arg}, nil, nil
+	case ActStepDone, ActStepUndo:
+		// arg: the step's ID (TodoStep.ID).
+		if !ValidAlertID(id) {
+			return nil, nil, fmt.Errorf("not an alert: %q", id)
+		}
+		if ex.Alert == nil || !ex.Alert(id) {
+			return nil, nil, fmt.Errorf("no alert %s", id)
+		}
+		if !hex12Re.MatchString(arg) {
+			return nil, nil, fmt.Errorf("not a step: %q", arg)
+		}
+		if kind == ActStepUndo {
+			return []string{"alerts", "done", "--undo", "--", id, arg}, nil, nil
+		}
+		return []string{"alerts", "done", "--", id, arg}, nil, nil
+	case ActBaitReplant:
+		switch {
+		case arg != "":
+			return nil, nil, errors.New("bait-replant takes no argument")
+		case !ValidBaitID(id):
+			return nil, nil, fmt.Errorf("not a bait: %q", id)
+		case ex.Bait == nil || !ex.Bait(id):
+			return nil, nil, fmt.Errorf("no bait %s", id)
+		}
+		return []string{"bait", "replant", "--", id}, nil, nil
+	case ActWeeklySummary:
+		if id != "" || (arg != "on" && arg != "off") {
+			return nil, nil, fmt.Errorf("%s takes on or off", kind)
+		}
+		return []string{"phone", "weekly", arg}, nil, nil
 	case ActUninstall:
 		switch {
 		case id != "":

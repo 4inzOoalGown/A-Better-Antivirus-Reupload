@@ -79,6 +79,27 @@
     "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.",
     "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/9f2c41d077ab03e5c1b6f28e4d9a0c73b5e18d2f6a4c90b7e3d1f5a8c2b6e41b"
   ],
+  "todo": {
+    "urgent": true,
+    "steps": [
+      {
+        "id": "157cd76a1cd8",
+        "text": "Kill NitroGen-Free.exe: it's still frozen. Killing it ends it for good and keeps the evidence.",
+        "done": false
+      },
+      {
+        "id": "2452d4b7fd29",
+        "text": "Sign out of every site in Chrome: stolen cookies let someone be you without a password. Signing out makes them useless.",
+        "done": false
+      },
+      {
+        "id": "e431cc78a3b7",
+        "text": "Change your Discord password, then log out all other sessions in Discord's settings.",
+        "done": false
+      }
+    ],
+    "done": 0
+  },
   "report": {
     "pending": false,
     "started": "2026-11-27T14:02:07.32Z",
@@ -191,16 +212,24 @@
       {
         "kind": "discord-webhook",
         "label": "Discord webhook",
-        "value": "https://discord.com/api/webhooks/1180000000000000000/EXAMPLE-not-real",
+        "value": "https://discord.com/api/webhooks/1180000000000000000/EXAMPLE-not-a-real-webhook-token",
         "where": "memory",
-        "shareable": true
+        "shareable": true,
+        "n": 1,
+        "action": "shutdown",
+        "takedown": {
+          "state": "deleted",
+          "words": "Deleted. Discord took the webhook down: the thief's program can't send anything there any more, from any computer.",
+          "time": "2026-11-27T14:02:00Z"
+        }
       },
       {
         "kind": "url",
         "label": "Web address",
         "value": "http://ip-api.com/json",
         "where": "memory",
-        "shareable": false
+        "shareable": false,
+        "n": 2
       }
     ],
     "staged": [
@@ -344,10 +373,9 @@
         "key": "addresses",
         "title": "Where it was sending",
         "lines": [
-          "Discord webhook  https://discord.com/api/webhooks/1180000000000000000/EXAMPLE-not-real  (seen in its memory)",
+          "Discord webhook  https://discord.com/api/webhooks/1180000000000000000/EXAMPLE-not-a-real-webhook-token  (seen in its memory)  [shut down by you, Nov 27 14:02]",
           "web address      http://ip-api.com/json  (seen in its memory), may be from your own data it collected",
-          "(48.0 MB of its memory looked through.)",
-          "The Discord webhook is the stealer's own mailbox, not yours. You can report it to Discord (Trust \u0026 Safety, at dis.gd/request): Discord deletes webhooks used for stealing, and then nothing more reaches the thief through it."
+          "(48.0 MB of its memory looked through.)"
         ]
       },
       {
@@ -389,8 +417,6 @@
     ]
   },
   "absent": [
-    "checklistTicks",
-    "webhookShutdown",
     "blockedSends",
     "programSize"
   ]
