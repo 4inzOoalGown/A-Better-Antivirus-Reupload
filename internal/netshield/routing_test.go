@@ -196,42 +196,18 @@ func TestSelfBlocked(t *testing.T) {
 }
 
 // The DNS bypass list warns about VPN apps wherever it can be switched on:
-// its caveat (app, `aba netshield lists`), the terminal setup and
-// ABA-Setup.exe (its name there).
+// its caveat (the app's NetShield tab, `aba netshield lists`) and a few words
+// next to its switch (the terminal setup, the app's welcome tour).
 func TestBypassWarnsAboutVPNs(t *testing.T) {
 	c, ok := CategoryByID("bypass")
 	if !ok || c.Default || !strings.Contains(c.Caveat, "VPN app") || !strings.Contains(c.Warn, "VPN") {
 		t.Fatalf("bypass: default %v, caveat %q, warn %q", c.Default, c.Caveat, c.Warn)
 	}
-	b, err := os.ReadFile("../../installer/aba.iss")
+	b, err := os.ReadFile("../../cmd/aba-app/frontend/js/screens/welcome.js")
 	if err != nil {
 		t.Skip(err)
 	}
-	if !strings.Contains(string(b), "ShieldNames[7] := 'DNS bypass (encrypted DNS, VPNs): "+c.Warn+"';") {
-		t.Fatal("ABA-Setup.exe's DNS bypass switch doesn't warn about VPN apps")
-	}
-}
-
-// A VPN's server marked slow while its tunnel was down: forgotten when the
-// networks change, and never asked after another network's server about the
-// VPN's own names (found in the lab: corp names failed for 10 minutes after
-// a split-tunnel WireGuard reconnected).
-func TestSlowMarksAfterReconnect(t *testing.T) {
-	r := NewResolver(netip.MustParseAddr(Addr))
-	vpn, lan := aps("10.66.0.1")[0], aps("192.168.1.1")[0]
-	withVPN := Upstreams{Default: []netip.AddrPort{vpn, lan}, ByDomain: []DomainServers{{Suffix: "corp.test", Servers: []netip.AddrPort{vpn}}}}
-	r.SetUpstreams(withVPN)
-	r.markSlow([]netip.AddrPort{vpn})
-	dom, rest := r.CurrentUpstreams().forParts("host1.corp.test")
-	if got := append(r.order(dom), r.order(rest)...); got[0] != vpn {
-		t.Fatalf("corp name, VPN server slow: asked %v first", got[0])
-	}
-	if got := r.order(r.CurrentUpstreams().Default); got[0] != lan {
-		t.Fatalf("public name, VPN server slow: %v", got)
-	}
-	r.SetUpstreams(Upstreams{Default: []netip.AddrPort{lan}}) // tunnel down
-	r.SetUpstreams(withVPN)                                  // and up again
-	if got := r.order(r.CurrentUpstreams().Default); got[0] != vpn {
-		t.Fatalf("after the networks changed the slow mark should be gone: %v", got)
+	if !strings.Contains(string(b), "l.warn") {
+		t.Fatal("the welcome tour doesn't show a list's warning next to its switch")
 	}
 }

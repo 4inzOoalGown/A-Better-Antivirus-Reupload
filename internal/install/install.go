@@ -69,6 +69,11 @@ type Options struct {
 	// /USER=): an administrator's choice. "": the person at this computer,
 	// or whom ABA protects already (see Person).
 	User string
+	// Tour is what the app's welcome tour is to ask the first time it opens
+	// (package tour's items: what a first install left undecided). nil
+	// leaves it as it is: an upgrade, a repair or a change of settings never
+	// brings the tour back. Only with the app: without it, nothing would ask.
+	Tour *[]string
 }
 
 // Step is one unit of work, shown with a spinner by the UI.
@@ -301,6 +306,12 @@ func Steps(o Options) []Step {
 	)
 	steps = append(steps, permissionSteps()...)
 	steps = append(steps, appSteps(o.Version)...)
+	if o.Tour != nil {
+		left := *o.Tour
+		steps = append(steps, Step{Name: "Optional extras", Soft: true, Run: func() (string, error) {
+			return leaveTour(left)
+		}})
+	}
 	if o.Phone.Enabled() && o.Phone != prevPhone {
 		steps = append(steps, Step{Name: "Sending a test to your phone", Soft: true, Run: func() (string, error) {
 			if err := SendTest(o.Phone); err != nil {
@@ -868,7 +879,7 @@ func UninstallSteps(purge bool) []Step {
 				return "everything deleted", err
 			}
 			for _, f := range []string{paths.ConfigFile(), paths.StateFile(), paths.SecretsFile(), paths.TestFile(), paths.ClipboardTestFile(), paths.PublicStatusFile(),
-				paths.AppWelcomedFile()} { // (a new install has its welcome tour again)
+				paths.AppWelcomedFile(), paths.TourFile()} { // (a new install has its welcome tour again)
 				os.Remove(f)
 			}
 			return "kept alert history in " + paths.DataDir(), nil

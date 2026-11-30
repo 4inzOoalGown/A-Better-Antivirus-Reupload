@@ -15,6 +15,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/appapi"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
+	"github.com/vulnix0x4/a-better-antivirus/internal/tour"
 )
 
 // The bridge: what the page may ask for, on top of Info, OpenElevated and
@@ -198,6 +199,21 @@ func (p *API) WelcomeDone() bool {
 		return false
 	}
 	return markWelcomed(paths.AppWelcomedFile(), time.Now()) == nil
+}
+
+// SetupLeft: the welcome tour was gone through to its end. left is what
+// it still owes: what the install left that didn't get turned on (an action
+// that failed). Only items the install left count (the page can't add any),
+// and with nothing left the file goes: neither the tour nor Home's "Finish
+// setting up" comes up by itself again.
+func (p *API) SetupLeft(left []string) bool {
+	if p.full() != nil || p.a.selftest {
+		return false
+	}
+	if err := markWelcomed(paths.AppWelcomedFile(), time.Now()); err != nil {
+		return false
+	}
+	return tour.Write(stillOwed(tour.Left(), left)) == nil
 }
 
 func welcomed() bool { return welcomedAt(paths.AppWelcomedFile()) }
