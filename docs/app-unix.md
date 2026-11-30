@@ -1,0 +1,184 @@
+# The desktop app on macOS and Linux (branch app-unix, 2026-11-30)
+
+The Windows app (docs/app-phase0.md, `cmd/aba-app`) is one elevated
+program: a WebView2 window whose host reads ABA's admin-only files itself
+and runs `aba.exe … --json --yes` for every action. On macOS and Linux the
+same page and the same bridge methods are used, but the privilege model
+can't be copied: a browser engine has no business running as root there.
+This is the design, then what was built and tested.
+
+## Product rules kept from Windows
+
+- Owner, 2026-11-28: the page may be read and clicked by programs running
+  as the person (no extra confirms, no hidden data). Same here.
+- The full view needs administrator rights; someone who isn't an
+  administrator gets the locked view, whose one button asks for an
+  administrator's password.
+- Opened from the launcher: ABA asks for administrator rights first (UAC on
+  Windows; polkit's password dialog on Linux, macOS's administrator prompt
+  on a Mac).
+- Opened by the service on a catch, for an administrator at the screen: the
+  full view straight away, no prompt (on Windows the service hands the app
+  the person's elevated token).
+- Secrets (a bait wallet's key, the ntfy topic, the canary tokens' links)
+  never go to the page: the app shows them in a native dialog of its own.
+- The popups and the terminal stay: no WebKit, no desktop, the app failing
+  to show its window in 30 s: the popup, as on Windows.
+
+## The privilege model: the window runs as the person, the service answers
+
+**Chosen:** the app (GUI, WebKit) runs as the person at the screen, with
+their own rights. Everything that needs root (reading ABA's data, every
+action) is asked of the service, which already runs as root, over a local
+socket that checks who is on the other end. The service validates each
+request exactly as the Windows app's bridge does (`appapi.Prepare`, IDs
+checked against the files on disk) and runs the CLI itself.
+
+**Rejected: the app as root.**
+
+- X11 has no isolation between clients: any program on the display can
+  read a root window's contents and type into it (XTest, XInput), so root
+  would protect nothing on the screen, and would turn GTK and WebKitGTK
+  (fonts, input methods, `GTK_MODULES`, GIO modules, GStreamer plugins, a
+  JavaScript engine, all of it loading code chosen by the person's
+  environment and files) into a way to become root.
+- Wayland compositors and GTK don't want root clients: the Wayland socket
+  lives in the person's `XDG_RUNTIME_DIR`, pkexec/sudo strip the display
+  variables, and GTK refuses to run setuid.
+- macOS doesn't support GUI programs as root (a root process in the
+  person's window server session is unsupported and WKWebView there is
+  untested territory); Apple's model is exactly a user-level app plus a
+  privileged helper.
+- On Windows the same question came out the other way only because the
+  elevated host gets UIPI; phase 0 showed even there the WebView2 processes
+  run de-elevated.
+
+**The socket.** `/run/file-access-monitor-app/helper.sock` (Linux) and
+`/var/run/file-access-monitor-app/helper.sock` (macOS), in a root-owned
+folder (0755); the socket is 0666 (anyone may connect; what they may ask
+is decided per connection). For each connection the service learns the
+other end from the kernel: `SO_PEERCRED` on Linux, `LOCAL_PEERCRED` +
+`LOCAL_PEERPID` on macOS (uid and pid), then the process's start time and
+its program (`/proc/<pid>/exe`; `kern.procargs2` on macOS).
+
+**Grants.** A connection gets the full view only with a *grant*: a ticket of
+32 random bytes that only root can mint, for one person (uid):
+
+- on a catch, the service mints it for the administrator at the screen and
+  hands it to the app it starts on its standard input (Linux: systemd opens
+  a root-only file for it; macOS: a pipe from the service), never on a
+  command line;
+- from the launcher, the app asks for an administrator's password (Linux:
+  `pkexec <installed aba> app grant`; macOS: an AppleScript `do shell
+  script … with administrator privileges`), and the root `aba app grant`
+  asks the service for a ticket for the person who asked and prints it to
+  the app.
+
+A ticket not used within 2 minutes is dropped. The first app process (of the
+ticket's uid, running the installed app program) that presents it binds it
+to itself (pid + start time); after that only that process may use it, for
+as long as it runs (so it survives the service restarting, e.g. after an
+update: grants are kept in a root-only file in the service's run folder).
+Without a grant a connection may ask only for the locked view (which is
+public data anyway).
+
+**What a grant allows** is the bridge, nothing more: the read models
+(`snapshot`, `alert`, `history`, `baits`, `settings`, `catalog`,
+`trusted`), `act` (validated by `appapi.Prepare` with existence checks
+against the disk, in the service), `phone-reveal`, `pending`, `shown`,
+`welcome-done`, `setup-left`. No paths, commands or file names come from
+the app except the few arguments `appapi.Prepare` checks (custom bait path,
+trust pattern, NetShield site).
+
+**Running actions.** The service starts the CLI as root, with the arguments
+`Prepare` made, and hands the read end of its output to the app over the
+socket (`SCM_RIGHTS`): the app reads the CLI's progress events and result
+itself, as on Windows. Actions that stop or remove the service (`update`,
+`uninstall`, `doctor --fix`) are started outside the service's lifetime
+(Linux: `systemd-run`, like the updater; macOS: a new session): their
+output still reaches the app after the service is gone, so the uninstall's
+canary links (Private) arrive.
+
+**Why this is sound.** Nothing running as the person can get root through
+the app: it can only connect to the socket, and without a grant it gets
+public data. A grant exists only after an administrator's password, or for
+an administrator at the screen when ABA caught something. With a grant it
+can do what the page can do (the owner's accepted rule), and every request
+is checked in root's process, as Windows' bridge checks the page's. The
+peer checks (uid, pid, start time, program path) keep a grant to the app
+it was given to; a program of the person's that attaches a debugger to the
+app (allowed on Fedora, `ptrace_scope` 0) or types into it on X11 can drive
+it, which is the accepted case. Ubuntu's Yama (`ptrace_scope` 1) and
+Wayland make that harder than on Windows.
+
+## Opening the app on a catch
+
+- macOS: the person at the screen is the owner of `/dev/console`; the app
+  starts in their session as them (`launchctl asuser <uid> sudo -u #<uid>`),
+  the ticket on its standard input.
+- Linux: logind's sessions (`org.freedesktop.login1`) that are active,
+  graphical (`x11`/`wayland`), local and of a person (`Class=user`). The
+  display comes from the person's systemd manager (GNOME and KDE put
+  `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY` there), else from logind and
+  `$XDG_RUNTIME_DIR/wayland-*`. It starts as a system unit with the person's
+  uid (`systemd-run --uid`, like the popups), stdin from a root-only file;
+  with SELinux enforcing, in the person's own context.
+- Administrators only get a ticket (Linux: in `sudo`, `wheel` or `admin`,
+  polkit's administrators; macOS: in `admin`); others get the locked view.
+- Already open for that person: the alert goes to it (`pending`), no second
+  window. The app says `shown` over the socket once its window is up; no
+  `shown` in 30 s, or it ends with an error: the popup, as on Windows.
+
+## The window
+
+Wails v2.17.1 as a library, as on Windows, with cgo (it needs it there):
+WKWebView on macOS, WebKitGTK 4.1 on Linux (`-tags webkit2_41`: Ubuntu
+24.04+ has only 4.1). Same embedded page, same CSP and headers.
+
+- Guard: Wails already refuses bridge calls from any origin but the app's
+  page (`wails://wails`) on both systems. On top, the app's own guard
+  (cgo) cancels navigations away from the page, new windows and downloads,
+  and denies permission requests: Linux through WebKitGTK's
+  `decide-policy`, `create`, `permission-request` and the context's
+  `download-started` signals; macOS by putting itself in front of Wails'
+  `WKNavigationDelegate`/`WKUIDelegate`. DevTools stay off (production
+  build). The self-test checks it, as on Windows.
+- WebGL: WKWebView has it (also in a VM: the paravirtual GPU). WebKitGTK in
+  a VM or without a GPU driver uses Mesa's llvmpipe (software): the page
+  picks its light scene there, as with WebView2's software renderer. No
+  WebGL at all: the page works without the 3D (the self-test reports it).
+- Single instance: Wails' lock (D-Bus on Linux, a distributed notification
+  on macOS) brings the open window forward.
+
+## Building, packaging, updating, removing
+
+- cgo means building on each system: CI builds the app on macOS (arm64 and
+  amd64 with `clang -arch`, minimum macOS 14, like the release) and on Linux
+  runners of each architecture (Ubuntu 22.04: glibc 2.35, so it runs on
+  Ubuntu 22.04+, Debian 12+, Fedora 39+). No cross-compiling.
+- Release files: `aba-app_<tag>_linux_<arch>` and
+  `aba-app_<tag>_darwin_<arch>`, in the signed `SHA256SUMS-linux.txt` /
+  `SHA256SUMS-macos.txt`, like the Windows app in `SHA256SUMS.txt`.
+- Linux: the .deb/.rpm and the tarball carry the app
+  (`/usr/lib/a-better-antivirus/aba-app` in the packages) and recommend
+  WebKitGTK (`libwebkit2gtk-4.1-0` / `webkit2gtk4.1`), so a server without a
+  desktop doesn't pull GTK in. `aba install` copies it to
+  `/usr/local/lib/file-access-monitor/aba-app` (only a copy root put there:
+  every folder on the way root's alone; otherwise it fetches the release's,
+  checked against the signed list), and writes the launcher entry
+  (`/usr/local/share/applications/aba.desktop`) and icon
+  (`/usr/local/share/icons/hicolor/256x256/apps/aba.png`).
+- macOS: the .pkg puts `ABA.app` in `/Applications` (root's, so the person
+  can't change what's inside; the service also checks the bundle is root's
+  before starting it). Unsigned like the rest for now; notarization comes
+  with the Developer ID certificates.
+- Updates bring the app with the program (update.Download/Apply, as on
+  Windows); an install without it gets its version's (KeepApp).
+  `aba-app.off` next to the program, or `ABA_NO_APP=1` at install, leaves it
+  out.
+- `aba uninstall` removes the app, the launcher entry and icon (Linux) or
+  `/Applications/ABA.app` (macOS).
+
+## Status
+
+See the end of this file (filled in as the branch goes).
