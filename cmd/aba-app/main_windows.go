@@ -58,6 +58,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/appsec"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/sysenv"
+	"github.com/vulnix0x4/a-better-antivirus/internal/tour"
 )
 
 var version = "dev"
@@ -387,17 +388,26 @@ type Info struct {
 	Guard    GuardStatus `json:"guard"`
 	Selftest bool        `json:"selftest"`
 	Probe    bool        `json:"probe"`
-	// Welcome: the first time the full app opens on this PC (the welcome
-	// tour; WelcomeDone says it was seen).
+	// Welcome: the first time the full app opens after a first install
+	// that left something to ask (the welcome tour; WelcomeDone says it was
+	// seen).
 	Welcome bool `json:"welcome"`
+	// Tour is what the install left for the tour to ask (package tour's
+	// items), until it's finished (SetupDone). Home nudges while there is.
+	Tour []string `json:"tour"`
 }
 
 func (p *API) Info() Info {
 	a := p.a
 	a.guard.wait(15 * time.Second)
-	return Info{Mode: a.mode, Elevated: a.elevated, Version: a.version, Alert: a.alert,
-		Runtime: filepath.Base(a.runtimeDir), Guard: a.guard.status(), Selftest: a.selftest, Probe: a.probe,
-		Welcome: a.mode == "full" && !a.selftest && !a.probe && !welcomed()}
+	in := Info{Mode: a.mode, Elevated: a.elevated, Version: a.version, Alert: a.alert,
+		Runtime: filepath.Base(a.runtimeDir), Guard: a.guard.status(), Selftest: a.selftest, Probe: a.probe, Tour: []string{}}
+	if a.mode == "full" && !a.selftest && !a.probe {
+		if left := tour.Left(); len(left) > 0 {
+			in.Tour, in.Welcome = left, !welcomed()
+		}
+	}
+	return in
 }
 
 // OpenElevated (locked view's "Open ABA") starts the app again with

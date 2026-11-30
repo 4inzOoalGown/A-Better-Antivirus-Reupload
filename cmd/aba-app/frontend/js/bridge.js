@@ -34,6 +34,8 @@ export const bridge = {
   trusted: () => data('Trusted'),
   // the welcome tour was seen (or skipped): it doesn't come up by itself again
   welcomeDone: () => call('WelcomeDone').then(Boolean).catch(() => false),
+  // the tour was gone through to its end: what the install left for it is decided (no more "Finish setting up")
+  setupDone: () => call('SetupDone').then(Boolean).catch(() => false),
   // -> {ok, message, details}; never rejects (a failed call is a failed action).
   act: (kind, id = '', arg = '') => data('Act', kind, id, arg)
     .then(r => r && typeof r === 'object' ? { ok: !!r.ok, message: String(r.message || ''), details: r.details } : { ok: false, message: 'ABA gave no answer.' })
