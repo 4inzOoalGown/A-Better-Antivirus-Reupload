@@ -27,7 +27,10 @@ func TestTouchesAreCounted(t *testing.T) {
 	e.HandleAccess(ev(999, `C:\Program Files\File Access Monitor\famsvc.exe`, desktopBait, 1)) // ourselves
 	def := `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.1-0\MsMpEng.exe`
 	f.sigs[def] = provenance.Result{Signed: true, Valid: true, Signer: "Microsoft Corporation"}
-	e.HandleAccess(ev(5, def, desktopBait, 1)) // ignored: 1 quiet
+	first := ev(5, def, desktopBait, 1)
+	again := *first       // the same read, logged twice (Windows logs an open and a read)
+	e.HandleAccess(first) // ignored: 1 quiet
+	e.HandleAccess(&again)
 	if quiet != 1 || loud != 0 {
 		t.Fatalf("after Defender: quiet %d, alerts %d", quiet, loud)
 	}

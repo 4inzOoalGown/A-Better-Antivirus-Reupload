@@ -1,8 +1,10 @@
 package autopsy
 
 import (
+	"bytes"
 	"strings"
 	"testing"
+	"time"
 )
 
 const tok = "7134567890:AAHk3n2Lq9xZr8Yv6Tt5Ww4Uu3Ss2Rr1Qq0"
@@ -153,5 +155,113 @@ func TestAddressesInALongRunOfPackedStrings(t *testing.T) {
 		if k == KindURL && len(v) > 120 {
 			t.Errorf("a run of strings kept as a web address: %q", v)
 		}
+	}
+}
+
+// A webhook split between two pieces of memory: the whole one, never the
+// start of it on its own (that would be shut down in vain).
+func TestWebhookSplitAcrossChunks(t *testing.T) {
+	tok := strings.Repeat("Ab3_-", 13) + "XYZ"
+	hook := "https://discord.com/api/webhooks/1180000000000000001/" + tok
+	for cut := 40; cut < len(hook); cut += 7 {
+		s := NewScanner()
+		s.Feed([]byte(strings.Repeat("x", 3000) + " " + hook[:cut]))
+		s.Feed([]byte(hook[cut:] + " " + strings.Repeat("y", 3000)))
+		got := s.Found()
+		n := 0
+		for v, k := range got {
+			if k == KindDiscord {
+				n++
+				if v != hook {
+					t.Errorf("cut at %d: %q", cut, v)
+				}
+			}
+		}
+		if n != 1 {
+			t.Errorf("cut at %d: %d webhooks: %v", cut, n, got)
+		}
+	}
+	// At the very end of what there is: still found.
+	s := NewScanner()
+	s.Feed([]byte("zz " + hook))
+	if s.Found()[hook] != KindDiscord {
+		t.Error("a webhook at the end of the last chunk was lost")
+	}
+	// And with a Break after it.
+	s = NewScanner()
+	s.Feed([]byte("zz " + hook))
+	s.Break()
+	s.Feed([]byte("other region"))
+	if s.Found()[hook] != KindDiscord {
+		t.Error("a webhook at the end of a region was lost")
+	}
+}
+
+// A short copy of a webhook (read short somewhere else) is dropped, and the
+// whole one comes first, ahead of a bot.
+func TestAddressesDropShortCopiesAndPutTheWholeWebhookFirst(t *testing.T) {
+	tok := strings.Repeat("Ab3_-", 13) + "XYZ"
+	whole := "https://discord.com/api/webhooks/1180000000000000001/" + tok
+	short := whole[:len(whole)-30]
+	other := "https://discord.com/api/webhooks/1180000000000000002/" + strings.Repeat("Q", 25)
+	got := Addresses(map[string]string{short: KindDiscord, whole: KindDiscord, other: KindDiscord, "7012345678:AAHdQwErTyUiOpAsDfGhJkLzXcVbNm12345": KindTelegram}, nil)
+	if len(got) != 3 || got[0].Value != whole || got[1].Value != other || got[2].Kind != KindTelegram {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// Another address straight after a web address, nothing between: only the
+// site of the first is kept, not text that may belong to the next string.
+func TestPackedWebAddressKeepsOnlyItsSite(t *testing.T) {
+	s := NewScanner()
+	s.Feed([]byte(" https://panel.evil.example/gate.phpNextStringhttps://second.example/x "))
+	got := s.Found()
+	if got["https://panel.evil.example/"] != KindURL || got["https://second.example/x"] != KindURL {
+		t.Fatalf("%v", got)
+	}
+	for v := range got {
+		if strings.Contains(v, "NextString") {
+			t.Fatalf("glued text kept: %q", v)
+		}
+	}
+}
+
+// Memory full of "http" (or of tiny addresses) costs about what ordinary
+// memory does: every address is read once, never past its bound.
+func TestHostileMemoryIsCheap(t *testing.T) {
+	plain := bytes.Repeat([]byte("abcdefghijklmnop"), 512<<10) // 8 MB
+	inputs := map[string][]byte{
+		"http":  bytes.Repeat([]byte("http"), 2<<20),
+		"tiny":  bytes.Repeat([]byte("https://a.b/"), 8<<20/12),
+		"long":  bytes.Repeat([]byte("https://a.bc/"+strings.Repeat("z", 280)), 8<<20/293),
+		"wide":  bytes.Repeat(utf16le("http"), 1<<20),
+		"token": bytes.Repeat([]byte("1234567890:AA"), 8<<20/13),
+	}
+	scan := func(b []byte) time.Duration {
+		t0 := time.Now()
+		s := NewScanner()
+		for i := 0; i < len(b); i += 1 << 20 {
+			s.Feed(b[i:min(len(b), i+1<<20)])
+		}
+		s.Found()
+		return time.Since(t0)
+	}
+	base := scan(plain)
+	for name, b := range inputs {
+		if d := scan(b); d > 3*time.Second {
+			t.Errorf("%s: 8 MB took %v (plain memory: %v)", name, d, base)
+		}
+	}
+}
+
+func BenchmarkScanHostile(b *testing.B) {
+	in := bytes.Repeat([]byte("https://a.b/"), 8<<20/12)
+	b.SetBytes(int64(len(in)))
+	for i := 0; i < b.N; i++ {
+		s := NewScanner()
+		for j := 0; j < len(in); j += 1 << 20 {
+			s.Feed(in[j:min(len(in), j+1<<20)])
+		}
+		s.Found()
 	}
 }

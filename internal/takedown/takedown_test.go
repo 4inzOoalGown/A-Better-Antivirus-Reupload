@@ -85,7 +85,7 @@ func TestDeleteWebhookStates(t *testing.T) {
 		{"bad token", func(w http.ResponseWriter) {
 			w.WriteHeader(401)
 			io.WriteString(w, `{"message": "Invalid Webhook Token", "code": 50027}`)
-		}, Gone, "no longer works"},
+		}, Failed, "may still work"},
 		{"rate limited", func(w http.ResponseWriter) {
 			w.Header().Set("Retry-After", "3")
 			w.WriteHeader(429)

@@ -229,6 +229,13 @@ func LoadState() (*State, error) {
 // (the service logs it). Long holds block `aba release` and friends.
 var SlowLock func(held time.Duration, caller string)
 
+// LockAlerts holds the lock on the alert files, between the service (which
+// adds to an alert: alerts.SaveFromService) and the CLI (which answers one,
+// ticks its steps, keeps what came of a takedown: alerts.Update), so neither
+// writes over what the other wrote in between. Call the function it returns
+// to let go. Never take the state lock while holding it.
+func LockAlerts() (func(), error) { return lockAlerts() }
+
 func UpdateState(fn func(*State) error) error {
 	unlock, err := lockState()
 	if err != nil {

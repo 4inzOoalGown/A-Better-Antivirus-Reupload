@@ -558,6 +558,7 @@ func ReplantBait(cfg *config.Config, id string) (string, error) {
 		return "", fmt.Errorf("no bait %q", id)
 	}
 	var names []string
+	var removeErr error // a removal that went part of the way (saved as it is: see below)
 	err := config.UpdateState(func(st *config.State) error {
 		people.FillOwners(st, cfg.User)
 		bs := st.Baits[id]
@@ -583,7 +584,13 @@ func ReplantBait(cfg *config.Config, id string) (string, error) {
 		order = append(order, id)
 		for _, x := range order {
 			if err := baits.Remove(st.Baits[x], st.OwnerOf(st.Baits[x], cfg.User)); err != nil {
-				return fmt.Errorf("couldn't take %s away to plant it again (%v); it stays as it was", x, err)
+				// Part of it may be gone already: Remove keeps on record only
+				// the files still there. That's saved, as plantBaits does, so
+				// the record never claims files (or tripwires) that aren't
+				// there: the health check doesn't report a bait that went
+				// missing because ABA took it away.
+				removeErr = fmt.Errorf("couldn't take %s away to plant it again (%v); what's left of it stays as it is, try again in a moment", x, err)
+				return nil
 			}
 			names = append(names, st.Baits[x].Name)
 			delete(st.Baits, x)
@@ -593,8 +600,16 @@ func ReplantBait(cfg *config.Config, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Plant what was taken away (all of it, or what came off before the
+	// error), and put right what's left of a bait that came off only in part.
 	if _, err := SyncBaits(cfg); err != nil {
+		if removeErr != nil {
+			return "", fmt.Errorf("%v; and planting again: %w", removeErr, err)
+		}
 		return "", err
+	}
+	if removeErr != nil {
+		return "", removeErr
 	}
 	st, err := config.LoadState()
 	if err != nil {
