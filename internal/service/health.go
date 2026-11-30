@@ -11,6 +11,8 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/netguard"
+	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
+	"github.com/vulnix0x4/a-better-antivirus/internal/people"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 )
 
@@ -55,6 +57,7 @@ func (s *server) healthCheck(startup bool) {
 	// 2. Baits.
 	var retire []string
 	var raised []func()
+	formerIDs := map[string]string{} // bait files moved away: file ID -> bait path
 	g := (*baits.Gen)(nil)
 	ok, total := 0, 0
 	// Work on a snapshot: checking and repairing ~40 files is slow (each open
@@ -63,6 +66,16 @@ func (s *server) healthCheck(startup bool) {
 	st, err := config.LoadState()
 	if err != nil {
 		st = config.NewState()
+	}
+	if _, known := st.BaitOwners[cfg.User.SID]; people.FillOwners(st, cfg.User) || (!known && cfg.User.SID != "") {
+		// Whose each bait is, on record (baits from before it was: see
+		// people.FillOwners), so each is put right in its own person's folders.
+		config.UpdateState(func(cur *config.State) error {
+			people.FillOwners(cur, cfg.User)
+			cur.RecordOwner(cfg.User)
+			return nil
+		})
+		st.RecordOwner(cfg.User)
 	}
 	{
 		g = baits.GenFromPersona(st.Persona)
@@ -78,9 +91,10 @@ func (s *server) healthCheck(startup bool) {
 			}
 			total++
 			spec, known := baits.SpecByID(cfg, id)
+			u := st.OwnerOf(bs, cfg.User) // whose folders it's in
 			// A fake profile inside a real browser that the browser has now taken
 			// as one of its own (it reached that profile number): out of its way.
-			if known && baits.Adopted(spec, cfg.User) && s.mayRetire(retiring, id, bs.Name) {
+			if known && baits.Adopted(spec, u) && s.mayRetire(retiring, id, bs.Name) {
 				retiring++
 				retire = append(retire, id)
 				name := bs.Name
@@ -91,7 +105,7 @@ func (s *server) healthCheck(startup bool) {
 				continue
 			}
 			if known && spec.Kind != baits.KindFile {
-				if m, genuine := baits.Installed(spec, cfg.User); m != "" {
+				if m, genuine := baits.Installed(spec, u); m != "" {
 					name := bs.Name
 					switch {
 					case !genuine:
@@ -125,7 +139,7 @@ func (s *server) healthCheck(startup bool) {
 				}
 			}
 			if startup && known {
-				baits.Blend(bs, spec, cfg.User, g) // installs from older versions: see baits.Blend
+				baits.Blend(bs, spec, u, g) // installs from older versions: see baits.Blend
 			}
 			probs := baits.Check(bs)
 			bs.LastCheck = time.Now()
@@ -148,7 +162,7 @@ func (s *server) healthCheck(startup bool) {
 						st.Baits[id], bs = c, c // put right meanwhile, or nothing to repair it from
 						return errStale
 					}
-					rerr = baits.Repair(c, spec, cfg.User, g, probs)
+					rerr = baits.Repair(c, spec, st.OwnerOf(c, cfg.User), g, probs)
 					st.Baits[id], bs = c, c // what's saved with the rest below
 					return nil
 				})
@@ -184,10 +198,41 @@ func (s *server) healthCheck(startup bool) {
 			}
 			bs.Status, bs.StatusNote = "ok", "repaired "+time.Now().Format("Jan 2 15:04")
 			ok++
+			// Where the files that disappeared went: a file moved away is
+			// still the bait to read (see FormerFileIDs).
+			var movedTo []string
+			followed := false
+			for _, p := range probs {
+				if p.Kind != "missing" {
+					continue
+				}
+				for _, c := range s.formerCopies(p.File) {
+					followed = true
+					formerIDs[c.id] = p.File
+					if c.exists && !paths.InRecycleBin(c.where) {
+						movedTo = append(movedTo, c.where)
+					}
+				}
+			}
+			own := kind == alerts.KindBaitMissing && s.eng.OwnDeleted(id)
+			if own && followed && len(movedTo) == 0 {
+				// You deleted it yourself, in Explorer, for good or to the
+				// Recycle Bin: put back without a word (the delete is in the
+				// history).
+				s.log.Printf("bait %s: put back (its person deleted it in Explorer)", id)
+				bs.StatusNote = "put back " + time.Now().Format("Jan 2 15:04") + " after you deleted it"
+				continue
+			}
+			summary := "ABA restored it. If you didn't delete or edit it, something else did."
+			if len(movedTo) > 0 && kind == alerts.KindBaitMissing {
+				title = "A bait was moved: " + bs.Name
+				summary = "ABA put a new one in its place. The moved file is now " + movedTo[0] + ": reading it there is still caught. If you didn't move it, something else did (a program can have Explorer move files for it)."
+				hits = append(hits, alerts.BaitHit{ID: id, Name: bs.Name, Path: movedTo[0], Access: "moved", Time: time.Now()})
+			}
 			if kind != "" && !startup {
-				k, t, h := kind, title, hits
+				k, t, h, sm := kind, title, hits, summary
 				raised = append(raised, func() {
-					s.eng.SystemAlert(k, config.TierWarn, t, "ABA restored it. If you didn't delete or edit it, something else did.", h)
+					s.eng.SystemAlert(k, config.TierWarn, t, sm, h)
 				})
 			}
 		}
@@ -195,11 +240,14 @@ func (s *server) healthCheck(startup bool) {
 			s.guard(nil) // let go of the files about to be removed; reload re-arms the rest
 		}
 		for _, id := range retire {
-			baits.Retire(st, cfg.User, id, "real app installed")
+			baits.Retire(st, st.OwnerOf(st.Baits[id], cfg.User), id, "real app installed")
 		}
 	}
 	checked := st
 	config.UpdateState(func(st *config.State) error {
+		for fid, p := range formerIDs {
+			st.KeepFormerID(fid, p)
+		}
 		for id, bs := range checked.Baits {
 			// Skip baits added, removed or replaced while we were checking.
 			if cur := st.Baits[id]; cur != nil && cur.CreatedAt.Equal(bs.CreatedAt) {

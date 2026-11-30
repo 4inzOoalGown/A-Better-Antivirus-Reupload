@@ -4,11 +4,12 @@ import { h, $, fill, ago, day, bytes, plural, baseName } from '../dom.js';
 import { tile, line, baitColor, COLORS } from '../icons.js';
 import { enter, button, dialog, toast, confirmDialog } from '../ui.js';
 import { MAX_BAITS } from '../gfx.js';
+import { PC } from '../os.js';
 
 const lower = t => /^(Today|Yesterday)$/.test(t) ? t.toLowerCase() : 'on ' + t;
 const KIND = {
   decoy: ['eye', 'Looks real', 'It sits where the real app keeps its data. A stealer can’t tell the difference.'],
-  file: ['hook', 'Only thieves open it', 'Nothing on this PC has a reason to read this file.'],
+  get file() { return ['hook', 'Only thieves open it', PC('Nothing on this PC has a reason to read this file.')]; },
   canary: ['bell', 'Tells on whoever uses it', 'Fake credentials that report where they were tried.'],
 };
 

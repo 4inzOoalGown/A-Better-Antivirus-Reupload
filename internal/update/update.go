@@ -83,12 +83,17 @@ func AssetName(tag string) string {
 }
 
 // AppAssetName is the desktop app's release file for this PC
-// (aba-app_v1.2.3_windows_amd64.exe), or "" where there is no app.
+// (aba-app_v1.2.3_windows_amd64.exe, aba-app_v1.2.3_linux_arm64), or ""
+// where there is no app.
 func AppAssetName(tag string) string {
 	if !hasApp {
 		return ""
 	}
-	return fmt.Sprintf("aba-app_%s_%s_%s.exe", tag, runtime.GOOS, runtime.GOARCH)
+	name := fmt.Sprintf("aba-app_%s_%s_%s", tag, runtime.GOOS, runtime.GOARCH)
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	return name
 }
 
 // AppBeside is where Download puts the desktop app that goes with the

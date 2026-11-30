@@ -18,8 +18,8 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/install"
 )
 
-// hasApp: only Windows has the desktop app (tests switch it on elsewhere).
-var hasApp = runtime.GOOS == "windows"
+// hasApp: Windows, macOS and Linux have the desktop app (tests switch it).
+var hasApp = runtime.GOOS == "windows" || runtime.GOOS == "darwin" || runtime.GOOS == "linux"
 
 // Where the app goes, whether this PC wants it, and how it's put in place
 // (app_<os>.go; tests point them at a folder of their own).
@@ -27,7 +27,14 @@ var (
 	appTarget  = installedApp
 	appWanted  = appIsWanted
 	appInstall = installAppFile
+	// appRestore puts a backup of the app back (rollback).
+	appRestore = func(backup string) error { return install.CopyFile(backup, appTarget()) }
 )
+
+// AppArrives reports whether an update now brings the desktop app to this
+// PC for the first time: it should have the app and doesn't. (Asked before
+// the update is applied; the app comes with it or soon after, see KeepApp.)
+func AppArrives() bool { return hasApp && appWanted() && !fileExists(appTarget()) }
 
 // errNoApp: the release has no app for this PC. Asking again won't change that.
 var errNoApp = errors.New("the release has no app for this PC")
@@ -37,7 +44,7 @@ var errNoApp = errors.New("the release has no app for this PC")
 // service starts, then hourly until it's there. One that keeps failing
 // (each try downloads 14 MB) is tried less and less often, down to once a
 // day. It returns when ctx ends or the release has no app.
-func KeepApp(ctx context.Context, version string, logf func(string, ...any)) {
+func KeepApp(ctx context.Context, version string, logf func(string, ...any), installed func()) {
 	wait := 2 * time.Minute
 	failed := 0
 	for {
@@ -46,7 +53,7 @@ func KeepApp(ctx context.Context, version string, logf func(string, ...any)) {
 			return
 		case <-time.After(wait):
 		}
-		installed, err := ensureApp(ctx, version, Dir())
+		done, err := ensureApp(ctx, version, Dir())
 		if err != nil {
 			failed++
 		} else {
@@ -58,8 +65,11 @@ func KeepApp(ctx context.Context, version string, logf func(string, ...any)) {
 			return
 		case err != nil:
 			logf("app: fetching the ABA app of %s: %v (next try in %v)", version, err, wait)
-		case installed:
+		case done:
 			logf("app: installed the ABA app of %s (signature and checksum verified)", version)
+			if installed != nil {
+				installed()
+			}
 		}
 	}
 }
@@ -126,7 +136,7 @@ func backupApp(backup string) (bool, error) {
 // takes away the one the update added.
 func restoreApp(backup string, had bool) error {
 	if had {
-		return install.CopyFile(backup, appTarget())
+		return appRestore(backup)
 	}
 	target := appTarget()
 	if !fileExists(target) {

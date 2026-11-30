@@ -2,7 +2,88 @@
 
 ## Unreleased
 
-**NetShield: block harmful sites for every app (Windows, Linux)**
+**The ABA app on macOS and Linux**
+
+- **The same app as on Windows, now on a Mac and on Linux** (GNOME, KDE and others; Wayland and X11): Home, the
+  catch with Kill it / Unfreeze once / It's mine, the full report, History, Baits, Trusted, Settings with NetShield,
+  the welcome tour, and removing ABA. It says "Mac" or "computer" and takes `/…` paths. macOS: ABA in Applications,
+  Launchpad and Spotlight; Linux: ABA in the desktop's applications (from the .deb, the .rpm, or `aba install`).
+- **When ABA catches something, the app opens by itself** for an administrator at the screen, straight on the catch,
+  as on Windows; anyone else sees what's frozen and that an administrator has to decide.
+- **Opened by hand, it asks for an administrator's password first** (macOS's own prompt; polkit's on Linux, which
+  now says "A Better Antivirus needs an administrator's password."). Cancelled: the locked view, whose "Open ABA"
+  asks again.
+- **How it's kept safe:** the window runs with your own rights, never root's. Everything that needs root it asks of
+  ABA's service, which checks every request the way the Windows app does and only answers an app it gave a one-time
+  pass to (after the password, or on a catch). Details: docs/app-unix.md.
+- Updates bring the app along; `ABA_NO_APP=1` at install leaves it out. Without a desktop (a server) nothing
+  changes: popups, phone alerts and the terminal as before. Linux needs WebKitGTK 4.1 (the packages recommend it).
+
+**What's new, for people updated from the terminal-only ABA**
+
+- **One notification when an update brings the app:** "ABA has an app now: open ABA from the Start menu (Mac:
+  Applications, Launchpad or Spotlight; Linux: your applications) to see what's new." Once, and never on a first
+  install; also after an update by hand (`aba update`) from v0.10.x. Clicking it opens nothing (the app runs as
+  administrator; opened by hand, the system asks first).
+- **A short "What's new" card the first time the app opens after the update,** not the first-run tour (your settings
+  came along): the app with a quick look around, then NetShield with its recommended lists (malware, ads) ticked,
+  **Turn on** or **Not now**. Nothing turns on unless you click it, and each item is shown once. A first install gets
+  the welcome tour only. Later releases can add items the same way (`internal/whatsnew`, `docs/whats-new.md`).
+- **Windows: ABA's notifications now say they're from "ABA", with its gem,** instead of "Windows PowerShell" (the
+  install registers ABA's notification name; the notification itself is shown the same way as before).
+
+**Setup asks nothing; the app asks on first open (Windows)**
+
+- **ABA-Setup.exe is welcome, Install, Finish.** Its phone, traps, NetShield, updates and WebView2 pages are gone.
+  ABA protects the PC as soon as Setup is done, with the recommended baits, the Balanced response and automatic
+  updates. The last page opens the ABA app (ticked), where the welcome tour offers phone alerts, the clipboard bait,
+  the miner trap and NetShield, with the recommended ones already chosen (both traps, NetShield's malware and ads
+  lists): accepting is one click a step, and the tour ends with the safe test. Skipped, they stay off, and Home (and
+  Settings › Upkeep) says "Finish setting up" until the tour is gone through. "What Setup changes on your PC" is a
+  link on the welcome page now. WebView2, when missing, is downloaded without asking (`/WEBVIEW2=0` still doesn't).
+- **`install.ps1` works the same:** no questions, then the app opens (Windows asks for permission once for setup and
+  once for the app). Without the app (`ABA_NO_APP=1`) the extras stay off; `aba configure` turns them on. For the
+  terminal's full guided setup, `$env:ABA_ARGS = 'install'`.
+- **For IT, every silent option still works** (`/NTFYTOPIC`, `/CLIPPERS`, `/MINERS`, `/NETSHIELD`, `/PRESET`,
+  `/LEARNING`, `/CANARYEMAIL`, `/BAITS`, `/AUTOUPDATE`, `/USER`), and now on a double-click too. What one decides
+  isn't asked again in the tour; with all five tour options given, the tour doesn't come up at all.
+- **Updates and repairs never ask, and never change a setting.** Installs from before this change are treated as
+  having seen the tour: no tour, no "Finish setting up".
+- Linux and macOS are unchanged: their setup is still the terminal's guided setup.
+
+**Who is protected, and when protection stops (every system)**
+
+- **ABA protects the person using the computer, not the administrator whose password was typed.** A child's
+  (standard) account that runs ABA-Setup.exe and gets an administrator's password from a parent used to have the
+  parent's account protected. Setup, `install.ps1` and `aba install` now protect the account signed in where Setup
+  runs (Windows) or the account that logged in before `su`/`sudo` (macOS, Linux). Over SSH or in CI: the account
+  it runs as. An administrator can name the account: `aba install --user <name>` (ABA-Setup.exe `/USER=<name>`);
+  on Linux and macOS `ABA_USER` still works when it's set for root (`sudo ABA_USER=<name> …`). On Windows
+  `ABA_USER` no longer counts: a person's own environment shouldn't decide whose files ABA protects.
+- **Already installed for the administrator instead of the person at the PC?** That stays as it is until ABA
+  protects every account on the PC (the next stage). To move protection to the right account now, run
+  `aba install --keep-settings --user <name>` as an administrator (or Setup with `/USER=<name>`).
+- **Running Setup again from another administrator's account no longer switches who is protected.** It keeps
+  protecting the person ABA was set up for, and says so. Every bait now records whose folders it's in, so repairing
+  and uninstalling always work through the right person's folders. Installs an older version had switched get
+  their first person back, and any bait planted in the wrong account moves; uninstalling leaves nothing behind in
+  either account.
+- **"ABA isn't protecting this PC" warning.** If ABA's service is stopped, removed, or its program is gone (another
+  antivirus quarantining it), a message says so on the screen: at sign-in, every hour, and (Windows) right after the
+  service stops unexpectedly. It's run by the system's own scheduler with the system's own tools (Task Scheduler and
+  the Windows script host; launchd; a systemd user timer), so it works without ABA. `aba doctor` reports it and
+  says why the service isn't running. No phone alert yet.
+- **Smart App Control and S mode, said plainly.** Setup and `install.ps1` check before installing: S mode can't run
+  ABA (Setup stops and says so); with Smart App Control on, Windows will most likely block ABA's unsigned programs,
+  so Setup asks before trying. `aba doctor` and a failed service start say when Smart App Control is the likely
+  reason.
+- **Deleting one of your own baits in Explorer is no longer alarming (Windows).** When you delete a single bait
+  for good or to the Recycle Bin, it's put back quietly at the next check and the delete is noted in the
+  history; no popup, no phone alert. Several baits at once, a bait moved somewhere else, or anything that reads
+  the moved file is still alerted, and the moved file stays watched. On macOS and Linux every delete is still
+  alerted (a program can have the file manager do it for it, and ABA can't tell the two apart there).
+
+**NetShield: block harmful sites for every app (Windows, Linux, macOS)**
 
 - New: NetShield blocks malware, phishing and scam sites, ads and trackers for every program on the PC, with a switch
   per list for device telemetry, adult sites, gambling, social media, piracy and DNS-bypass services. The lists are
@@ -12,6 +93,20 @@
   `aba netshield` does it all in a terminal.
 - If ABA's service stops for any reason, name lookups go straight to your own DNS servers: your internet never
   depends on ABA running. See docs/netshield.md.
+- **macOS too:** NetShield puts a resolver for every name in macOS's own DNS settings (configd), as a temporary
+  setting that macOS itself removes the moment the small process holding it ends. That process ends when ABA's
+  service stops, dies or hangs (its resolver missing three questions in a row), so lookups go straight to your DNS
+  servers again within seconds; nothing of it is written to disk. A VPN's own company names and `/etc/resolver`
+  files keep going to their servers. `aba netshield` and `aba install --netshield=` work on a Mac.
+- **Works with VPNs** (tested with real WireGuard and OpenVPN clients on all three systems, full and split
+  tunnel, kill switches on and off; table in docs/netshield.md). Fixed on the way: with a full-tunnel VPN,
+  NetShield no longer asks your home network's DNS server past the tunnel (a DNS leak; Linux, Windows); on Linux
+  a full-tunnel VPN no longer undoes the blocks after the first lookup (NetworkManager, wg-quick); on a Mac an
+  OpenVPN 2.7 connection no longer takes every lookup past NetShield; on Windows a VPN's kill switch (WireGuard's
+  "Block untunneled traffic", OpenVPN's block-outside-dns) no longer makes every lookup a second slower:
+  NetShield stands back while it's on, says so, and is back within seconds of the VPN disconnecting (as it now
+  is, everywhere, when a VPN that took over all of DNS lets go). The "DNS bypass" list says plainly that it can
+  stop VPN apps from connecting.
 
 **Linux and macOS**
 

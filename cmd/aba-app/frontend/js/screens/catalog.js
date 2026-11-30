@@ -5,6 +5,7 @@
 import { h, $, fill } from '../dom.js';
 import { tile, line, baitColor, COLORS } from '../icons.js';
 import { enter, button, toast, confirmDialog, field } from '../ui.js';
+import { PC, ex, unix } from '../os.js';
 
 const CAT_ICON = { Files: ['doc', COLORS.teal], Browsers: ['chrome', COLORS.amber], Wallets: ['wallet', COLORS.green], Apps: ['discord', COLORS.ice], Credentials: ['key', COLORS.ink], Custom: ['folder', COLORS.teal] };
 const KIND = { decoy: ['eye', 'Looks real'], file: ['hook', 'Only thieves open it'], canary: ['bird', 'Tells on whoever uses it'] };
@@ -12,13 +13,24 @@ const KIND = { decoy: ['eye', 'Looks real'], file: ['hook', 'Only thieves open i
 // The page's own check of a path for "Your own file" (ABA checks it again).
 export function filePathProblem(v) {
   if (!v) return 'Type the file’s full path.';
+  if (unix()) return unixFileProblem(v);
   if (v.length > 260) return 'That path is too long.';
-  if (/^\\\\/.test(v)) return 'A file on this PC, not on the network.';
+  if (/^\\\\/.test(v)) return PC('A file on this PC, not on the network.');
   if (!/^[A-Za-z]:\\./.test(v)) return 'A full path, starting with the drive: C:\\…';
   if (/[\u0000-\u001f*?"<>|]/.test(v.slice(2))) return 'No wildcards, quotes or < > | in it.';
   if (/(^|\\)\.\.(\\|$)/.test(v)) return 'No “..” in it.';
   if (/\\$/.test(v)) return 'End it with the file’s name.';
   if (/^[A-Za-z]:\\(windows|program files|program files \(x86\)|programdata)(\\|$)/i.test(v)) return 'Not in Windows’ or programs’ own folders: somewhere of yours.';
+  return '';
+}
+
+function unixFileProblem(v) {
+  if (v.length > 1024) return 'That path is too long.';
+  if (!v.startsWith('/')) return 'A full path, starting with /: ' + ex.baitFile();
+  if (/[\u0000-\u001f*?\\]/.test(v)) return 'No wildcards or \\ in it.';
+  if (/(^|\/)\.\.?(\/|$)/.test(v) || v.includes('//')) return 'No “..” or “//” in it.';
+  if (v.endsWith('/')) return 'End it with the file’s name.';
+  if (/^\/(bin|boot|dev|etc|lib\w*|proc|run|sbin|sys|usr|var|opt|snap|srv|root|tmp|system|library|applications|private|volumes)(\/|$)/i.test(v)) return 'Not in the system’s or programs’ own folders: somewhere in your home folder.';
   return '';
 }
 
@@ -29,7 +41,7 @@ export function createCatalog(app) {
   el.append(enter(h('div.hd.cat-hd', back, h('h1', 'Add a bait'), sub), 'left', .1), enter(cats, 'left', .2), enter(grid, 'up', .28));
 
   let C = null, last = '', cat = 'All', lastPlanted = '';
-  const own = field('The file', { placeholder: 'C:\\Users\\you\\Desktop\\bank logins.txt', mono: true, max: 260, check: filePathProblem, onEnter: () => addOwn() });
+  const own = field('The file', { placeholder: ex.baitFile(), mono: true, max: unix() ? 1024 : 260, check: filePathProblem, onEnter: () => addOwn() });
   function update(c) {
     if (!c) return;
     const key = JSON.stringify(c); if (key === last) return; last = key; C = c; draw();
@@ -37,7 +49,7 @@ export function createCatalog(app) {
   function draw() {
     const c = C;
     const planted = c.items.filter(i => i.planted).length, fits = c.items.filter(i => !i.planted && i.available).length;
-    fill(sub, h('b', String(planted)), ' of ', String(c.items.length), ' planted. ', fits ? `${fits} more fit this PC.` : 'Every one that fits this PC is planted.');
+    fill(sub, h('b', String(planted)), ' of ', String(c.items.length), ' planted. ', fits ? PC(`${fits} more fit this PC.`) : PC('Every one that fits this PC is planted.'));
     const names = ['All', ...c.categories, 'Custom'];
     fill(cats, names.map(n => {
       const [ic, col] = n === 'All' ? ['hook', COLORS.green] : CAT_ICON[n] || ['doc', COLORS.teal];

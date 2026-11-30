@@ -19,6 +19,7 @@ package engine
 import (
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -128,6 +129,8 @@ type Engine struct {
 	eventFrozen map[uint32]time.Time        // processes the event-log path froze
 	marks       map[uint32]mark             // processes seen using a trick to dodge detection
 	team        []teamRead                  // recent bait reads by anyone, for sweeps split over several processes
+	ownDeletes  map[string]ownDel           // bait ID -> when its person deleted it themselves (see ownDelete)
+	baitOwners  map[string]string           // bait ID -> whose it is (config.BaitState.Owner; "" for the protected person)
 
 	hosts     map[uint32]hostSeen  // browser facts gathered per opener, before anything was frozen (see host.go)
 	hostLocks map[string]*hostLock // one decision at a time per browser instance
@@ -175,6 +178,9 @@ type incident struct {
 	// quiet: the alert was noted quietly (see quietly); if what the program
 	// goes on to do changes that, you're told then.
 	quiet bool
+	// own: it's about the person deleting or renaming their own baits in
+	// the file manager (see ownDelete); more of that stays quiet.
+	own bool
 }
 
 // quietly reports whether alert a (verdict v) is only noted, with no popup
@@ -223,7 +229,8 @@ func New(ops Ops, selfPID uint32) *Engine {
 	return &Engine{Ops: ops, SelfPID: selfPID, incidents: map[uint32]*incident{}, claimed: map[uint32]time.Time{},
 		seen: map[string]time.Time{}, touched: map[uint32]*sweep{}, wrecked: map[uint32]*sweep{}, sids: map[uint32]string{},
 		pending: map[uint32]chan struct{}{}, later: map[uint32][]alerts.BaitHit{}, eventFrozen: map[uint32]time.Time{}, marks: map[uint32]mark{},
-		hosts: map[uint32]hostSeen{}, hostLocks: map[string]*hostLock{}, roots: map[uint32][]uint32{}, adoptWait: adoptWait, takeWait: takeWait}
+		hosts: map[uint32]hostSeen{}, hostLocks: map[string]*hostLock{}, roots: map[uint32][]uint32{}, adoptWait: adoptWait, takeWait: takeWait,
+		ownDeletes: map[string]ownDel{}}
 }
 
 // Configure (re)loads config and the bait index.
@@ -235,8 +242,10 @@ func (e *Engine) Configure(cfg *config.Config, st *config.State) {
 		Hash: e.Ops.Hash, CommandLine: e.Ops.CommandLine, UserSession: e.userSession}
 	e.index = baits.Index(st)
 	e.baitNames = map[string]string{}
+	e.baitOwners = map[string]string{}
 	for id, b := range st.Baits {
 		e.baitNames[id] = b.Name
+		e.baitOwners[id] = b.Owner
 	}
 }
 
@@ -781,6 +790,14 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	if inc := e.incidents[oa.PID]; trap && inc != nil && inc.alert.Tier != config.TierCritical {
 		delete(e.incidents, oa.PID) // same: now it's a caught clipper or miner
 	}
+	if oa.Alias != "" && access != "delete" {
+		// A bait read (or changed) under another name: a copy of one moved
+		// away (see OwnDeleted) is being used. Not put back quietly.
+		if d, ok := e.ownDeletes[baitID]; ok {
+			d.used = true // (still counts for ownDeleteAlone)
+			e.ownDeletes[baitID] = d
+		}
+	}
 	if inc := e.incidents[oa.PID]; !instant && inc != nil && ((inc.quiet && access != "read") || (inc.alert.Tier != config.TierCritical && hostOpen && !inc.alert.Verdict.Host)) {
 		// Same: noted quietly as a read, and now it goes to change or delete
 		// a bait; or now it's the genuine browser going through its fake
@@ -1298,6 +1315,14 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	}
 
 	quiet := quietly(a, v)
+	own := !test && access == "delete" && len(a.Actions) == 0 && !isWreck && e.ownDelete(cfg, cls, oa, baitID, image, sig, v)
+	if own {
+		// The person tidying their own folders: noted in the history, and
+		// the bait put back quietly if nothing else turns up (OwnDeleted).
+		quiet = true
+		e.noteOwnDelete(baitID)
+		e.Ops.Logf("alert %s: %s deleted %s as the person whose bait it is: noted quietly; put back without an alert if it was deleted for good or to the Recycle Bin", a.ID, image, baitID)
+	}
 	if quiet {
 		a.Status = alerts.StatusNoted
 	}
@@ -1352,7 +1377,7 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	}
 	e.mu.Lock()
 	for p, ct := range members {
-		e.incidents[p] = &incident{alert: a, createTime: ct, last: time.Now(), wrecked: isWreck, quiet: quiet}
+		e.incidents[p] = &incident{alert: a, createTime: ct, last: time.Now(), wrecked: isWreck, quiet: quiet, own: own}
 	}
 	for pid, inc := range e.incidents {
 		if time.Since(inc.last) > window {
@@ -1385,6 +1410,9 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	if loud {
 		e.tell(after)
 		return
+	}
+	if own {
+		return // (not even to a phone set to "Everything": it's not news)
 	}
 	if quiet {
 		// It's in the history (`aba alerts`), where it can be trusted from;
@@ -1524,6 +1552,9 @@ func (e *Engine) noteAfter(oa *detect.Access) {
 	was := inc.alert.Kind
 	cp, changed := e.did(inc.alert, hit)
 	loud := false
+	if changed && inc.own && hit.Access == "delete" {
+		e.forgetOwnDeletes() // several baits: none of them is put back quietly (e.mu is held)
+	}
 	if changed && inc.quiet && cp.Kind != alerts.KindRead {
 		// Noted quietly as a read; it went on to overwrite or delete the
 		// bait: that you hear about.
@@ -2140,6 +2171,120 @@ func appendUnique(xs []string, add ...string) []string {
 		}
 	}
 	return xs
+}
+
+// ownDeleteKeep is how long a bait deleted by its own person stays on
+// record as that (see OwnDeleted): longer than the health check takes to
+// come round and put it back. ownDeleteAlone is how long it must be the only
+// one: someone deleting several baits is told, whoever it is.
+const (
+	ownDeleteKeep  = time.Hour
+	ownDeleteAlone = 10 * time.Minute
+)
+
+// ownDelete reports whether a delete of a bait is the person whose bait it
+// is, tidying their own folders: Windows' own Explorer (signed, where only
+// administrators can change it), the same process that did it (not a
+// program that got its process ID since), running as the bait's owner,
+// judged as looking legitimate, with no trick, and the only bait deleted
+// that way lately. The owner's choice (2026-11-29): such a bait is put back
+// quietly, with no phone alert. Anything else deleting a bait is alerted as
+// before.
+//
+// That isn't the whole of it: a program running as the person can have
+// Explorer do things for it (its shell automation), so the health check
+// still looks where the file went before it says nothing (see the service's
+// movedAway: only gone for good, or in the Recycle Bin, is quiet), a read of
+// the moved file still counts as a bait read (the service keeps its file ID),
+// and such a read takes the quiet back (see handle).
+//
+// Windows only: Linux can't tell a file manager doing what its person asked
+// from one doing what a program asked it over D-Bus, and macOS reports
+// Finder's work as the program's that asked for it.
+func (e *Engine) ownDelete(cfg *config.Config, cls *classify.Classifier, oa *detect.Access, baitID, image string, sig provenance.Result, v classify.Verdict) bool {
+	if runtime.GOOS != "windows" || cfg == nil || cls == nil || oa.UserID == "" {
+		return false
+	}
+	e.mu.Lock()
+	owner := e.baitOwners[baitID]
+	e.mu.Unlock()
+	if owner == "" {
+		owner = cfg.User.SID
+	}
+	if owner == "" || !strings.EqualFold(oa.UserID, owner) {
+		return false
+	}
+	if v.Tier == config.TierCritical || v.Evasion || len(v.Swept) > 0 || !cls.FileManager(image) || !sig.Valid {
+		return false
+	}
+	// The process now behind that ID started before the delete: the one
+	// that did it (else the ID was reused: whoever has it now didn't).
+	if ct := e.Ops.CreateTime(oa.PID); ct == 0 || (!oa.Time.IsZero() && fileTime(ct).After(oa.Time.Add(time.Second))) {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for id, d := range e.ownDeletes {
+		if id != baitID && time.Since(d.at) < ownDeleteAlone {
+			// A second one: none of them is put back quietly.
+			e.forgetOwnDeletes()
+			return false
+		}
+	}
+	return true
+}
+
+// ownDel is a bait deleted by its own person (see ownDelete). used: no
+// longer to be put back quietly (taken by the health check, or its moved
+// copy was used); it still counts against a second one for a while.
+type ownDel struct {
+	at   time.Time
+	used bool
+}
+
+// forgetOwnDeletes takes the quiet back from every recent own delete
+// (e.mu is held).
+func (e *Engine) forgetOwnDeletes() {
+	for id, d := range e.ownDeletes {
+		d.used = true
+		e.ownDeletes[id] = d
+	}
+}
+
+// fileTime is a Windows FILETIME (100 ns since 1601) as a time.
+func fileTime(ft int64) time.Time {
+	const epochDiff = 116444736000000000 // 1601 -> 1970, in 100 ns
+	if ft < epochDiff {
+		return time.Time{} // (not a FILETIME: tests give 1)
+	}
+	return time.Unix(0, (ft-epochDiff)*100)
+}
+
+func (e *Engine) noteOwnDelete(id string) {
+	e.mu.Lock()
+	e.ownDeletes[id] = ownDel{at: time.Now()}
+	e.mu.Unlock()
+}
+
+// OwnDeleted reports (and forgets) whether bait id was deleted by its own
+// person in Explorer within the last hour, alone, and nothing has used a
+// moved copy of it since (see ownDelete): the health check may then put it
+// back without an alert, once it has checked where the file went.
+func (e *Engine) OwnDeleted(id string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for k, d := range e.ownDeletes {
+		if time.Since(d.at) > ownDeleteKeep {
+			delete(e.ownDeletes, k)
+		}
+	}
+	d, ok := e.ownDeletes[id]
+	if !ok || d.used {
+		return false
+	}
+	d.used = true
+	e.ownDeletes[id] = d
+	return true
 }
 
 // SystemAlert raises an alert not tied to a reader (tamper, missing bait, retirement).

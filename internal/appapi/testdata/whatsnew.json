@@ -1,0 +1,65 @@
+[
+  {
+    "id": "app",
+    "since": "v0.10.3",
+    "icon": "shield",
+    "color": "green",
+    "kicker": "New",
+    "title": "ABA has an app now",
+    "text": "Everything ABA does, in one window: what it caught and why, your baits, and every setting. The terminal still works as before, and your settings came along.",
+    "points": [
+      {
+        "icon": "home",
+        "title": "Home",
+        "text": "Are you protected? The safe test is one click away.",
+        "screen": "home"
+      },
+      {
+        "icon": "history",
+        "title": "History",
+        "text": "Every catch, with its full report.",
+        "screen": "history"
+      },
+      {
+        "icon": "hook",
+        "title": "Baits",
+        "text": "The fakes ABA planted for stealers.",
+        "screen": "baits"
+      },
+      {
+        "icon": "sliders",
+        "title": "Settings",
+        "text": "Every setting the terminal has, and more.",
+        "screen": "settings"
+      }
+    ]
+  },
+  {
+    "id": "netshield",
+    "since": "v0.10.3",
+    "icon": "netshield",
+    "color": "green",
+    "kicker": "New: NetShield",
+    "title": "Block bad sites",
+    "text": "NetShield keeps every app on this PC away from sites on public block lists. If ABA ever stops, your internet works as before. It stays off unless you turn it on.",
+    "note": "More lists, such as telemetry, adult sites and gambling, are in Settings › NetShield.",
+    "action": {
+      "kind": "netshield-list",
+      "arg": "on",
+      "label": "Turn on",
+      "done": "NetShield is on.",
+      "choices": [
+        {
+          "id": "malware",
+          "label": "Malware, phishing \u0026 scams",
+          "on": true
+        },
+        {
+          "id": "ads",
+          "label": "Ads \u0026 trackers",
+          "on": true
+        }
+      ]
+    }
+  }
+]

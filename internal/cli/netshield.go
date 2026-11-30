@@ -213,6 +213,9 @@ func netshieldStatus() error {
 			then = "  ·  if ABA stops: straight to " + strings.ReplaceAll(then, ";", ", ")
 		}
 		rows = append(rows, [2]string{"Lookups", "go through NetShield" + ui.Fainter.Render(then)})
+	} else if c := netshield.Conflict(); c != "" {
+		// Standing back for another program (a VPN): say which, not "yet".
+		rows = append(rows, [2]string{"Lookups", ui.Warn.Render("not filtered") + ui.Fainter.Render("  ·  "+c)})
 	} else {
 		rows = append(rows, [2]string{"Lookups", ui.Warn.Render("not filtered yet") + ui.Fainter.Render("  ·  see `aba doctor` (the lists may still be downloading)")})
 	}
@@ -277,7 +280,7 @@ func netshieldLists() error {
 	}
 	var out []row
 	for _, c := range netshield.Categories {
-		r := row{ID: c.ID, Label: c.Label, Says: c.Says, Caveat: c.Caveat, On: cfg.NetShield.On && slices.Contains(cfg.NetShield.Categories, c.ID), Recommended: c.Recommended}
+		r := row{ID: c.ID, Label: c.Label, Says: c.SaysHere(), Caveat: c.Caveat, On: cfg.NetShield.On && slices.Contains(cfg.NetShield.Categories, c.ID), Recommended: c.Recommended}
 		for _, s := range c.Sources {
 			st := ix.Sources[s.ID]
 			r.Names += st.Count
@@ -299,7 +302,7 @@ func netshieldLists() error {
 			extra = fmt.Sprintf("  ·  %d names", r.Names)
 		}
 		fmt.Printf("  %s  %-10s %s%s\n", mark, c.ID, c.Label, ui.Fainter.Render(extra))
-		fmt.Println("              " + ui.Dim.Render(c.Says))
+		fmt.Println("              " + ui.Dim.Render(c.SaysHere()))
 	}
 	setDetails(map[string]any{"lists": out})
 	fmt.Println()

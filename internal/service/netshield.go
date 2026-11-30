@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -42,7 +43,10 @@ var dns struct {
 
 var shield struct {
 	sync.Mutex
-	res      *netshield.Resolver
+	res *netshield.Resolver
+	// live is res, for the listener: answers never wait on the lock (the
+	// lists loading, macOS's guard asking the resolver while it switches in).
+	live     atomic.Pointer[netshield.Resolver]
 	cats     []string  // the categories the set in use was built for
 	index    time.Time // lists.json's time when it was built
 	missing  []string  // sources without a copy yet
@@ -53,6 +57,7 @@ var shield struct {
 	fails    int
 	backoff  time.Time // after the check failed: don't switch in again before
 	checking bool      // a check is under way
+	conflict bool      // standing back for another program (Conflict)
 	fetching atomic.Bool
 	watching bool
 	cancel   context.CancelFunc
@@ -66,10 +71,7 @@ func (s *server) dnsHandle(ctx context.Context, m []byte, tcp bool) []byte {
 			return resp
 		}
 	}
-	shield.Lock()
-	res := shield.res
-	shield.Unlock()
-	if res != nil {
+	if res := shield.live.Load(); res != nil {
 		return res.Handle(ctx, m, tcp)
 	}
 	return netshield.Refuse(m)
@@ -86,6 +88,13 @@ func (s *server) dnsListen(need bool) string {
 		if srv != nil {
 			srv.Stop() // (it waits for the answers under way: not under the lock)
 			s.log.Printf("DNS listener on %s: closed", minertrap.Addr)
+		}
+		// macOS: the listener's loopback address, also one a killed service
+		// left behind.
+		if removed, err := netshield.ReleaseAddr(minertrap.AddrIP); err != nil {
+			s.log.Printf("netshield: %v", err)
+		} else if removed && srv == nil {
+			s.log.Printf("netshield: took %s off the loopback interface (left by an earlier run)", minertrap.Addr)
 		}
 		return ""
 	}
@@ -105,6 +114,16 @@ func (s *server) dnsListen(need bool) string {
 	return dns.srv.AddrPort().String()
 }
 
+// dnsAt is where the listener listens ("" when it doesn't).
+func (s *server) dnsAt() string {
+	dns.Lock()
+	defer dns.Unlock()
+	if dns.srv == nil {
+		return ""
+	}
+	return dns.srv.AddrPort().String()
+}
+
 // dnsNeeded: the miner trap or NetShield is on.
 func (s *server) dnsNeeded() bool {
 	s.mu.Lock()
@@ -115,6 +134,9 @@ func (s *server) dnsNeeded() bool {
 // netShield brings NetShield in line with cfg. Called on every reload and
 // every minute.
 func (s *server) netShield(cfg *config.Config) {
+	if cfg.NetShield.On {
+		netshield.Conflict() // (before the lock: see watchUpstreams)
+	}
 	shield.Lock()
 	defer shield.Unlock()
 	on := cfg.NetShield.On && netshield.Supported() && len(cfg.NetShield.Categories) > 0
@@ -124,6 +146,7 @@ func (s *server) netShield(cfg *config.Config) {
 		return
 	}
 	if shield.res == nil {
+		netshield.GuardLog = s.log.Printf
 		shield.res = netshield.NewResolver(minertrap.AddrIP)
 		if u, err := netshield.Discover(); err == nil {
 			shield.res.SetUpstreams(u) // (the watcher follows changes from here)
@@ -136,6 +159,7 @@ func (s *server) netShield(cfg *config.Config) {
 		}
 	}
 	res := shield.res
+	shield.live.Store(res)
 	if _, err := os.Stat(netshield.ForgetFile()); err == nil {
 		res.Stats.Clear()
 		os.Remove(netshield.ForgetFile())
@@ -160,6 +184,11 @@ func (s *server) netShield(cfg *config.Config) {
 	if !slices.Equal(cats, shield.cats) || !ixTime.Equal(shield.index) || res.CurrentSet() == nil {
 		set, missing := netshield.LoadSet(cats)
 		res.SetSet(set)
+		tlds, routed, total := netshield.RouteTLDs(cats, netshield.MaxRouteTLDs)
+		netshield.SetRouteTLDs(tlds)
+		if runtime.GOOS == "linux" && total > 0 {
+			s.log.Printf("netshield: while a VPN claims every name, %d top-level domains come here only: %.2f%% of the listed names (the rest go to NetShield and the VPN's server at once)", len(tlds), 100*float64(routed)/float64(total))
+		}
 		shield.cats, shield.index, shield.missing = cats, ixTime, missing
 		s.log.Printf("netshield: %d names blocked (%s); %.1f MB", set.Len(), fmt.Sprint(cats), float64(set.Bytes())/1e6)
 	}
@@ -180,6 +209,7 @@ func (s *server) engageLocked(at string) {
 	res := shield.res
 	why := ""
 	up := res.CurrentUpstreams()
+	shield.conflict = false
 	switch {
 	case at == "":
 		dns.Lock()
@@ -194,6 +224,7 @@ func (s *server) engageLocked(at string) {
 		why = "lookups through the system didn't reach it; it tries again at " + shield.backoff.Local().Format("15:04")
 	default:
 		why = netshield.Conflict()
+		shield.conflict = why != ""
 	}
 	if why != "" {
 		s.disengageLocked(why)
@@ -244,6 +275,7 @@ func (s *server) shieldOffLocked(why string) {
 		shield.res.SetOn(false)
 		s.saveShieldStatsLocked()
 		shield.res = nil
+		shield.live.Store(nil)
 		shield.cats = nil
 		s.log.Printf("netshield: off")
 	}
@@ -252,10 +284,20 @@ func (s *server) shieldOffLocked(why string) {
 // checkPath looks the check name up the way every program does: through
 // the system. Three misses in a row and NetShield steps out of the way.
 func (s *server) checkPath() {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	addrs, err := net.DefaultResolver.LookupHost(ctx, netshield.CheckName)
-	ok := err == nil && slices.Contains(addrs, minertrap.Addr)
+	// A few tries, a second apart: right after switching in, the system may
+	// not use the new setting yet (macOS's mDNSResponder takes a moment).
+	var addrs []string
+	var err error
+	ok := false
+	for try := 0; try < 3 && !ok; try++ {
+		if try > 0 {
+			time.Sleep(time.Second)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		addrs, err = net.DefaultResolver.LookupHost(ctx, netshield.CheckName)
+		cancel()
+		ok = err == nil && slices.Contains(addrs, minertrap.Addr)
+	}
 	shield.Lock()
 	defer shield.Unlock()
 	shield.checking = false
@@ -269,7 +311,7 @@ func (s *server) checkPath() {
 	if shield.fails >= 3 && shield.engaged {
 		shield.backoff = time.Now().Add(30 * time.Minute)
 		shield.fails = 0
-		s.disengageLocked("lookups through the system didn't reach it (see the service log)")
+		s.disengageLocked(netshield.CheckFailed)
 	}
 }
 
@@ -280,7 +322,33 @@ func (s *server) watchUpstreams(ctx context.Context) {
 	defer tick.Stop()
 	for {
 		u, err := netshield.Discover()
+		// Asked before the lock (on Windows it may ask NetShield's own
+		// address: up to 0.8 s behind a firewall that drops silently); the
+		// calls under the lock below get the same answer from its cache.
+		netshield.Conflict()
 		shield.Lock()
+		if shield.res != nil && ctx.Err() == nil && shield.engaged {
+			if why := netshield.Lost(); why != "" {
+				// (macOS's guard ended: the service was stopped for a moment,
+				// or someone took the setting out.) Back in at once, unless
+				// NetShield was switched off meanwhile (`aba netshield off`
+				// takes the setting out before the service hears of it).
+				s.log.Printf("netshield: its DNS setting went away (%s)", why)
+				shield.engaged = false
+				if shieldWanted() {
+					s.engageLocked(s.dnsAt())
+				}
+			} else if c := netshield.Conflict(); c != "" {
+				// Another program took over every name meanwhile (a VPN
+				// connecting): step back now, not at the next minute.
+				s.engageLocked(s.dnsAt())
+			}
+		} else if shield.res != nil && ctx.Err() == nil && shield.conflict && netshield.Conflict() == "" && shieldWanted() {
+			// The program it stood back for is gone (the VPN disconnected):
+			// back in now, not at the next minute.
+			s.log.Printf("netshield: the other program's DNS setting is gone; switching back in")
+			s.engageLocked(s.dnsAt())
+		}
 		if shield.res != nil && ctx.Err() == nil {
 			cur := shield.res.CurrentUpstreams()
 			if err != nil && s.once("netshield-discover|"+err.Error(), time.Hour) {
@@ -289,13 +357,9 @@ func (s *server) watchUpstreams(ctx context.Context) {
 			if err == nil && len(u.Default) > 0 && !u.Equal(cur) {
 				shield.res.SetUpstreams(u)
 				s.log.Printf("netshield: this PC's DNS servers: %v", shield.res.CurrentUpstreams().Default)
-				dns.Lock()
-				at := ""
-				if dns.srv != nil {
-					at = dns.srv.AddrPort().String()
+				if shieldWanted() {
+					s.engageLocked(s.dnsAt())
 				}
-				dns.Unlock()
-				s.engageLocked(at)
 			}
 		}
 		shield.Unlock()
@@ -305,6 +369,14 @@ func (s *server) watchUpstreams(ctx context.Context) {
 		case <-tick.C:
 		}
 	}
+}
+
+// shieldWanted: NetShield is on in the settings on disk (`aba netshield
+// off` takes the system's switch out and saves "off" before the service
+// hears of it: the switch mustn't go back in meanwhile).
+func shieldWanted() bool {
+	cfg, err := config.LoadConfig()
+	return err == nil && cfg.NetShield.On && len(cfg.NetShield.Categories) > 0
 }
 
 // fetchLists downloads the lists that are due, in the background, and
@@ -388,12 +460,7 @@ func (s *server) dnsAlive() bool {
 	if !engaged {
 		return true
 	}
-	dns.Lock()
-	at := ""
-	if dns.srv != nil {
-		at = dns.srv.AddrPort().String()
-	}
-	dns.Unlock()
+	at := s.dnsAt()
 	if at == "" {
 		return false
 	}

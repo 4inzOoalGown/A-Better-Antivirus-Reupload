@@ -14,6 +14,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/install"
 	"github.com/vulnix0x4/a-better-antivirus/internal/minertrap"
 	"github.com/vulnix0x4/a-better-antivirus/internal/netshield"
+	"github.com/vulnix0x4/a-better-antivirus/internal/tour"
 	"github.com/vulnix0x4/a-better-antivirus/internal/ui"
 )
 
@@ -30,12 +31,37 @@ type installFlags struct {
 	miners      bool
 	setClippers bool // the flag was given
 	setMiners   bool
+	setUpdate   bool   // --auto-update was given
 	netshield   string // --netshield: lists to block, "off", or "" (not given)
+	user        string // --user: whom to protect (an administrator's choice; see install.Person)
 }
 
 func theme() *huh.Theme { return ui.Theme() }
 
-func installCmd() *cobra.Command {
+func installCmd() *cobra.Command { return newInstallCmd(checkAndInstall) }
+
+// checkAndInstall refuses an extra this system doesn't have, then installs.
+func checkAndInstall(f installFlags) error {
+	if f.setClippers && f.clippers && !install.ClipboardBaitSupported() {
+		return exitf("the clipboard bait is %s", platform.ErrUnsupported)
+	}
+	if f.setMiners && f.miners && !minertrap.Supported() {
+		return exitf("the miner trap is %s", platform.ErrUnsupported)
+	}
+	if f.netshield != "" {
+		cats, err := netshield.ParseCategories(f.netshield)
+		if err != nil {
+			return err
+		}
+		if len(cats) > 0 && !netshield.Supported() {
+			return exitf("NetShield: %s", netshield.Unsupported())
+		}
+	}
+	return runInstall(false, f)
+}
+
+// newInstallCmd is `aba install`, handing its parsed flags to run.
+func newInstallCmd(run func(installFlags) error) *cobra.Command {
 	var f installFlags
 	c := &cobra.Command{
 		Use:   "install",
@@ -47,28 +73,16 @@ func installCmd() *cobra.Command {
 			"  aba install --yes --auto-update=false\n" +
 			"  aba install --yes --clippers --miners\n" +
 			"  aba install --yes --netshield=malware,ads\n" +
-			"  aba install --yes --keep-settings",
+			"  aba install --yes --keep-settings\n" +
+			"  aba install --yes --keep-settings --user alex",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			f.setClippers, f.setMiners = cmd.Flags().Changed("clippers"), cmd.Flags().Changed("miners")
-			if f.setClippers && f.clippers && !install.ClipboardBaitSupported() {
-				return exitf("the clipboard bait is %s", platform.ErrUnsupported)
-			}
-			if f.setMiners && f.miners && !minertrap.Supported() {
-				return exitf("the miner trap is %s", platform.ErrUnsupported)
-			}
-			if f.netshield != "" {
-				cats, err := netshield.ParseCategories(f.netshield)
-				if err != nil {
-					return err
-				}
-				if len(cats) > 0 && !netshield.Supported() {
-					return exitf("NetShield: %s", netshield.Unsupported())
-				}
-			}
-			return runInstall(false, f)
+			f.setUpdate = cmd.Flags().Changed("auto-update")
+			return run(f)
 		},
 	}
 	c.Flags().BoolVarP(&f.yes, "yes", "y", false, "non-interactive: use defaults and flags")
+	c.Flags().StringVar(&f.user, "user", "", "the account to protect (default: the person at this computer; once set up, ABA keeps protecting the same account unless this names another)")
 	c.Flags().StringVar(&f.preset, "preset", "balanced", "alert | balanced | strict")
 	c.Flags().IntVar(&f.learning, "learning", 3, "learning mode days, 0 = respond fully right away (only changes something with strict)")
 	c.Flags().StringVar(&f.canaryEmail, "canary-email", "", "create canary tokens that email this address")
@@ -94,20 +108,15 @@ func runInstall(reconfigure bool, f installFlags) error {
 	if err := requireAdmin(); err != nil {
 		return err
 	}
-	u, err := install.CurrentUser()
+	// Whom it protects (the person at this computer, or whom ABA protects
+	// already: see install.Person), so the questions fit their folders.
+	ch, err := install.Person(f.user)
 	if err != nil {
 		return err
 	}
+	u := ch.User
 	existing, _ := config.LoadConfig()
-	ours := map[string]bool{}
-	if st, err := config.LoadState(); err == nil {
-		for id, b := range st.Baits {
-			if b.Status != "retired" {
-				ours[id] = true
-			}
-		}
-	}
-	plan := baits.Plan(u, ours)
+	plan := baits.Plan(u, install.OurBaits(u.SID))
 
 	fmt.Println()
 	fmt.Println(ui.Banner("setup"))
@@ -152,6 +161,11 @@ func runInstall(reconfigure bool, f installFlags) error {
 					o.CustomBaits = append(o.CustomBaits, b.Path)
 				}
 			}
+		} else {
+			// A first install: what no flag decided, the app's welcome tour
+			// asks the first time it opens (ABA-Setup.exe asks nothing).
+			left := tourLeft(f, support{install.ClipboardBaitSupported(), minertrap.Supported(), netshield.Supported()})
+			o.Tour = &left
 		}
 	} else {
 		if !ui.IsTTY() {
@@ -167,9 +181,13 @@ func runInstall(reconfigure bool, f installFlags) error {
 			fmt.Println(ui.Dim.Render("Cancelled. Nothing was changed."))
 			return nil
 		}
+		if existing == nil {
+			o.Tour = &[]string{} // everything was just asked
+		}
 	}
 
 	o.Version = Version
+	o.User = f.user
 	fmt.Println()
 	title := "Setting up A Better Antivirus"
 	if existing != nil {
@@ -194,6 +212,31 @@ func runInstall(reconfigure bool, f installFlags) error {
 	}
 	fmt.Println()
 	return runTest()
+}
+
+// support is which optional extras this system has.
+type support struct{ clipboard, miners, netshield bool }
+
+// tourLeft is what a first `aba install --yes` leaves for the app's welcome
+// tour: each extra this system has that no flag decided (package tour).
+func tourLeft(f installFlags, has support) []string {
+	var left []string
+	if f.ntfyTopic == "" {
+		left = append(left, tour.Phone)
+	}
+	if has.clipboard && !f.setClippers {
+		left = append(left, tour.Clipboard)
+	}
+	if has.miners && !f.setMiners {
+		left = append(left, tour.Miners)
+	}
+	if has.netshield && f.netshield == "" {
+		left = append(left, tour.NetShield)
+	}
+	if !f.setUpdate {
+		left = append(left, tour.Updates)
+	}
+	return left
 }
 
 // doneCard is the "you're protected" summary at the end of setup, built from

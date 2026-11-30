@@ -23,8 +23,8 @@ var moving sync.Mutex
 func profilesToMove(cfg *config.Config, st *config.State) map[string]string {
 	out := map[string]string{}
 	for id, bs := range st.Baits {
-		if bs.Status == "retired" {
-			continue
+		if bs.Status == "retired" || (bs.Owner != "" && bs.Owner != cfg.User.SID) {
+			continue // (another account's: moved to cfg.User's folders by the next setup)
 		}
 		spec, ok := baits.SpecByID(cfg, id)
 		if !ok || spec.Inside == nil {

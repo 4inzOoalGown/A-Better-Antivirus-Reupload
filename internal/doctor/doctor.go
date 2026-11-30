@@ -21,6 +21,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
+	"github.com/vulnix0x4/a-better-antivirus/internal/watchdog"
 )
 
 type Level int
@@ -55,8 +56,12 @@ func Run() []Result {
 
 	// Binary version vs installed.
 	self, _ := os.Executable()
-	if _, err := os.Stat(paths.InstalledService()); err != nil {
-		add(Problem, "Program files", "missing "+paths.InstalledService(), "aba install")
+	if real, err := filepath.EvalSymlinks(self); err == nil {
+		self = real // `aba` on the PATH is a link to the installed one (macOS, Linux)
+	}
+	_, svcErr := os.Stat(paths.InstalledService())
+	if svcErr != nil {
+		add(Problem, "Program files", "missing "+paths.InstalledService()+": another antivirus may have quarantined it. Run ABA's setup again to repair", "aba install")
 	} else if !paths.Under(self, paths.InstallDir()) {
 		add(Note, "Program files", "you're running a copy from "+filepath.Dir(self)+"; the installed one is in "+paths.InstallDir(), "")
 	}
@@ -82,8 +87,18 @@ func Run() []Result {
 		} else {
 			add(OK, "Service", "running"+runs, "")
 		}
+	case svcErr != nil:
+		add(Problem, "Service", string(s)+": ABA isn't protecting this "+platform.PC+" (its program is gone)", "aba install")
 	default:
-		add(Problem, "Service", string(s), "aba doctor --fix")
+		add(Problem, "Service", string(s)+": ABA isn't protecting this "+platform.PC, "aba doctor --fix")
+	}
+	// What the system lets run (Windows: Smart App Control, S mode).
+	checkAppControl(s == svcctl.Running, add)
+	// The warning that says so on the screen when the service isn't running.
+	if ok, detail := watchdog.Status(); ok {
+		add(OK, "Stopped warning", detail, "")
+	} else if admin && s != svcctl.NotInstalled {
+		add(Warning, "Stopped warning", "nothing would tell you if ABA stopped: "+detail, "aba doctor --fix")
 	}
 
 	// What the operating system needs switched on to notice bait reads at all
@@ -284,6 +299,15 @@ func Fix() []string {
 			}
 		} else if n, _ := minertrap.Remove(); n > 0 {
 			did = append(did, fmt.Sprintf("removed %d redirect rule(s) the miner trap left", n))
+		}
+	}
+	// The "ABA isn't running" warning: only for an installed service (after
+	// an uninstall that kept the data, it isn't to come back).
+	if st, _ := svcctl.Status(); st != svcctl.NotInstalled {
+		if changed, err := watchdog.Ensure(); err != nil {
+			did = append(did, "could not set up the \"ABA isn't running\" warning: "+err.Error())
+		} else if changed {
+			did = append(did, "set up the \"ABA isn't running\" warning")
 		}
 	}
 	// NetShield's setting off while NetShield is: the service puts it in

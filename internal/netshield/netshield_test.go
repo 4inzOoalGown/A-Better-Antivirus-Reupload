@@ -466,13 +466,14 @@ func TestDue(t *testing.T) {
 	if !Due(SourceState{}, now) {
 		t.Error("never fetched")
 	}
-	if Due(SourceState{Count: 5, Fetched: now.Add(-time.Hour)}, now) {
+	tl := map[string]int{"com": 5}
+	if Due(SourceState{Count: 5, Fetched: now.Add(-time.Hour), LastTry: now.Add(-time.Hour), TLDs: tl}, now) {
 		t.Error("fresh")
 	}
 	if !Due(SourceState{Count: 5, Fetched: now.Add(-25 * time.Hour), LastTry: now.Add(-25 * time.Hour)}, now) {
 		t.Error("a day old")
 	}
-	if Due(SourceState{Count: 5, Fetched: now.Add(-26 * time.Hour), LastTry: now.Add(-10 * time.Minute)}, now) {
+	if Due(SourceState{Count: 5, Fetched: now.Add(-26 * time.Hour), LastTry: now.Add(-10 * time.Minute), TLDs: tl}, now) {
 		t.Error("just failed")
 	}
 }
@@ -546,22 +547,20 @@ func TestParseSite(t *testing.T) {
 	}
 }
 
-// Setup's NetShield page (installer/aba.iss) names the same lists, in the
-// same order.
+// Setup's /NETSHIELD= option (installer/aba.iss) names the same lists, in
+// the same order, when it tells IT what it takes.
 func TestInstallerLists(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", "installer", "aba.iss"))
 	if err != nil {
 		t.Skip(err)
 	}
-	var ids []string
-	for _, l := range strings.Split(string(b), "\n") {
-		l = strings.TrimSpace(l)
-		if strings.HasPrefix(l, "ShieldIDs[") {
-			if i := strings.Index(l, ":= '"); i > 0 {
-				ids = append(ids, strings.SplitN(l[i+4:], "'", 2)[0])
-			}
-		}
+	const lead = "/NETSHIELD must be lists separated by commas ("
+	i := strings.Index(string(b), lead)
+	if i < 0 {
+		t.Fatal("aba.iss has no /NETSHIELD message")
 	}
+	rest := string(b)[i+len(lead):]
+	ids := strings.Split(rest[:strings.Index(rest, ")")], ",")
 	var want []string
 	for _, c := range Categories {
 		want = append(want, c.ID)

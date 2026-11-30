@@ -33,7 +33,44 @@ type State struct {
 	// (Windows only), so that it can take them off again whatever happens to
 	// the list of stores.
 	RecorderDirs []string `json:"recorderDirs,omitempty"`
+	// BaitOwners are the people ABA has planted baits for (by SID, see
+	// BaitState.Owner), with their folders as they were then: whatever
+	// happens to the settings, every bait on record can still be put right
+	// or taken away through its own person's folders (see OwnerOf).
+	BaitOwners map[string]UserInfo `json:"baitOwners,omitempty"`
+	// FormerFileIDs are baits that were moved away (Windows file ID -> the
+	// bait's path): the moved file is still the bait as far as reading it
+	// goes, wherever it is now (the Recycle Bin, another folder), so reading
+	// it later is caught like reading the bait. Capped (see KeepFormerID).
+	FormerFileIDs map[string]string `json:"formerFileIds,omitempty"`
+	// Protected is whom this install protects (a SID; a user ID on Linux and
+	// macOS), set by setup: on a first install and when protection is moved
+	// to someone else on purpose. Empty on installs from before it was kept
+	// (see install.Person).
+	Protected string `json:"protected,omitempty"`
+	// AppNews is the one notification after an update brought the desktop
+	// app to a PC that didn't have it: AppNewsOwed (since AppNewsSince)
+	// until the service has shown it (AppNewsSent), or it's no longer worth
+	// showing (AppNewsDropped: an install was run by hand, the app was left
+	// out, or it couldn't run for two weeks).
+	AppNews      string    `json:"appNews,omitempty"`
+	AppNewsSince time.Time `json:"appNewsSince,omitempty"`
+	// AppRefreshed is the version the service last refreshed ABA's entries
+	// for (Installed apps, Start menu, the notifications' name): an update
+	// by hand from v0.10.x ran the old version's code, which knew none of
+	// the new ones.
+	AppRefreshed string `json:"appRefreshed,omitempty"`
+	// WhatsNewBase: a first install of this version couldn't write the
+	// "What's new" list (whatsnew.MarkFresh); the service tries again.
+	WhatsNewBase string `json:"whatsNewBase,omitempty"`
 }
+
+// State.AppNews.
+const (
+	AppNewsOwed    = "owed"
+	AppNewsSent    = "sent"
+	AppNewsDropped = "dropped"
+)
 
 // UpdateStatus records what the auto-updater last did.
 type UpdateStatus struct {
@@ -55,6 +92,63 @@ type BaitState struct {
 	RetiredAt   time.Time  `json:"retiredAt,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	LastCheck   time.Time  `json:"lastCheck,omitempty"`
+	// Owner is the person whose folders the bait is in (their SID; a user ID
+	// on Linux and macOS). Empty on baits planted before it was recorded:
+	// see OwnerOf.
+	Owner string `json:"owner,omitempty"`
+}
+
+// OwnerOf is the person bait bs belongs to, to work on its files as: cur
+// (the protected person) when it's theirs or isn't marked, otherwise its
+// owner as recorded in BaitOwners. An owner with no record gets their ID
+// and cur's bait names, and nothing else (the operating system's list of
+// profiles has the rest: see baits.newFS).
+func (st *State) OwnerOf(bs *BaitState, cur UserInfo) UserInfo {
+	if bs == nil || bs.Owner == "" || bs.Owner == cur.SID {
+		return cur
+	}
+	if o, ok := st.BaitOwners[bs.Owner]; ok && o.SID == bs.Owner {
+		return o
+	}
+	return UserInfo{SID: bs.Owner, Variant: cur.Variant, Embedded: cur.Embedded, Names: cur.Names, DecoyBrowser: cur.DecoyBrowser}
+}
+
+// RecordOwner keeps u's folders on record as a bait owner, and forgets
+// owners no bait belongs to any more.
+func (st *State) RecordOwner(u UserInfo) {
+	if u.SID == "" {
+		return
+	}
+	if st.BaitOwners == nil {
+		st.BaitOwners = map[string]UserInfo{}
+	}
+	st.BaitOwners[u.SID] = u
+	used := map[string]bool{u.SID: true}
+	for _, bs := range st.Baits {
+		used[bs.Owner] = true
+	}
+	for sid := range st.BaitOwners {
+		if !used[sid] {
+			delete(st.BaitOwners, sid)
+		}
+	}
+}
+
+// maxFormerIDs is how many moved-away bait files are remembered.
+const maxFormerIDs = 256
+
+// KeepFormerID remembers a moved-away bait file (see FormerFileIDs).
+func (st *State) KeepFormerID(id, baitPath string) {
+	if st.FormerFileIDs == nil {
+		st.FormerFileIDs = map[string]string{}
+	}
+	for k := range st.FormerFileIDs {
+		if len(st.FormerFileIDs) < maxFormerIDs {
+			break
+		}
+		delete(st.FormerFileIDs, k)
+	}
+	st.FormerFileIDs[id] = baitPath
 }
 
 type BaitFile struct {

@@ -280,3 +280,6 @@ const vouchLabel = "Package"
 func askReport(title, headline, text string, icon uint32) bool {
 	return messageBox(title, headline+"\n\n"+text+"\n\nYes = "+showReportLabel+"\nNo = Close", mbYesNo|icon) == idYes
 }
+
+// Note shows a notification that's only news (here: the same as Toast).
+func Note(title, body string) { Toast(title, body) }

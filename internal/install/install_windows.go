@@ -17,35 +17,16 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
+	"github.com/vulnix0x4/a-better-antivirus/internal/people"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/sysenv"
 	"github.com/vulnix0x4/a-better-antivirus/internal/winsec"
 )
 
-// CurrentUser resolves the user being protected (whoever ran the installer).
-func CurrentUser() (config.UserInfo, error) {
-	sid, name, err := winsec.CurrentUserSID()
-	if err != nil {
-		return config.UserInfo{}, err
-	}
-	kf := func(id *windows.KNOWNFOLDERID) string {
-		p, _ := windows.KnownFolderPath(id, 0)
-		return p
-	}
-	u := config.UserInfo{
-		SID: sid, Name: name,
-		Profile:        kf(windows.FOLDERID_Profile),
-		Desktop:        kf(windows.FOLDERID_Desktop),
-		Documents:      kf(windows.FOLDERID_Documents),
-		Downloads:      kf(windows.FOLDERID_Downloads),
-		LocalAppData:   kf(windows.FOLDERID_LocalAppData),
-		RoamingAppData: kf(windows.FOLDERID_RoamingAppData),
-	}
-	if u.Profile == "" {
-		return u, errors.New("could not resolve your user profile folder")
-	}
-	return u, nil
-}
+// CurrentUser is the person being protected: the person at this computer,
+// not an administrator whose password was typed for them (see package
+// people).
+func CurrentUser() (config.UserInfo, error) { return people.Current() }
 
 // cleanupSteps run right after the first check: clearing away what earlier
 // generations of ABA left behind.

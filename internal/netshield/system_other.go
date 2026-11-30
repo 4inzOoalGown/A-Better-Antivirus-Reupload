@@ -1,4 +1,4 @@
-//go:build !windows && !linux
+//go:build !windows && !linux && !darwin
 
 package netshield
 
@@ -7,10 +7,8 @@ import (
 	"net/netip"
 )
 
-// macOS (and anything else): not yet. macOS has no catch-all resolver
-// setting that the system itself takes away when the program that set it
-// dies, and NetShield never changes a computer's DNS without that guarantee
-// (docs/netshield.md, "macOS").
+// Anything but Windows, Linux and macOS: not available. NetShield never
+// changes a computer's DNS without a fail-open mechanism tested on it.
 
 // Supported reports whether NetShield works on this system.
 func Supported() bool { return false }
@@ -29,3 +27,16 @@ func Engaged() (bool, string) { return false, "" }
 func Discover() (Upstreams, error) { return Upstreams{}, errors.New(Unsupported()) }
 
 func FailOpenGuard() string { return "" }
+
+// Lost says why the switch went away by itself ("" here: only macOS's
+// guard can end on its own).
+func Lost() string { return "" }
+
+// PrepareAddr and ReleaseAddr: the loopback address is always there.
+func PrepareAddr(a netip.Addr) error         { return nil }
+func ReleaseAddr(a netip.Addr) (bool, error) { return false, nil }
+
+// RunGuard is macOS's guard process.
+func RunGuard() error { return errors.New("only on macOS") }
+
+var macSays map[string]string

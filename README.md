@@ -26,7 +26,7 @@ Despite the name, **keep Windows Defender on.** Antivirus tries to stop malware 
 
 <p align="center"><img src="docs/app-frozen.webp" alt="The ABA app after a catch: a big “Frozen.” headline, and the program that opened a fake Discord login shown as a red virus inside a block of ice, with Kill it, Unfreeze once and It's mine" width="800"></p>
 
-On Windows, ABA comes with a desktop app. It shows your baits on a 3D map, shows each catch as it happens, and lets you kill the program, let it go once or trust it. Everything the `aba` command does is in the app too. [Try it in your browser](https://abetterantivirus.com/#demo) on made-up data.
+ABA comes with a desktop app on Windows, macOS and Linux. It shows your baits on a 3D map, shows each catch as it happens, and lets you kill the program, let it go once or trust it. Everything the `aba` command does is in the app too. [Try it in your browser](https://abetterantivirus.com/#demo) on made-up data.
 
 <p align="center"><img src="docs/app-home.webp" alt="The app's home screen: Protected, 14 baits armed, shown as glowing gems on a green web" width="395">&nbsp;<img src="docs/app-report.webp" alt="The app's full report on a catch: a timeline of the two seconds that mattered, what to do now, and where the program was sending" width="395"></p>
 
@@ -36,7 +36,7 @@ On a Mac or Linux? See [Linux and macOS](#linux-and-macos-early).
 
 ### Installer (Windows 10/11, 64-bit)
 
-Download **[ABA-Setup.exe](https://github.com/vulnix0x4/a-better-antivirus/releases/latest/download/ABA-Setup.exe)** and double-click it. It carries both the x64 and Arm64 builds of `aba.exe`, asks a few questions (phone alerts, whether to catch clippers and hidden crypto miners, automatic updates), sets up the recommended baits with Balanced protection, and offers a **safe test** at the end. Running it again on an existing install updates or repairs ABA without changing your settings.
+Download **[ABA-Setup.exe](https://github.com/vulnix0x4/a-better-antivirus/releases/latest/download/ABA-Setup.exe)** and double-click it. It carries both the x64 and Arm64 builds of `aba.exe`, asks no questions, and protects the PC right away with the recommended baits, Balanced protection and automatic updates. Then the ABA app opens: its short welcome tour offers phone alerts, the [clipper](#clipboard-bait-windows) and [miner](#miner-trap-windows) traps and [NetShield](#netshield-windows-linux-macos) (off until you turn them on; the recommended ones are ready, so it's one click each) and ends with a **safe test**. Skip it and Home says "Finish setting up" until you do. Running Setup again on an existing install updates or repairs ABA without changing your settings.
 
 > Releases aren't code-signed, so Windows SmartScreen warns that the publisher is unknown. Check the file's SHA-256 against `SHA256SUMS.txt` on [Releases](https://github.com/vulnix0x4/a-better-antivirus/releases/latest) first:
 > ```powershell
@@ -52,19 +52,14 @@ Prefer the terminal (or want to pick every bait and response yourself)? In Power
 irm https://raw.githubusercontent.com/vulnix0x4/a-better-antivirus/main/install.ps1 | iex
 ```
 
-It downloads the latest release for your PC, checks that its checksum list carries a valid signature from ABA's release key, checks the download against it, and starts the guided setup ([read the script first](install.ps1) if you like). Setup takes about a minute:
-
-- **Recommended** asks just a few things (phone alerts, whether to detect [clippers](#clipboard-bait-windows) and [hidden crypto miners](#miner-trap-windows), automatic updates) and uses sensible defaults for the rest. **Customize** lets you pick every bait and response.
-- If you set up phone alerts, it sends a test notification so you know they work.
-- It ends by offering a **safe test**: a harmless fake stealer reads a bait and you watch ABA freeze it.
-- Afterwards `aba` works in the same PowerShell window.
+It downloads the latest release for your PC, checks that its checksum list carries a valid signature from ABA's release key, checks the download against it, and installs the same way as ABA-Setup.exe ([read the script first](install.ps1) if you like): no questions, about a minute, then the ABA app opens with its welcome tour and the **safe test** (a harmless fake stealer reads a bait and you watch ABA freeze it). Afterwards `aba` works in the same PowerShell window. To pick every bait and response in the terminal instead, set `$env:ABA_ARGS = 'install'` first (or run `aba configure` later).
 
 <p align="center"><img src="docs/setup.png" alt="The end of setup: every step ticked, then a summary card saying you're protected" width="720"></p>
 
 <details>
 <summary><b>Other ways to install (silent flags, test VMs, by hand)</b></summary>
 
-**Silent installer** (same defaults as clicking Next all the way — recommended baits, Balanced response, no phone alerts, automatic updates on — except that the clipper and miner traps stay off unless you ask for them):
+**Silent installer** (the same as double-clicking it: recommended baits, Balanced response, automatic updates on, and the extras off unless you ask for them; a flag you give is also not asked again in the app's welcome tour):
 
 ```powershell
 .\ABA-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
@@ -276,7 +271,7 @@ How the recorder watches: on **Windows**, an audit rule on the folders those fil
 
 Clippers are malware that swap a crypto wallet address you copy for the attacker's, so a payment you paste goes to them. While nobody is using the PC, ABA puts a wallet address on the clipboard, and a program that swaps it is frozen like any stealer, and your clipboard put back. The addresses are real ones ABA made and holds the keys to (`aba clipboard key <address>`), so a clipper that checks addresses can't tell them apart and nothing sent to one is lost. `aba clipboard test` lets a harmless fake clipper try it.
 
-Setup asks whether to turn it on (recommended). Change it any time with `aba clipboard on` or `aba clipboard off`.
+The app's welcome tour offers it (recommended); Setup alone leaves it off. Change it any time in the app (Settings › Traps) or with `aba clipboard on` or `aba clipboard off`.
 
 ## Miner trap (Windows)
 
@@ -287,15 +282,15 @@ With the miner trap on, those pools' names lead to a fake pool on this PC. A pro
 - **How:** a Windows name-resolution rule (the Name Resolution Policy Table, the same mechanism VPNs use) sends lookups of the pools' names, and only those, to a small name server ABA's service runs on the loopback address `127.97.98.97`. It answers with that same address, where the fake pool listens on the ports pools use (443, 3333, 5555, 7777, 10128, 14444 and more), with or without TLS. The list of pools is [internal/minertrap/miner-pools.txt](internal/minertrap/miner-pools.txt), a plain file installed next to `aba.exe` and covered by the signed `SHA256SUMS.txt` (it isn't built into the program: antivirus engines take a program that holds mining pools' names for a miner).
 - **If you mine on purpose,** turn it off: `aba miners off`. With it on, your miner is caught like any other, and the alert says so. While it's on, the pools' websites don't open either.
 - **What it can't catch:** a miner that connects to a pool by its IP address, to a private pool or proxy, or through its own encrypted DNS. Those still need Defender. While the service isn't running, the pools' names lead nowhere.
-- `aba miners test` lets a harmless fake miner try it: it looks up a real pool's name and logs in, and connects only once the name has led to the fake pool. Setup asks whether to turn the trap on (recommended, unless you mine yourself). `aba miners on|off` changes it; turning it off or uninstalling removes the rule at once.
+- `aba miners test` lets a harmless fake miner try it: it looks up a real pool's name and logs in, and connects only once the name has led to the fake pool. The app's welcome tour offers the trap (recommended, unless you mine yourself); Setup alone leaves it off. `aba miners on|off` changes it; turning it off or uninstalling removes the rule at once.
 
-## NetShield (Windows, Linux)
+## NetShield (Windows, Linux, macOS)
 
 NetShield blocks harmful sites for every program on the PC, not only browsers: malware, phishing and scam sites and ads and trackers to start with, and, if you switch them on, device telemetry, adult sites, gambling, social media, piracy sites and the services that let programs skip it (public encrypted DNS, free VPNs). It adds to Defender's SmartScreen, which checks what Edge opens and what you run.
 
 - **How:** every name lookup goes through a small resolver in ABA's service, which answers names on the lists you picked with "nowhere" (`0.0.0.0`) and passes every other question to the DNS servers you already use. The lists are [HaGeZi's DNS blocklists](https://github.com/hagezi/dns-blocklists) (GPL-3.0), downloaded by each PC once a day over HTTPS and checked before use (a list that shrinks or grows wildly, or would block Windows Update or GitHub, is refused and the last good copy stays). Windows Update, activation, sign-in, Defender, "am I online?" checks, ABA's updates and your phone alerts' servers are never blocked.
-- **Your internet never depends on ABA running.** On Windows the name rule lists your own DNS servers after ABA's, Windows forgets it at every restart, and ABA takes it out before it stops; on Linux, systemd takes ABA's resolved setting out whenever the service stops, however it stopped. Not on macOS yet.
-- **Change it** in the app (Settings › NetShield: a switch per list, unblock a site with one click, pause for an hour) or with `aba netshield on|off|lists|allow <site>|unallow <site>|pause`. Setup asks (malware and ads ticked).
+- **Your internet never depends on ABA running.** On Windows the name rule lists your own DNS servers after ABA's, Windows forgets it at every restart, and ABA takes it out before it stops; on Linux, systemd takes ABA's resolved setting out whenever the service stops, however it stopped; on macOS the setting is a temporary one that macOS removes the moment ABA's guard process ends, and the guard ends when the service stops, dies or hangs.
+- **Change it** in the app (Settings › NetShield: a switch per list, unblock a site with one click, pause for an hour) or with `aba netshield on|off|lists|allow <site>|unallow <site>|pause`. The app's welcome tour offers it on Windows (malware and ads ticked); Setup alone leaves it off. The terminal setup (Linux, macOS) asks.
 - **What it can't see:** a browser set to its own encrypted DNS by hand, and programs that use a fixed DNS server or connect by address. Details, mechanism and measurements: [docs/netshield.md](docs/netshield.md).
 
 ## Phone alerts
@@ -306,7 +301,7 @@ Your phone gets what your PC shows you, from the level you choose (suspicious an
 
 ## Updates
 
-Setup asks whether to keep ABA up to date automatically (change it any time with `aba configure`, or run `aba update` yourself).
+On Windows ABA keeps itself up to date automatically from the start (turn it off in the app's welcome tour or Settings, with `aba update auto off`, or with Setup's `/AUTOUPDATE=0`); the terminal setup (Linux, macOS) asks. Run `aba update` yourself any time.
 
 When it's on, the service checks GitHub about once a day. A new version is only installed if:
 
@@ -357,6 +352,10 @@ So a swapped release file, a compromised mirror or a proxy can't get code onto y
 
 No, not the way traditional antivirus does. ABA has no kernel driver, doesn't scan your files and doesn't inspect every file your programs open. It puts out a few dozen bait files and lets the operating system watch just those: on Windows, its own file auditing (an NTFS audit rule on each bait) and an opportunistic lock on each bait, both built into Windows; on Linux, fanotify marks; on macOS, Apple's eslogger. A program that never touches a bait never meets ABA. While nothing touches one, the service mostly waits: in a 10-minute idle test on a Windows 11 virtual machine it used about 0.4% of one processor core and 70 MB of memory, flight recorder and network record included. When a bait is opened, ABA checks that one program (its signature, where it runs from), which takes milliseconds. The optional network record measured well under a tenth of a percent of one processor core during browsing, downloads and a 100 MB upload, and the flight recorder only notes who opens your real browser and wallet files. On macOS, eslogger reports every file opened on the Mac and ABA picks out the baits, which costs a little more on a busy Mac. The desktop app's animated 3D view uses some processor and graphics while its window is open; close it and ABA keeps protecting you without it.
 
+### Does NetShield work with my VPN?
+
+Yes: it asks your VPN's DNS server, so your VPN's own names keep working and nothing leaks outside the tunnel (tested with WireGuard and OpenVPN on Windows, Linux and macOS). Two cases where it steps aside and says so: a VPN that takes over all of DNS itself (Tailscale's "Override local DNS", some company VPNs), and, on Windows, a VPN kill switch that lets DNS reach only the VPN's server; it's back as soon as the VPN disconnects. Leave the "DNS bypass" list off if you use a VPN app: it blocks VPN providers' sites. Details: [docs/netshield.md](docs/netshield.md#vpns).
+
 ### What is famsvc.exe ("File Access Monitor")?
 
 It's ABA's background service, not malware. `famsvc.exe` is an identical copy of `aba.exe` that Windows runs as the service **File Access Monitor** (`FileAccessMonitor`), as LocalSystem, from `C:\Program Files\File Access Monitor\famsvc.exe`. The neutral name is on purpose: a stealer listing services doesn't see "antivirus" there, while Installed apps and the Start menu show ABA by name. To check yours:
@@ -375,7 +374,7 @@ Windows is where ABA started and where it's been used longest. Its core protecti
 
 Download **[ABA-macOS.pkg](https://github.com/vulnix0x4/a-better-antivirus/releases/latest/download/ABA-macOS.pkg)** (Apple silicon and Intel) and open it. It isn't code-signed, so the first time macOS says it can't check the package: open *System Settings → Privacy & Security*, scroll down, click **Open Anyway** next to the message about ABA-macOS.pkg, and open it again. Check its SHA-256 against `SHA256SUMS-macos.txt` first (`shasum -a 256 ABA-macOS.pkg`). Then switch on **Full Disk Access** for **File Access Monitor** in *System Settings → Privacy & Security → Full Disk Access*: without it, macOS doesn't tell ABA who opens a file. Because ABA isn't signed, macOS may take an updated ABA for a different program and stop its Full Disk Access; ABA then warns you on the desktop and your phone, and `sudo aba doctor --fix` opens the setting (switch it off and on again).
 
-- **What works:** noticing a bait being opened through Apple's **`eslogger`**, a few milliseconds after the open, including reads through hard links and copies made through Finder, traced back to the script that asked Finder for them (Finder's copy helper is frozen with that script, and only then). Freezing with **`pid_suspend`**, which the program's own user can't undo. The flight recorder and the autopsy (what a caught program had already opened, staged and was sending to, from its memory too; not yet whether anything left the Mac, which needs the network record Windows has). Closing a frozen program's connections, and in Strict mode cutting the whole Mac off with **`pf`** while ABA's phone alerts still get out. Judging programs by their **code signature** (Apple, Developer ID, App Store) and by what started them. Desktop popups, phone alerts, a **launchd** service, automatic updates, and `aba uninstall [--purge]`. If iCloud Drive syncs your Desktop and Documents, setup asks before planting decoys there, since they would show up on your other Apple devices.
+- **What works:** noticing a bait being opened through Apple's **`eslogger`**, a few milliseconds after the open, including reads through hard links and copies made through Finder, traced back to the script that asked Finder for them (Finder's copy helper is frozen with that script, and only then). Freezing with **`pid_suspend`**, which the program's own user can't undo. The flight recorder and the autopsy (what a caught program had already opened, staged and was sending to, from its memory too; not yet whether anything left the Mac, which needs the network record Windows has). Closing a frozen program's connections, and in Strict mode cutting the whole Mac off with **`pf`** while ABA's phone alerts still get out. Judging programs by their **code signature** (Apple, Developer ID, App Store) and by what started them. Desktop popups, phone alerts, **NetShield** (through macOS's own DNS settings, as a temporary setting macOS drops the moment ABA's service stops or hangs), a **launchd** service, automatic updates, and `aba uninstall [--purge]`. If iCloud Drive syncs your Desktop and Documents, setup asks before planting decoys there, since they would show up on your other Apple devices.
 - **Not there yet:** pausing the opener inside its open, before it reads (that needs an Endpoint Security entitlement from Apple, requested), cutting just one program's internet (needs a Network Extension entitlement), and the injected-code check. Secrets are kept in a file only root can read, not in the system keychain.
 
 ### Linux (with systemd)

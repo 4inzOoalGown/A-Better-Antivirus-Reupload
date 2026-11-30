@@ -268,6 +268,9 @@ func newWizard(in WizardInput) *wizard {
 		if c.Recommended {
 			label += Fainter.Render("  recommended")
 		}
+		if c.Warn != "" {
+			label += Fainter.Render("  " + c.Warn)
+		}
 		shieldOpts = append(shieldOpts, huh.NewOption(label, c.ID).Selected(slices.Contains(shieldCats, c.ID)))
 	}
 	shieldAsked := func() bool { return shieldOK && (mode != modeKeep || shieldUnasked) }

@@ -56,7 +56,7 @@ func (s *server) openApp(a *alerts.Alert, fallback func(session uint32)) bool {
 			defer l.Close()
 			marker := paths.AppShownFile(l.Session, a.ID)
 			shown := func() bool { _, err := os.Lstat(marker); return err == nil }
-			ok := waitAppShown(l, shown, l.Pick.Elevated(), appShowTimeout, 500*time.Millisecond, time.Sleep)
+			ok := waitAppShown(l, shown, l.Pick.Elevated(), true, appShowTimeout, 500*time.Millisecond, time.Sleep)
 			os.Remove(marker)
 			if !ok {
 				_, code := l.Exited()
