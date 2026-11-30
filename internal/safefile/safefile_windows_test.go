@@ -251,3 +251,50 @@ func TestOpenRead(t *testing.T) {
 		t.Fatal("opened through a junction")
 	}
 }
+
+// A WOF-compressed file (compact /exe, CompactOS) is a reparse point that
+// isn't a link: its contents come through the filter, so the fingerprint is
+// the file's own and its signature checks out. A link is still refused.
+func TestLookWOFCompressed(t *testing.T) {
+	dir := t.TempDir()
+	for _, src := range []string{`C:\Windows\System32\kernel32.dll`, `C:\Windows\System32\cmd.exe`} {
+		b, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(dir, filepath.Base(src))
+		write(t, p, string(b))
+		if out, err := exec.Command("compact", "/c", "/exe:xpress4k", p).CombinedOutput(); err != nil {
+			t.Fatalf("compact: %v %s", err, out)
+		}
+		if _, _, _, _, filtered := openF(p); !filtered {
+			t.Skipf("%s isn't a WOF reparse point after compact (this Windows didn't compress it)", p)
+		}
+		sum := sha256.Sum256(b)
+		f := Look(p, Options{MaxHash: 64 << 20})
+		if f.Skip != "" || f.SHA256 != hex.EncodeToString(sum[:]) || f.Signature == nil || !f.Signature.Valid {
+			t.Fatalf("%s compressed: %+v (sig %+v)", src, f, f.Signature)
+		}
+		if found, skip := Probe(p); !found || skip != "" {
+			t.Errorf("Probe: %v %q", found, skip)
+		}
+		if id, ok := ID(p); !ok || id != f.ID {
+			t.Errorf("ID: %q %v", id, ok)
+		}
+	}
+	// A symbolic link to one of them is still a link.
+	s := filepath.Join(dir, "link.dll")
+	if err := os.Symlink(filepath.Join(dir, "kernel32.dll"), s); err == nil {
+		if f := Look(s, Options{}); f.SHA256 != "" || f.Skip != SkipLink {
+			t.Fatalf("a link: %+v", f)
+		}
+	}
+}
+
+func TestLinkTag(t *testing.T) {
+	for tag, want := range map[uint32]bool{0xA0000003: true, 0xA000000C: true, 0x80000017: false, 0x80000013: false, 0x8000001B: false} {
+		if linkTag(tag) != want {
+			t.Errorf("linkTag(%#x) = %v", tag, !want)
+		}
+	}
+}
