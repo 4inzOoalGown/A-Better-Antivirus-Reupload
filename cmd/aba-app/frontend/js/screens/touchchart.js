@@ -67,7 +67,7 @@ export function createTouchChart(app) {
     });
     const area = pts.length ? `${d} L${pts[pts.length - 1][0].toFixed(1)} ${H0} L${pts[0][0].toFixed(1)} ${H0} Z` : '';
     svg.replaceChildren(
-      s('defs', {}, s('linearGradient', { id: 'tchFill', x1: 0, y1: 0, x2: 0, y2: 1 }, s('stop', { offset: '0', 'stop-color': '#6ee7a0', 'stop-opacity': '.28' }), s('stop', { offset: '1', 'stop-color': '#6ee7a0', 'stop-opacity': '0' }))),
+      s('defs', {}, s('linearGradient', { id: 'tchFill', x1: 0, y1: 0, x2: 0, y2: 1 }, s('stop', { offset: '0', class: 'tch-s0' }), s('stop', { offset: '1', class: 'tch-s1' }))),
       ...[.25, .5, .75].map(f => s('path', { class: 'tch-grid', d: `M0 ${(TOP + (H0 - TOP - BOT) * f).toFixed(1)}H${W0}` })),
       first > 0 ? s('rect', { class: 'tch-before', x: 0, y: 0, width: (xOf(first, n) - 6).toFixed(1), height: H0 }) : null,
       area ? s('path', { class: 'tch-area', d: area, fill: 'url(#tchFill)' }) : null,

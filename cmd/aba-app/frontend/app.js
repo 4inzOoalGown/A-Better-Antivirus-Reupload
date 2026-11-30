@@ -16,6 +16,7 @@ import { toast, spinner } from './js/ui.js';
 import { violations, diag, selftest } from './js/selftest.js';
 import { createLocked } from './js/screens/locked.js';
 import { setOS } from './js/os.js';
+import { setTheme, isLight, onTheme } from './js/theme.js';
 
 window.__abaStarted = true;
 const dev = window.__abaDev || null;
@@ -305,6 +306,7 @@ async function startFull(info) {
         onTag: id => { if (S.screen === 'baits') screens.baits.select(id); else go('baits', { bait: id }); },
       });
       scene.onFrame(t => { for (const f of frameHooks) f(t); });
+      scene.setTheme(isLight()); onTheme(l => scene && scene.setTheme(l));
       if (info.selftest || info.probe) scene.setKeepAwake(true);
       layout();
     } catch (e) { console.warn('No 3D scene:', e); scene = null; root.dataset.gfx = 'none'; }
@@ -356,6 +358,8 @@ function showNews() {
   const info = await bridge.info(); // waits on the Go side until the guard is in place
   S.info = info;
   setOS(info.os);
+  const prefs = info.prefs || {};
+  setTheme(prefs.theme, info.systemTheme);
   if (info.softwareGL) gfx.software();
   document.body.dataset.mode = info.mode === 'full' ? 'full' : 'locked';
   $('#ver').textContent = info.version || '';

@@ -6,6 +6,7 @@ import { tile, line, COLORS, alertIcon } from '../icons.js';
 import { enter, knob, button } from '../ui.js';
 import { kindIcon, short } from './netshield.js';
 import { reduced } from '../gfx.js';
+import { paint } from '../theme.js';
 import { createTouchChart } from './touchchart.js';
 
 const STATE_TONE = { protected: 'ok', frozen: 'ice', isolated: 'ice', attention: 'warn', stopped: 'bad' };
@@ -126,7 +127,7 @@ export function createHome(app) {
       starting: [h('b', 'NetShield is starting'), h('span', 'Its block lists are on their way')],
       on: [h('b', num(n.blockedToday), n.blockedToday === 1 ? ' site blocked today' : ' sites blocked today'), h('span', n.byCategory.length ? n.byCategory.slice(0, 2).map(c => `${c.count} ${short(c.label).toLowerCase()}`).join(' · ') : 'Malware, ads and trackers stay out')],
     }[state];
-    const bar = state === 'on' && n.blockedToday ? h('span.hs-bar', n.byCategory.map(c => { const i = h('i'); i.style.flexGrow = String(c.count); i.style.background = kindIcon(c.id)[1]; return i; })) : null;
+    const bar = state === 'on' && n.blockedToday ? h('span.hs-bar', n.byCategory.map(c => { const i = h('i'); i.style.flexGrow = String(c.count); paint(i, 'background', kindIcon(c.id)[1]); return i; })) : null;
     fill(shield, tile('netshield', state === 'on' ? COLORS.green : state === 'off' ? COLORS.dim : COLORS.amber, 't-sm', { live: state === 'on' }), h('div.hs-t', ...words, bar), line('chev'));
   }
 

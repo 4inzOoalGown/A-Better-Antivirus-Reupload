@@ -9,6 +9,7 @@ import { h, fill, ago, date } from '../dom.js';
 import { tile, line, COLORS } from '../icons.js';
 import { enter, toggle, button, toast, said, field } from '../ui.js';
 import { PC } from '../os.js';
+import { paint } from '../theme.js';
 
 // What each kind of list looks like.
 export const KIND = {
@@ -53,7 +54,7 @@ export function createShield(app, pane) {
       const frac = total ? n / total : 0; if (frac <= 0) continue;
       const c = document.createElementNS(NS, 'circle');
       for (const [k, v] of [['cx', 60], ['cy', 60], ['r', 50], ['pathLength', 1000], ['stroke-dasharray', `${Math.max(4, frac * 1000 - 6)} 1000`], ['stroke-dashoffset', String(-at * 1000)], ['class', 'r1']]) c.setAttribute(k, v);
-      c.style.stroke = kindIcon(id)[1]; svg.append(c); at += frac;
+      paint(c, 'stroke', kindIcon(id)[1]); svg.append(c); at += frac;
     }
     return svg;
   }
@@ -63,7 +64,7 @@ export function createShield(app, pane) {
     const byKind = n.lists.filter(l => l.blockedToday > 0).map(l => [l.id, l.blockedToday]).sort((a, b) => b[1] - a[1]);
     const legend = byKind.slice(0, 4).map(([id, c]) => { const l = n.lists.find(x => x.id === id); return h('li', h('i', { data: { k: id } }), h('span', l ? l.label : id), h('b', fmt(c))); });
     const dot = byKind.length ? null : h('li.dim', h('span', on ? 'Nothing blocked yet today' : 'Nothing is blocked while it’s off'));
-    for (const li of legend) li.querySelector('i').style.background = kindIcon(li.querySelector('i').dataset.k)[1];
+    for (const li of legend) paint(li.querySelector('i'), 'background', kindIcon(li.querySelector('i').dataset.k)[1]);
     fill(hero,
       h('div.nh-top', tile('netshield', COLORS.green, 't-xl', { live: true }),
         h('div.nh-t', h('div.nh-name', h('h3', 'NetShield'), h('span.state', { data: { on: state[1] } }, state[0])),
