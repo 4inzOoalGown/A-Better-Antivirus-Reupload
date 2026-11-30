@@ -7,6 +7,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/classify"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
+	"github.com/vulnix0x4/a-better-antivirus/internal/netshield"
 	"github.com/vulnix0x4/a-better-antivirus/internal/origin"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
@@ -78,7 +79,31 @@ func baseConfig() *config.Config {
 	c.InstalledAt = at("2026-10-02T09:10:00Z")
 	c.User = config.UserInfo{Name: "sam", Profile: user}
 	c.ClipboardBait, c.MinerTrap = true, true
+	c.NetShield = config.NetShield{On: true, Categories: []string{"malware", "ads"}, Allow: []string{"shop.example.com"}}
 	return c
+}
+
+// shieldData: NetShield on with its two default lists, after a morning's use.
+func shieldData() *ShieldData {
+	fetched := at("2026-11-27T06:12:00Z")
+	ix := netshield.Index{Sources: map[string]netshield.SourceState{
+		"hagezi-tif":      {Count: 877274, Fetched: fetched, Version: "27 Nov 2026 05:59 UTC"},
+		"hagezi-fake":     {Count: 10690, Fetched: fetched},
+		"hagezi-multi":    {Count: 180102, Fetched: fetched},
+		"hagezi-popupads": {Count: 71689, Fetched: fetched},
+		"hagezi-nsfw":     {Count: 0, LastTry: fetched, LastError: "the list is refused: it shrank from 102520 to 2 names since Nov 26"},
+	}}
+	rec := func(min int, name, listed, cat string, n int) netshield.Block {
+		return netshield.Block{Time: now.Add(-time.Duration(min) * time.Minute), Name: name, Listed: listed, Category: cat, Count: n}
+	}
+	return &ShieldData{Supported: true, Engaged: true, Index: ix, Stats: netshield.StatsView{
+		Day: now.Format("2006-01-02"), Blocked: map[string]int{"ads": 412, "malware": 3}, BlockedTotal: 415, Answered: 2380, UpstreamAvgMs: 18.4,
+		Recent: []netshield.Block{
+			rec(95, "securepay-login.example-bank.top", "example-bank.top", "malware", 1),
+			rec(31, "stats.g.doubleclick.net", "doubleclick.net", "ads", 14),
+			rec(12, "pagead2.googlesyndication.com", "googlesyndication.com", "ads", 6),
+			rec(4, "connect.facebook.net", "", "ads", 3),
+		}}}
 }
 
 func serviceHealth() []config.HealthItem {
@@ -86,6 +111,7 @@ func serviceHealth() []config.HealthItem {
 		{Name: "Instant freeze armed", OK: true},
 		{Name: "Backup watcher on", OK: true, Detail: "the event log, in case instant freeze misses one"},
 		{Name: "Flight recorder", OK: true},
+		{Name: "NetShield", OK: true, Detail: "1052578 names blocked; 415 lookups blocked today"},
 	}
 }
 
@@ -101,7 +127,7 @@ func baseState() *config.State {
 
 func source(st *config.State, list ...*alerts.Alert) *Source {
 	return &Source{Version: "v0.10.2", Now: now, Config: baseConfig(), State: st, Alerts: list, ServiceRunning: true,
-		PhoneVia: "ntfy", ClipboardSupported: true, MinersSupported: true, Updatable: true,
+		PhoneVia: "ntfy", ClipboardSupported: true, MinersSupported: true, Updatable: true, Shield: shieldData(),
 		Newer: func(cur, tag string) bool { return tag > cur }}
 }
 

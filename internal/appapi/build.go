@@ -33,6 +33,8 @@ type Source struct {
 	// ClipboardSupported and MinersSupported: the traps exist on this system.
 	ClipboardSupported bool
 	MinersSupported    bool
+	// Shield is NetShield's files (nil: none).
+	Shield *ShieldData
 	// Updatable: a release build. Newer reports whether tag is newer than
 	// the running version (update.Newer).
 	Updatable bool
@@ -82,7 +84,7 @@ func (s *Source) Snapshot() *Snapshot {
 	out.Preset = presetView(cfg)
 	out.Traps = Traps{Baits: out.Baits.Total, Instant: cfg.InstantFreeze, Recorder: !cfg.NoRecorder,
 		Clipboard: Switchable{On: cfg.ClipboardBait, Supported: s.ClipboardSupported},
-		Miners:    Switchable{On: cfg.MinerTrap, Supported: s.MinersSupported}}
+		Miners:    Switchable{On: cfg.MinerTrap, Supported: s.MinersSupported}, NetShield: s.netShieldSummary()}
 	out.Update = s.updateView()
 	out.Waiting, out.RecentQuiet, out.Frozen = []AlertRow{}, []AlertRow{}, []FrozenItem{}
 	for _, f := range st.Frozen {
@@ -803,6 +805,7 @@ func (s *Source) Settings() *Settings {
 	for _, id := range []string{"alert", "balanced", "strict"} {
 		out.Presets = append(out.Presets, presetWords[id])
 	}
+	out.NetShield = s.NetShield()
 	s.moreSettings(out)
 	return out
 }

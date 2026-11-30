@@ -200,6 +200,14 @@ var
   TopicEdit: TNewEdit;
   TrapsPage: TWizardPage;
   ClippersCheck, MinersCheck: TNewCheckBox;
+  // NetShield: on/off, and its lists behind an expander (the "Choose" button).
+  ShieldPage: TWizardPage;
+  ShieldCheck: TNewCheckBox;
+  ShieldChoose: TNewButton;
+  ShieldSummary, ShieldNote: TNewStaticText;
+  ShieldBoxes: array of TNewCheckBox;
+  ShieldIDs, ShieldNames: array of String;
+  ShieldOpen: Boolean;
   UpdatesPage: TInputOptionWizardPage;
   WebView2Page: TInputOptionWizardPage;
   ProgressPage: TOutputProgressWizardPage;
@@ -514,6 +522,133 @@ begin
   Result := WantTrap('MINERS', MinersCheck);
 end;
 
+// ---- NetShield ----
+// The lists, as `aba netshield lists` names them (internal/netshield/catalog.go;
+// a Go test keeps the two the same).
+procedure ShieldCatalog;
+begin
+  SetArrayLength(ShieldIDs, 8);
+  SetArrayLength(ShieldNames, 8);
+  ShieldIDs[0] := 'malware';   ShieldNames[0] := 'Malware, phishing && scams';
+  ShieldIDs[1] := 'ads';       ShieldNames[1] := 'Ads && trackers';
+  ShieldIDs[2] := 'telemetry'; ShieldNames[2] := 'Device telemetry';
+  ShieldIDs[3] := 'adult';     ShieldNames[3] := 'Adult content (NSFW)';
+  ShieldIDs[4] := 'gambling';  ShieldNames[4] := 'Gambling';
+  ShieldIDs[5] := 'social';    ShieldNames[5] := 'Social media';
+  ShieldIDs[6] := 'piracy';    ShieldNames[6] := 'Piracy';
+  ShieldIDs[7] := 'bypass';    ShieldNames[7] := 'DNS bypass (encrypted DNS, VPNs)';
+end;
+
+// ShieldParam is /NETSHIELD= as given ('' when it isn't): lists separated by
+// commas, or default, all, off (1 and 0 mean default and off).
+function ShieldParam: String;
+begin
+  Result := Lowercase(Param('NETSHIELD', ''));
+  if Result = '1' then
+    Result := 'default'
+  else if Result = '0' then
+    Result := 'off';
+end;
+
+// ShieldWants reports whether list ID is in a /NETSHIELD= value.
+function ShieldWants(const Value, ID: String): Boolean;
+begin
+  if (Value = '') or (Value = 'default') or (Value = 'recommended') then
+    Result := (ID = 'malware') or (ID = 'ads')
+  else if Value = 'all' then
+    Result := True
+  else if Value = 'off' then
+    Result := False
+  else
+    Result := Pos(',' + ID + ',', ',' + Value + ',') > 0;
+end;
+
+// ShieldLists is the lists picked on the page, separated by commas ('' if none).
+function ShieldLists: String;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := 0 to GetArrayLength(ShieldBoxes) - 1 do
+    if ShieldBoxes[I].Checked then begin
+      if Result <> '' then
+        Result := Result + ',';
+      Result := Result + ShieldIDs[I];
+    end;
+end;
+
+function WantShield: Boolean;
+begin
+  if WizardSilent then
+    Result := (ShieldParam <> '') and (ShieldParam <> 'off')
+  else
+    Result := ShieldCheck.Checked and (ShieldLists <> '');
+end;
+
+function ShieldArgument: String;
+begin
+  Result := '';
+  if WizardSilent then begin
+    if ShieldParam <> '' then
+      Result := ' --netshield=' + ShieldParam; // not given: left as it is (off on a first install)
+    Exit;
+  end;
+  if WantShield then
+    Result := ' --netshield=' + ShieldLists
+  else
+    Result := ' --netshield=off';
+end;
+
+// ShieldWords is what the lists picked block, for the page (with "&&",
+// which a label shows as "&") or the summary (Plain).
+function ShieldWords(Plain: Boolean): String;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := 0 to GetArrayLength(ShieldBoxes) - 1 do
+    if ShieldBoxes[I].Checked then begin
+      if Result <> '' then
+        Result := Result + ', ';
+      Result := Result + ShieldNames[I];
+    end;
+  if Plain then
+    StringChangeEx(Result, '&&', '&', True);
+end;
+
+// The page's switches: the lists follow the master box, and the summary
+// follows the lists.
+procedure ShieldChanged(Sender: TObject);
+var
+  I: Integer;
+begin
+  for I := 0 to GetArrayLength(ShieldBoxes) - 1 do
+    ShieldBoxes[I].Enabled := ShieldCheck.Checked;
+  ShieldChoose.Enabled := ShieldCheck.Checked;
+  if not ShieldCheck.Checked then
+    ShieldSummary.Caption := 'Off: nothing is blocked.'
+  else if ShieldLists = '' then
+    ShieldSummary.Caption := 'No list picked: NetShield stays off.'
+  else
+    ShieldSummary.Caption := 'Blocks: ' + ShieldWords(False);
+  if ShieldOpen then
+    ShieldChoose.Caption := 'Done  ' + #$25B2
+  else
+    ShieldChoose.Caption := 'Choose what to block  ' + #$25BC;
+end;
+
+// The expander: the lists show instead of the note, and back.
+procedure ShieldExpand(Sender: TObject);
+var
+  I: Integer;
+begin
+  ShieldOpen := not ShieldOpen;
+  for I := 0 to GetArrayLength(ShieldBoxes) - 1 do
+    ShieldBoxes[I].Visible := ShieldOpen;
+  ShieldNote.Visible := not ShieldOpen;
+  ShieldChanged(nil);
+end;
+
 function TrapArgument(const Flag, Name: String; Want: Boolean): String;
 begin
   Result := '';
@@ -551,7 +686,7 @@ begin
     Result := Result + ' --auto-update=false';
   if WantNtfy then
     Result := Result + ' --ntfy-topic ' + Topic;
-  Result := Result + TrapArgument('clippers', 'CLIPPERS', WantClippers) + TrapArgument('miners', 'MINERS', WantMiners);
+  Result := Result + TrapArgument('clippers', 'CLIPPERS', WantClippers) + TrapArgument('miners', 'MINERS', WantMiners) + ShieldArgument;
   if Param('CANARYEMAIL', '') <> '' then
     Result := Result + ' --canary-email ' + Param('CANARYEMAIL', '');
   if Param('BAITS', '') <> '' then
@@ -579,6 +714,9 @@ begin
   P := Param('MINERS', '');
   if (P <> '') and (P <> '0') and (P <> '1') then
     Result := '/MINERS must be 1 (detect hidden miners) or 0 (don''t).';
+  P := ShieldParam;
+  if (P <> '') and not OnlyChars(P, 'abcdefghijklmnopqrstuvwxyz,', 200) then
+    Result := '/NETSHIELD must be lists separated by commas (malware,ads,telemetry,adult,gambling,social,piracy,bypass), default, all or off.';
   P := Param('WEBVIEW2', '1');
   if (P <> '0') and (P <> '1') then
     Result := '/WEBVIEW2 must be 1 (install it if missing) or 0 (don''t).';
@@ -665,8 +803,10 @@ begin
       'Nothing is blocked now. Only when ABA stops a threat does it add a Windows firewall rule that cuts that one program off from the internet.') +
     RtfItem('Mining pools, if you choose to detect miners',
       'A Windows name rule points the names of known crypto-mining pools at a fake pool on this PC. No other name changes. Turning the miner trap off, or uninstalling, removes the rule.') +
+    RtfItem('Name lookups, if you turn NetShield on',
+      'A Windows name rule sends DNS lookups to ABA''s filter on this PC, which passes every name that isn''t blocked to the DNS servers you use now. Windows drops the rule at every restart and whenever ABA stops; turning NetShield off, or uninstalling, removes it.') +
     RtfItem('Internet',
-      'ABA sends nothing about you anywhere. It uses the internet only for phone alerts and update checks, and only if you turn them on in the next steps.') +
+      'ABA sends nothing about you anywhere. It uses the internet only for phone alerts, update checks and NetShield''s block lists (downloaded from GitHub), and only if you turn them on in the next steps.') +
     RtfText('Keep Windows Defender, or the antivirus you have, switched on. ABA works next to it.') + '\par }';
 end;
 
@@ -702,7 +842,7 @@ end;
 
 procedure InitializeWizard;
 var
-  Y: Integer;
+  Y, I: Integer;
   T: TNewStaticText;
   Given: String;
 begin
@@ -810,8 +950,53 @@ begin
   ClippersCheck.Checked := Param('CLIPPERS', '1') <> '0';
   MinersCheck.Checked := Param('MINERS', '1') <> '0';
 
+  // ---- NetShield, its lists behind an expander ----
+  ShieldCatalog;
+  ShieldPage := CreateCustomPage(TrapsPage.ID,
+    'NetShield', 'Block harmful sites for every app?');
+  T := AddText(ShieldPage, 0, 0,
+    'NetShield blocks sites on public block lists (updated daily) before any app on this PC reaches them: in browsers, games, everything. If ABA ever stops, your internet works as before.');
+  Y := T.Top + T.Height + ScaleY(12);
+  ShieldCheck := TNewCheckBox.Create(ShieldPage);
+  ShieldCheck.Parent := ShieldPage.Surface;
+  ShieldCheck.Top := Y;
+  ShieldCheck.Width := ShieldPage.SurfaceWidth;
+  ShieldCheck.Height := ScaleY(21);
+  ShieldCheck.Caption := 'Turn on NetShield (recommended)';
+  ShieldCheck.OnClick := @ShieldChanged;
+  Y := Y + ShieldCheck.Height + ScaleY(8);
+  ShieldChoose := TNewButton.Create(ShieldPage);
+  ShieldChoose.Parent := ShieldPage.Surface;
+  ShieldChoose.Left := ScaleX(18);
+  ShieldChoose.Top := Y;
+  ShieldChoose.Width := ScaleX(170);
+  ShieldChoose.Height := ScaleY(26);
+  ShieldChoose.OnClick := @ShieldExpand;
+  ShieldSummary := AddText(ShieldPage, ScaleX(200), Y + ScaleY(4), '');
+  ShieldSummary.Width := ShieldPage.SurfaceWidth - ScaleX(200);
+  ShieldSummary.Height := ScaleY(30); // two lines: several lists don't fit on one
+  Y := Y + ShieldChoose.Height + ScaleY(10);
+  SetArrayLength(ShieldBoxes, GetArrayLength(ShieldIDs));
+  for I := 0 to GetArrayLength(ShieldIDs) - 1 do begin
+    ShieldBoxes[I] := TNewCheckBox.Create(ShieldPage);
+    ShieldBoxes[I].Parent := ShieldPage.Surface;
+    ShieldBoxes[I].Left := ScaleX(18) + (I mod 2) * ((ShieldPage.SurfaceWidth - ScaleX(18)) div 2);
+    ShieldBoxes[I].Top := Y + (I div 2) * ScaleY(24);
+    ShieldBoxes[I].Width := (ShieldPage.SurfaceWidth - ScaleX(18)) div 2 - ScaleX(8);
+    ShieldBoxes[I].Height := ScaleY(21);
+    ShieldBoxes[I].Caption := ShieldNames[I];
+    ShieldBoxes[I].Checked := ShieldWants(ShieldParam, ShieldIDs[I]);
+    ShieldBoxes[I].OnClick := @ShieldChanged;
+    ShieldBoxes[I].Visible := False;
+  end;
+  ShieldNote := AddText(ShieldPage, 0, Y,
+    'Malware and ads are blocked to start with; adult sites, gambling and the rest only if you choose them. A site you need can be unblocked with one click in the ABA app: Settings > NetShield.');
+  ShieldCheck.Checked := (ShieldParam <> 'off');
+  ShieldOpen := False;
+  ShieldChanged(nil);
+
   // ---- automatic updates ----
-  UpdatesPage := CreateInputOptionPage(TrapsPage.ID,
+  UpdatesPage := CreateInputOptionPage(ShieldPage.ID,
     'Automatic updates', 'Keep {#AppName} up to date automatically?',
     'Once a day ABA checks GitHub for a new version. It installs one only if the release is signed with ABA''s release key and the download matches its signed checksum.',
     True, False);
@@ -839,7 +1024,7 @@ end;
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   // Already set up: nothing new changes on the PC, and nothing is asked.
-  Result := Existing and ((PageID = ChangesPage.ID) or (PageID = PhonePage.ID) or (PageID = TrapsPage.ID) or (PageID = UpdatesPage.ID));
+  Result := Existing and ((PageID = ChangesPage.ID) or (PageID = PhonePage.ID) or (PageID = TrapsPage.ID) or (PageID = ShieldPage.ID) or (PageID = UpdatesPage.ID));
   // Asked about whenever it's missing, also on an update: the app is new.
   if PageID = WebView2Page.ID then
     Result := not NeedWebView2;
@@ -918,6 +1103,13 @@ begin
     Result := Result + Space + 'detected: a fake mining pool on this PC' + NewLine
   else
     Result := Result + Space + 'not watched (turn on later in ABA: Settings > Traps)' + NewLine;
+  Result := Result + NewLine + 'NetShield:' + NewLine;
+  if WantShield and WizardSilent then
+    Result := Result + Space + 'on: ' + ShieldParam + NewLine
+  else if WantShield then
+    Result := Result + Space + 'blocks ' + ShieldWords(True) + NewLine
+  else
+    Result := Result + Space + 'off (turn on later in ABA: Settings > NetShield)' + NewLine;
   Result := Result + NewLine + 'Updates:' + NewLine;
   if WantAutoUpdate then
     Result := Result + Space + 'automatic, signed releases only' + NewLine
@@ -997,7 +1189,7 @@ begin
   Lines[0] := 'Setting up A Better Antivirus';
   Lines[1] := Ok + ' Checking this PC protecting PC\you';
   Lines[2] := Ok + ' Installing program files ' + ProgramDir;
-  Lines[3] := Ok + ' Saving your settings Balanced (recommended), 14 baits, automatic updates, clipper and miner traps on';
+  Lines[3] := Ok + ' Saving your settings Balanced (recommended), 14 baits, automatic updates, clipper and miner traps on, NetShield on';
   Lines[4] := Ok + ' Turning on Windows file auditing how ABA sees who opens a bait';
   Lines[5] := Ok + ' Planting baits 14 in place';
   if Ending = 'fail' then
@@ -1226,7 +1418,7 @@ begin
   Warnings := '';
   Problem := '';
   // About how many steps ABA will report, for the bar (it grows if there are more).
-  StepsExpected := 11;
+  StepsExpected := 12;
   if not Existing and WantNtfy then
     StepsExpected := StepsExpected + 1;
   if not Existing and (Param('CANARYEMAIL', '') <> '') then

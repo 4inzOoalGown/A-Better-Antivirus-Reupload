@@ -16,6 +16,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/minertrap"
+	"github.com/vulnix0x4/a-better-antivirus/internal/netshield"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
@@ -175,6 +176,7 @@ func Run() []Result {
 		add(Note, "Learning mode", Until(cfg.LearningUntil)+": only critical readers are stopped, the rest just raise an alert", "aba learn")
 	}
 	checkTraps(cfg, add)
+	checkNetShield(cfg, add)
 	if admin {
 		if sec, err := config.LoadSecrets(); err == nil {
 			if why := sec.Phone.SendProblem(); sec.Phone.Enabled() && why != "" {
@@ -220,6 +222,35 @@ func checkTraps(cfg *config.Config, add func(l Level, name, detail, fix string))
 	}
 }
 
+func serviceRunning() bool { st, err := svcctl.Status(); return err == nil && st == svcctl.Running }
+
+// checkNetShield: on and switched in, or off and nothing of it left.
+func checkNetShield(cfg *config.Config, add func(l Level, name, detail, fix string)) {
+	if !netshield.Supported() {
+		return
+	}
+	engaged, _ := netshield.Engaged()
+	ns := cfg.NetShield
+	switch {
+	case !ns.On && engaged:
+		add(Warning, "NetShield", "off, but its DNS setting is still in place", "aba doctor --fix")
+	case !ns.On:
+		add(Note, "NetShield", "off", "aba netshield on")
+	case ns.Paused(time.Now()):
+		add(Note, "NetShield", "paused until "+ns.PausedUntil.Local().Format("15:04"), "aba netshield pause off")
+	case !serviceRunning():
+		add(Warning, "NetShield", "on, but ABA's service isn't running: lookups go straight to your DNS servers, unfiltered, until it is", "aba doctor --fix")
+	case !engaged:
+		why := "the service switches it in once its lists are downloaded and it answers"
+		if c := netshield.Conflict(); c != "" {
+			why = c
+		}
+		add(Warning, "NetShield", "on, but not filtering: "+why, "")
+	default:
+		add(OK, "NetShield", "on: lookups go through it; "+netshield.FailOpenGuard(), "")
+	}
+}
+
 // Until is duplicated from ui to keep this package UI-free.
 func Until(t time.Time) string {
 	d := time.Until(t)
@@ -253,6 +284,13 @@ func Fix() []string {
 			}
 		} else if n, _ := minertrap.Remove(); n > 0 {
 			did = append(did, fmt.Sprintf("removed %d redirect rule(s) the miner trap left", n))
+		}
+	}
+	// NetShield's setting off while NetShield is: the service puts it in
+	// itself when it's on (only it knows when its resolver answers).
+	if !cfg.NetShield.On {
+		if removed, _ := netshield.Disengage(); removed {
+			did = append(did, "took out the DNS setting NetShield left")
 		}
 	}
 	// The service set to run something other than ABA's own program (only an

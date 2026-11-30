@@ -4,6 +4,7 @@
 import { h, $, fill, plural, day, ago, clamp } from '../dom.js';
 import { tile, line, COLORS, alertIcon } from '../icons.js';
 import { enter, knob, button } from '../ui.js';
+import { kindIcon, short } from './netshield.js';
 import { reduced } from '../gfx.js';
 
 const STATE_TONE = { protected: 'ok', frozen: 'ice', isolated: 'ice', attention: 'warn', stopped: 'bad' };
@@ -11,7 +12,9 @@ const STATE_TONE = { protected: 'ok', frozen: 'ice', isolated: 'ice', attention:
 export function createHome(app) {
   const el = $('#home');
   const hLive = h('span.live.big'), hText = h('span'), sub = h('p.h-sub'), probs = h('ul.h-probs'), wait = h('div.h-wait');
-  const status = enter(h('div.h-status', h('h1', hLive, hText), sub, probs, wait), 'left', .5);
+  // NetShield's capsule: what it blocked today, one click from its settings.
+  const shield = h('button.h-shield', { type: 'button', on: { click: () => app.go('settings', { tab: 'netshield' }) } });
+  const status = enter(h('div.h-status', h('h1', hLive, hText), h('div.h-subrow', sub, shield), probs, wait), 'left', .5);
 
   const k = knob({ onChange: id => app.setPreset(id) });
   const lvName = h('strong'), lvSays = h('span');
@@ -58,6 +61,7 @@ export function createHome(app) {
     if (p.learning) notes.push(h('li.soft', line('eye'), h('span', 'Learning mode: for now ABA only notes what touches the baits' + (p.learningUntil ? `, until ${day(p.learningUntil)}.` : '.'))));
     if (sn.update && sn.update.available) notes.push(h('li.soft', line('update'), h('button.lnk', { type: 'button', on: { click: () => app.go('settings') } }, `Version ${sn.update.latest} is ready`, line('chev'))));
     fill(probs, notes);
+    drawShield(sn.traps.netshield, sn.waiting.length > 0);
 
     // something waiting for an answer
     fill(wait, sn.waiting.slice(0, 2).map(w => {
@@ -83,6 +87,22 @@ export function createHome(app) {
     fill(recent, rq.map(r => h('button.rq-i', { type: 'button', on: { click: () => app.openAlert(r.id) } },
       tile('eye', COLORS.green, 't-sm'), h('div', h('b', r.program || r.title), h('p', `${r.bait ? r.bait + '. ' : ''}${r.line}`)), h('time', ago(r.time)))));
     countUp();
+  }
+
+  function drawShield(n, busy) {
+    // (while something waits for an answer, Home is about that alone)
+    shield.hidden = !n || !n.supported || busy;
+    if (shield.hidden) return;
+    const state = !n.on ? 'off' : n.paused ? 'paused' : !n.filtering ? 'starting' : 'on';
+    shield.dataset.s = state;
+    const words = {
+      off: [h('b', 'NetShield is off'), h('span', 'Block malware sites, ads and trackers')],
+      paused: [h('b', 'NetShield is paused'), h('span', 'Nothing is blocked for now')],
+      starting: [h('b', 'NetShield is starting'), h('span', 'Its block lists are on their way')],
+      on: [h('b', num(n.blockedToday), n.blockedToday === 1 ? ' site blocked today' : ' sites blocked today'), h('span', n.byCategory.length ? n.byCategory.slice(0, 2).map(c => `${c.count} ${short(c.label).toLowerCase()}`).join(' · ') : 'Malware, ads and trackers stay out')],
+    }[state];
+    const bar = state === 'on' && n.blockedToday ? h('span.hs-bar', n.byCategory.map(c => { const i = h('i'); i.style.flexGrow = String(c.count); i.style.background = kindIcon(c.id)[1]; return i; })) : null;
+    fill(shield, tile('netshield', state === 'on' ? COLORS.green : state === 'off' ? COLORS.dim : COLORS.amber, 't-sm', { live: state === 'on' }), h('div.hs-t', ...words, bar), line('chev'));
   }
 
   // The numbers count up the first time Home is shown (on the scene's clock).

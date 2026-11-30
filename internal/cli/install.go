@@ -13,6 +13,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/install"
 	"github.com/vulnix0x4/a-better-antivirus/internal/minertrap"
+	"github.com/vulnix0x4/a-better-antivirus/internal/netshield"
 	"github.com/vulnix0x4/a-better-antivirus/internal/ui"
 )
 
@@ -29,6 +30,7 @@ type installFlags struct {
 	miners      bool
 	setClippers bool // the flag was given
 	setMiners   bool
+	netshield   string // --netshield: lists to block, "off", or "" (not given)
 }
 
 func theme() *huh.Theme { return ui.Theme() }
@@ -44,6 +46,7 @@ func installCmd() *cobra.Command {
 			"  aba install --yes --preset strict --learning 3 --ntfy-topic my-secret-topic\n" +
 			"  aba install --yes --auto-update=false\n" +
 			"  aba install --yes --clippers --miners\n" +
+			"  aba install --yes --netshield=malware,ads\n" +
 			"  aba install --yes --keep-settings",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			f.setClippers, f.setMiners = cmd.Flags().Changed("clippers"), cmd.Flags().Changed("miners")
@@ -52,6 +55,15 @@ func installCmd() *cobra.Command {
 			}
 			if f.setMiners && f.miners && !minertrap.Supported() {
 				return exitf("the miner trap is %s", platform.ErrUnsupported)
+			}
+			if f.netshield != "" {
+				cats, err := netshield.ParseCategories(f.netshield)
+				if err != nil {
+					return err
+				}
+				if len(cats) > 0 && !netshield.Supported() {
+					return exitf("NetShield: %s", netshield.Unsupported())
+				}
 			}
 			return runInstall(false, f)
 		},
@@ -65,6 +77,7 @@ func installCmd() *cobra.Command {
 	c.Flags().BoolVar(&f.autoUpdate, "auto-update", true, "install new signed releases automatically (--auto-update=false to turn off)")
 	c.Flags().BoolVar(&f.clippers, "clippers", false, "detect clippers with the clipboard bait (--clippers=false to turn it off; not given: as it is, off on a first install)")
 	c.Flags().BoolVar(&f.miners, "miners", false, "detect hidden crypto miners with the miner trap (--miners=false to turn it off; not given: as it is, off on a first install)")
+	c.Flags().StringVar(&f.netshield, "netshield", "", "block sites with NetShield: lists, comma-separated (malware,ads,telemetry,adult,gambling,social,piracy,bypass), \"default\" (malware,ads), \"all\" or \"off\" (not given: as it is, off on a first install)")
 	c.Flags().BoolVar(&f.keep, "keep-settings", false, "with --yes, when ABA is already installed: repair or upgrade it and keep every setting (the other flags then only count on a first install)")
 	return c
 }
@@ -114,6 +127,10 @@ func runInstall(reconfigure bool, f installFlags) error {
 		}
 		if f.setMiners {
 			o.MinerTrap = &f.miners
+		}
+		if f.netshield != "" {
+			cats, _ := netshield.ParseCategories(f.netshield)
+			o.NetShield = &cats
 		}
 		if f.ntfyTopic != "" {
 			o.Phone = config.PhoneConfig{Kind: "ntfy", Ntfy: config.NtfyConfig{Server: "https://ntfy.sh", Topic: f.ntfyTopic}}
@@ -226,6 +243,15 @@ func renderDoneCard(cfg *config.Config, st *config.State, sec *config.Secrets, f
 		rows = append(rows, [2]string{"Also catches", "clippers"})
 	case cfg.MinerTrap:
 		rows = append(rows, [2]string{"Also catches", "hidden crypto miners"})
+	}
+	if cfg.NetShield.On {
+		var names []string
+		for _, id := range cfg.NetShield.Categories {
+			if c, ok := netshield.CategoryByID(id); ok {
+				names = append(names, strings.ToLower(c.Label))
+			}
+		}
+		rows = append(rows, [2]string{"NetShield", "blocks " + strings.Join(names, ", ")})
 	}
 	if cfg.AutoUpdate {
 		rows = append(rows, [2]string{"Updates", "automatic" + ui.Fainter.Render("  ·  signed releases only")})
