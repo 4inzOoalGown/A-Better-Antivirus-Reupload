@@ -224,7 +224,7 @@ func Engage(fallback []netip.Addr) (bool, error) {
 	if err := os.Rename(tmp, paths.NetShieldDropIn); err != nil {
 		return false, err
 	}
-	return true, reloadResolved()
+	return true, reloadResolved(false)
 }
 
 // Disengage takes it out.
@@ -236,23 +236,24 @@ func Disengage() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return true, reloadResolved()
+	return true, reloadResolved(true)
 }
 
-// reloadResolved has resolved read its settings again: a reload where
-// resolved can (systemd 253 and later; nothing else is lost), a restart only
-// where it can't (it keeps what VPNs and DHCP told it: resolved saves its
-// networks' settings under /run and reads them back).
-func reloadResolved() error {
-	var out []byte
-	var err error
-	if canReload() {
-		out, err = exec.Command("systemctl", "reload", "systemd-resolved.service").CombinedOutput()
-	} else {
-		out, err = exec.Command("systemctl", "try-restart", "systemd-resolved.service").CombinedOutput()
+// reloadResolved has resolved read its settings again. Switching in: a
+// reload where resolved can (systemd 253 and later; its cache is kept), a
+// restart where it can't. Taking out (out): a restart, always: a reload
+// doesn't drop a global domain that's gone from its settings (systemd 262
+// kept "~." after the drop-in was removed). A restart keeps what VPNs and
+// DHCP told resolved: it saves its networks' settings under /run and reads
+// them back (checked on Ubuntu 24.04 and Fedora 45).
+func reloadResolved(out bool) error {
+	verb := "try-restart"
+	if !out && canReload() {
+		verb = "reload"
 	}
+	o, err := exec.Command("systemctl", verb, "systemd-resolved.service").CombinedOutput()
 	if err != nil {
-		return errors.New("telling systemd-resolved: " + strings.TrimSpace(string(out)))
+		return errors.New("telling systemd-resolved: " + strings.TrimSpace(string(o)))
 	}
 	exec.Command("resolvectl", "flush-caches").Run()
 	return nil

@@ -194,9 +194,11 @@ Group Policy (a company or school manages its DNS).
 
 systemd-resolved: a drop-in, `/run/systemd/resolved.conf.d/aba-netshield.conf`
 (`DNS=` empty first, `DNS=127.97.98.97`, `Domains=~.`), then
-`systemctl reload systemd-resolved` (a restart only on a systemd that can't
-reload it; resolved keeps what VPNs and DHCP told it across one, it saves
-them under `/run`). Names under a network's own routing domains
+`systemctl reload systemd-resolved` (a restart on a systemd that can't
+reload it). Taking it out is always a restart: a reload doesn't drop the
+global `~.` domain once the drop-in is gone (systemd 262). resolved keeps
+what VPNs and DHCP told it across a restart (it saves its networks' settings
+under `/run`; checked on Ubuntu 24.04 and Fedora 45 with a split-DNS link). Names under a network's own routing domains
 (NetworkManager's or networkd's VPN and LAN domains) still go straight to
 that network's servers: resolved prefers the longer match. The empty `DNS=`
 sets aside a server configured for the whole system in `resolved.conf`,
@@ -217,13 +219,13 @@ Failing open is done by taking the setting out instead (below).
 
 Failing open on Linux: the file is under `/run` (gone at every restart), and
 the service unit has
-`ExecStopPost=-/bin/sh -c 'if [ -e …aba-netshield.conf ]; then rm -f …; systemctl reload systemd-resolved.service 2>/dev/null || systemctl try-restart systemd-resolved.service; fi'`:
+`ExecStopPost=-/bin/sh -c 'if [ -e …aba-netshield.conf ]; then rm -f …; systemctl try-restart systemd-resolved.service; fi'`:
 systemd runs it whenever the service stops, however it stopped (`kill -9`
 included), with nothing but the system's own tools. A service that hangs
-instead of dying: the unit has `WatchdogSec=60`, and the service tells
-systemd it's alive every 15 seconds only while NetShield's resolver answers
+instead of dying: the unit has `WatchdogSec=20`, and the service tells
+systemd it's alive every 5 seconds only while NetShield's resolver answers
 a test question (when NetShield is switched in), so systemd stops a hung
-one within a minute, which takes the setting out, and starts it again.
+one within 20 seconds, which takes the setting out, and starts it again.
 NetShield refuses to switch in until the installed unit has the
 ExecStopPost line; the service rewrites an old unit at start (an update
 replaces the program, not the unit).
