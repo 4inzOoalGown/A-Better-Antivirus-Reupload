@@ -628,6 +628,7 @@ func sameImage(a, b string) bool {
 // had read the bait itself.
 type injector struct {
 	pid   uint32
+	ct    int64 // its creation time when it was found (a PID reused since isn't it)
 	image string
 	why   string // its own verdict, in words
 	stop  bool   // ABA would stop it for reading a bait: it's frozen with the alert
@@ -636,15 +637,17 @@ type injector struct {
 // injectors finds who has their hands in the browser you're using, once it
 // went through a fake profile: the processes outside it that hold a handle
 // able to write into the memory of the process that opened the profile (or
-// of the browser's main process), or to start a thread in it. Code put into
-// a browser hands what it reads back to the program that put it there, which
-// waits for it, handle in hand, and sends it on itself: cutting the browser's
-// internet doesn't stop that program. Left out: the browser's own processes,
-// ABA, what ABA never touches (Windows' core processes), and programs in no
-// person's session (services, which hold such handles to every process).
-// One ABA would stop for reading a bait is the program that put the code
-// there; a signed one is only named; Windows' own programs not at all,
-// unless they'd be stopped (a script host doing the injecting).
+// of the browser's main process), map into it, or start a thread in it.
+// Code put into a browser hands what it reads back to the program that put
+// it there, which waits for it, handle in hand, and sends it on itself:
+// cutting the browser's internet doesn't stop that program. Left out: the
+// browser's own processes (and anything running its program), ABA, what ABA
+// never touches (Windows' core processes), and programs in no person's
+// session (services, which hold such handles to every process). One ABA
+// would stop for reading a bait is the program that put the code there,
+// elevated or not (stealers elevate); a signed one, or Windows' own, is only
+// named, as usually normal. Best effort: a program that has already closed
+// its handle, or only holds one of the browser's threads, isn't found.
 func (e *Engine) injectors(cls *classify.Classifier, p hostPlan, opener uint32) []injector {
 	targets := []uint32{opener}
 	if p.inst != nil && p.inst.Main != opener {
@@ -652,30 +655,50 @@ func (e *Engine) injectors(cls *classify.Classifier, p hostPlan, opener uint32) 
 	}
 	seen := map[uint32]bool{}
 	var out []injector
-	for _, t := range targets {
-		for _, h := range e.Ops.HandleHolders(t) {
-			if seen[h.PID] || (p.inst != nil && hasPID(p.inst.PIDs, h.PID)) {
-				continue
-			}
-			seen[h.PID] = true
-			img, err := e.Ops.ImagePath(h.PID)
-			if err != nil || !strings.ContainsAny(img, `\/`) || (p.inst != nil && sameImage(img, p.inst.Image)) {
-				continue
-			}
-			if !e.touchable(h.PID, img) || !e.Ops.UserSession(h.PID) || e.Ops.IsSelf(img) {
-				continue
-			}
-			v := cls.Final(img, h.PID, classify.Bait{}, e.Ops.Verify(img))
-			stop := v.Tier == config.TierCritical && !v.Ignored
-			if !stop && (v.Ignored || v.Tier == config.TierInfo || cls.SystemBinary(img)) {
-				continue
-			}
-			why := ""
-			if len(v.Reasons) > 0 {
-				why = v.Reasons[0]
-			}
-			out = append(out, injector{pid: h.PID, image: img, why: why, stop: stop})
+	for _, h := range e.Ops.HandleHolders(targets) {
+		if seen[h.PID] || hasPID(targets, h.PID) || (p.inst != nil && hasPID(p.inst.PIDs, h.PID)) {
+			continue
 		}
+		seen[h.PID] = true
+		ct := e.Ops.CreateTime(h.PID)
+		img, err := e.Ops.ImagePath(h.PID)
+		if ct == 0 || err != nil || !strings.ContainsAny(img, `\/`) || (p.inst != nil && sameImage(img, p.inst.Image)) {
+			continue // gone, or the browser itself
+		}
+		if !e.touchable(h.PID, img) || !e.Ops.UserSession(h.PID) || e.Ops.IsSelf(img) {
+			continue
+		}
+		sig := e.Ops.Verify(img)
+		v := cls.Final(img, h.PID, classify.Bait{}, sig)
+		stop := v.Tier == config.TierCritical && !v.Ignored
+		if !stop && (v.Ignored || v.Tier == config.TierInfo || cls.SystemBinary(img)) {
+			continue
+		}
+		why := ""
+		if len(v.Reasons) > 0 {
+			why = v.Reasons[0]
+		}
+		if !stop && sig.Valid {
+			why = "signed by " + sig.Signer
+		}
+		out = append(out, injector{pid: h.PID, ct: ct, image: img, why: why, stop: stop})
 	}
 	return out
+}
+
+// spareForInjector says which processes freezing an injector's tree must
+// leave alone: the browser you're using (any process of it, or anything
+// running its program: a launcher that started the browser holds a handle
+// to it, and the browser is in its tree), what ABA never touches, and what
+// is already frozen.
+func (e *Engine) spareForInjector(p hostPlan, opener uint32, frozen []uint32) func(pid uint32, image string) bool {
+	return func(pid uint32, image string) bool {
+		if pid == opener || hasPID(frozen, pid) || image == "" || !e.touchable(pid, image) || e.Ops.IsSelf(image) {
+			return true
+		}
+		if p.inst != nil && (pid == p.inst.Main || hasPID(p.inst.PIDs, pid) || sameImage(image, p.inst.Image)) {
+			return true
+		}
+		return false
+	}
 }

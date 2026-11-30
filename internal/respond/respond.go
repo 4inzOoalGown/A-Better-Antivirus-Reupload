@@ -100,6 +100,22 @@ func resumeWhere(frozen []config.FrozenProcess, alertID string, rep *Report) []c
 // that were resumed actually run again. (No service, no holds.)
 func released() { svcctl.Send(svcctl.Released) }
 
+// unblockProgram gives a program its internet back (a variable for tests).
+var unblockProgram = netguard.UnblockProgram
+
+// unblockOnly is unblockWhere for alert alertID's block of path alone.
+func unblockOnly(blocked []config.BlockedProgram, alertID, path string, rep *Report) []config.BlockedProgram {
+	var keep, mine []config.BlockedProgram
+	for _, b := range blocked {
+		if b.AlertID == alertID && strings.EqualFold(b.Path, path) {
+			mine = append(mine, b)
+		} else {
+			keep = append(keep, b)
+		}
+	}
+	return append(keep, unblockWhere(mine, alertID, rep)...)
+}
+
 func unblockWhere(blocked []config.BlockedProgram, alertID string, rep *Report) []config.BlockedProgram {
 	var keep []config.BlockedProgram
 	for _, b := range blocked {
@@ -107,7 +123,7 @@ func unblockWhere(blocked []config.BlockedProgram, alertID string, rep *Report) 
 			keep = append(keep, b)
 			continue
 		}
-		if err := netguard.UnblockProgram(b.Path); err != nil {
+		if err := unblockProgram(b.Path); err != nil {
 			rep.bad("unblock %s: %v", b.Path, err)
 			keep = append(keep, b)
 		} else {
@@ -125,11 +141,9 @@ func Kill(alertID string) (*Report, error) {
 	if err != nil {
 		return rep, err
 	}
-	if !a.Verdict.KeepRunning {
-		// (The browser you're using gets no autopsy: what an alert about it
-		// froze is the program that put its code in, not the alert's program.)
-		Preserve(a, rep)
-	}
+	// (For the browser you're using, what's frozen and looked into is the
+	// program that put its code in, never the browser: see autopsy.CaseFrom.)
+	Preserve(a, rep)
 	stillCut := false
 	err = config.UpdateState(func(st *config.State) error {
 		for _, b := range st.Blocked {
@@ -229,7 +243,14 @@ func Resume(alertID string) (*Report, error) {
 	rep := &Report{}
 	err = config.UpdateState(func(st *config.State) error {
 		st.Frozen = resumeWhere(st.Frozen, a.ID, rep)
-		st.Blocked = unblockWhere(st.Blocked, a.ID, rep)
+		if a.Verdict.KeepRunning && a.Did(config.ActionKill) && a.Process != nil {
+			// The program that put its code into the browser was killed: only
+			// the browser gets its internet back. Its file stays cut off, as
+			// for every program you killed (it may come back from a Run key).
+			st.Blocked = unblockOnly(st.Blocked, a.ID, a.Process.Image, rep)
+		} else {
+			st.Blocked = unblockWhere(st.Blocked, a.ID, rep)
+		}
 		return nil
 	})
 	released()

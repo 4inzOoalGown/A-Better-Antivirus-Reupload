@@ -12,8 +12,9 @@ const InjectAccess = 0
 // Holder is another process holding a handle to a process (Windows only).
 type Holder struct {
 	PID    uint32
+	Target uint32
 	Access uint32
 }
 
 // HandleHolders is Windows only.
-func HandleHolders(pid uint32, mask uint32) ([]Holder, error) { return nil, ErrUnsupported }
+func HandleHolders(targets []uint32, mask uint32) ([]Holder, error) { return nil, ErrUnsupported }

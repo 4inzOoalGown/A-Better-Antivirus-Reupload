@@ -21,10 +21,10 @@ func TestHandleHolders(t *testing.T) {
 	self := uint32(os.Getpid())
 
 	// ABA leaves itself out (HandleHolders); here the test is the holder.
-	if hs, err := HandleHolders(pid, InjectAccess); err != nil || hasHolder(hs, self) {
+	if hs, err := HandleHolders([]uint32{pid}, InjectAccess); err != nil || hasHolder(hs, self) {
 		t.Fatalf("ABA's own handles listed: %+v %v", hs, err)
 	}
-	hs, err := holders(pid, InjectAccess, false)
+	hs, err := holders([]uint32{pid}, InjectAccess, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,19 +33,19 @@ func TestHandleHolders(t *testing.T) {
 		if hs[i].PID == self {
 			seen = &hs[i]
 		}
-		if hs[i].PID == pid {
+		if hs[i].PID == pid && hs[i].Target == pid {
 			t.Fatalf("the process itself is listed: %+v", hs)
 		}
 	}
 	// exec.Cmd holds the child's process handle with all access: it is a holder.
-	if seen == nil || seen.Access&windows.PROCESS_VM_WRITE == 0 {
+	if seen == nil || seen.Target != pid || seen.Access&windows.PROCESS_VM_WRITE == 0 {
 		t.Fatalf("this test process holds a full handle to its child and isn't listed: %+v", hs)
 	}
 	// A handle that can only look doesn't count.
 	look, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(os.Getppid()))
 	if err == nil {
 		defer windows.CloseHandle(look)
-		if hs, _ := holders(uint32(os.Getppid()), InjectAccess, false); hasHolder(hs, self) {
+		if hs, _ := holders([]uint32{uint32(os.Getppid())}, InjectAccess, false); hasHolder(hs, self) {
 			t.Fatalf("a look-only handle counted: %+v", hs)
 		}
 	}

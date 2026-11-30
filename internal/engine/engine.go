@@ -94,9 +94,15 @@ type Ops interface {
 	// (which never means "hidden").
 	VisibleWindow(pids []uint32) (visible, known bool)
 	// HandleHolders lists the other processes holding a handle that could
-	// put code into pid: write its memory, or start a thread in it (see
-	// procinfo.HandleHolders). None where the system doesn't say.
-	HandleHolders(pid uint32) []procinfo.Holder
+	// put code into any of pids: write its memory, map into it, or start a
+	// thread in it (see procinfo.HandleHolders). None where the system
+	// doesn't say.
+	HandleHolders(pids []uint32) []procinfo.Holder
+	// SuspendTreeSparing freezes root and what it started, elevated or not
+	// (never ABA itself), leaving out every process spare says to: the
+	// program that put its code into the browser you're using is frozen,
+	// the browser never, even when that program started it.
+	SuspendTreeSparing(root uint32, spare func(pid uint32, image string) bool) []uint32
 }
 
 // TestRequest marks a reader process started by `aba test`.
@@ -1156,35 +1162,6 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		}
 		delete(blockToo, image)
 	}
-	// The browser you're using is left running; the program that put its
-	// code into it isn't (see injectors).
-	var injectedBy []string
-	if host != nil && v.KeepRunning && wouldStop && !test && canTouch {
-		for _, in := range e.injectors(cls, *host, oa.PID) {
-			name := fmt.Sprintf("%s (pid %d)", filepath.Base(in.image), in.pid)
-			if !in.stop {
-				why := ""
-				if in.why != "" {
-					why = " (" + in.why + ")"
-				}
-				v.Reasons = append(v.Reasons, name+" also holds a handle that could put code into this "+alerts.BrowserName(image)+why+": not stopped, since ABA wouldn't stop it for reading a bait either")
-				continue
-			}
-			more := e.Ops.SuspendMore(in.pid, frozen)
-			if len(more) == 0 {
-				continue
-			}
-			frozen = append(frozen, more...)
-			injectedBy = append(injectedBy, name)
-			blockToo[in.image] = true
-			why := ""
-			if in.why != "" {
-				why = ": " + in.why
-			}
-			v.Reasons = append(v.Reasons, in.image+" holds a handle that can write into this "+alerts.BrowserName(image)+"'s memory and start threads in it, so it's what put its code there"+why)
-		}
-	}
-
 	a := &alerts.Alert{
 		ID: alerts.NewID(now), Time: now, Kind: alerts.KindRead, Tier: v.Tier, Verdict: v,
 		Learning: learning && v.Tier != config.TierCritical && len(cfg.Responses[v.Tier]) > 0, Test: test, Status: "open",
@@ -1241,9 +1218,6 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	if goneFreeze {
 		a.AddAction(config.ActionFreeze, fmt.Errorf("it had already exited"), "")
 	}
-	if len(injectedBy) > 0 {
-		a.AddAction(config.ActionFreeze, nil, config.InjectorFrozen+strings.Join(injectedBy, ", ")+fmt.Sprintf("; %d process(es) frozen, the %s itself keeps running", len(frozen), alerts.BrowserName(image)))
-	}
 	if latency > 0 {
 		a.LatencyMS = latency.Milliseconds()
 	}
@@ -1284,10 +1258,16 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 			err := e.Ops.BlockProgram(image)
 			a.AddAction(act, err, image)
 			blocked = err == nil
+			var did []string
 			for img := range blockToo {
 				if e.Ops.BlockProgram(img) == nil {
 					alsoBlocked = append(alsoBlocked, img)
+					did = append(did, img)
 				}
+			}
+			if len(did) > 0 {
+				sort.Strings(did)
+				a.AddAction(act, nil, config.AlsoBlocked+strings.Join(did, ", "))
 			}
 		case config.ActionKill:
 			if !canTouch {
@@ -1320,6 +1300,64 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 			a.AddAction(act, err, strings.Join(names, ", "))
 			adapters = names
 		}
+	}
+
+	// The browser you're using is left running, its internet cut by now; the
+	// program that put its code into it isn't left free (see injectors).
+	var injFrozen []uint32 // its processes, frozen
+	var injectedBy []string
+	var injRoot injector
+	if host != nil && v.KeepRunning && !test && canTouch {
+		var cutOff []string
+		spare := e.spareForInjector(*host, oa.PID, frozen)
+		for _, in := range e.injectors(cls, *host, oa.PID) {
+			name := fmt.Sprintf("%s (pid %d)", filepath.Base(in.image), in.pid)
+			switch {
+			case !in.stop:
+				why := ""
+				if in.why != "" {
+					why = ", " + in.why
+				}
+				a.Verdict.Reasons = append(a.Verdict.Reasons, "also has access to this "+alerts.BrowserName(image)+": "+name+why+" (usually normal: left alone)")
+				continue
+			case !wouldStop:
+				a.Verdict.Reasons = append(a.Verdict.Reasons, in.image+" holds a handle that can write into this "+alerts.BrowserName(image)+"'s memory and start threads in it, so it's most likely what put its code there (your settings don't freeze programs: it's still running)")
+				continue
+			case e.Ops.CreateTime(in.pid) != in.ct:
+				continue // exited since, or its PID was reused
+			}
+			more := e.Ops.SuspendTreeSparing(in.pid, spare)
+			if len(more) == 0 {
+				a.Verdict.Reasons = append(a.Verdict.Reasons, in.image+" holds a handle that can write into this "+alerts.BrowserName(image)+"'s memory and start threads in it, so it's most likely what put its code there, but ABA couldn't freeze it")
+				continue
+			}
+			if len(injFrozen) == 0 {
+				injRoot = in
+			}
+			frozen = append(frozen, more...)
+			injFrozen = append(injFrozen, more...)
+			injectedBy = append(injectedBy, name)
+			why := ""
+			if in.why != "" {
+				why = ": " + in.why
+			}
+			a.Verdict.Reasons = append(a.Verdict.Reasons, in.image+" holds a handle that can write into this "+alerts.BrowserName(image)+"'s memory and start threads in it, so it's what put its code there"+why)
+			// Its file loses its internet only where a program like it could
+			// have been put by the stealer (unsigned, in your folders): never
+			// cmd.exe, PowerShell or anything else of Windows' or signed, for
+			// everyone, for one process's doing (it's frozen; kill ends it).
+			if config.Has(acts, config.ActionBlockProgram) && cls.UserWritable(in.image) && !e.Ops.Verify(in.image).Valid && e.Ops.BlockProgram(in.image) == nil {
+				alsoBlocked = append(alsoBlocked, in.image)
+				cutOff = append(cutOff, in.image)
+			}
+		}
+		if len(injectedBy) > 0 {
+			a.AddAction(config.ActionFreeze, nil, config.InjectorFrozen+strings.Join(injectedBy, ", ")+fmt.Sprintf("; %d process(es) frozen, the %s itself keeps running", len(injFrozen), alerts.BrowserName(image)))
+		}
+		if len(cutOff) > 0 {
+			a.AddAction(config.ActionBlockProgram, nil, config.AlsoBlocked+strings.Join(cutOff, ", "))
+		}
+		v = a.Verdict
 	}
 
 	if v.KeepRunning {
@@ -1527,6 +1565,15 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		} else {
 			go e.autopsy(a, c, kill...)
 		}
+	} else if len(injFrozen) > 0 {
+		// The browser you're using gets none (it reads your real data all
+		// day); the program that put its code into it does, while it's
+		// frozen: where it was sending, what it staged, its memory. What its
+		// code read inside the browser can't be told from the browser's own
+		// opens: that store is "can't tell" (Case.Hijacked).
+		c := autopsy.Case{AlertID: a.ID, PID: injRoot.pid, Image: injRoot.image, Frozen: append([]uint32(nil), injFrozen...),
+			BaitAt: oa.Time, Blocked: hasString(alsoBlocked, injRoot.image), Hijacked: baitID, HijackedName: alerts.BrowserName(image)}
+		go e.autopsy(a, c)
 	}
 	if test {
 		e.Ops.KillTree(oa.PID)
@@ -1701,6 +1748,15 @@ func (e *Engine) autopsy(a *alerts.Alert, c autopsy.Case, kill ...uint32) {
 	if res.Answer == alerts.AnswerRead && !c.Test {
 		e.Ops.NotifyAutopsy(&cp)
 	}
+}
+
+func hasString(list []string, x string) bool {
+	for _, s := range list {
+		if s == x {
+			return true
+		}
+	}
+	return false
 }
 
 func hasPID(pids []uint32, pid uint32) bool {

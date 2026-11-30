@@ -81,6 +81,11 @@ type Case struct {
 	Running map[uint32]string
 	// Blocked: ABA cut its network access when it froze it.
 	Blocked bool
+	// Hijacked: the program is the one that put its code into the browser
+	// you're using (HijackedName), whose store this is (its ID). That code
+	// read inside the browser, whose own opens of its data and sends can't be
+	// told apart from it: the store is "can't tell", and so is what left.
+	Hijacked, HijackedName string
 }
 
 // Hooks are the operating system's part, and the service's.
@@ -250,6 +255,9 @@ func Run(c Case, h Hooks) *alerts.Autopsy {
 				f.ownBusy = addBusy(f.ownBusy, c.Stores, id)
 			}
 		}
+		if c.Hijacked != "" {
+			f.ownBusy = addBusy(f.ownBusy, c.Stores, c.Hijacked)
+		}
 		f.res, f.recorderOn, f.recorderWhy = res, why == "", why
 		if why != "" {
 			// Without the recorder, coverage is still listed (all unwatched).
@@ -261,6 +269,14 @@ func Run(c Case, h Hooks) *alerts.Autopsy {
 			n := len(s.Resolve())
 			f.res.Stores = append(f.res.Stores, recorder.Coverage{Store: s.ID, Name: s.Name, Kind: s.Kind, Files: n, Absent: n == 0, Why: "not watched"})
 		}
+	}
+
+	if c.Hijacked != "" {
+		f.hijacked = c.HijackedName
+		if f.hijacked == "" {
+			f.hijacked = "the browser"
+		}
+		a.Notes = append(a.Notes, "This looks into "+filepath.Base(c.Image)+", the program that put its code into "+f.hijacked+". "+f.hijacked+" itself isn't looked into: it reads your real data all day.")
 	}
 
 	// What it sent.
@@ -416,7 +432,11 @@ func Run(c Case, h Hooks) *alerts.Autopsy {
 			}
 		}
 	}
-	staged, where, mine := findStaged(dirs, since.Add(-time.Second), skip, h.EvidenceDir, func(p string) bool { return ownCode(p, code, codeDirs) })
+	var twin func(p string) bool
+	if c.NoBaitReads {
+		twin = newBaitTwins(c.BaitFiles).is
+	}
+	staged, where, mine := findStaged(dirs, since.Add(-time.Second), skip, h.EvidenceDir, func(p string) bool { return ownCode(p, code, codeDirs) }, twin)
 	a.StagedWhere = where
 	self := newSelfCopy(c.Image)
 	for _, st := range staged {
