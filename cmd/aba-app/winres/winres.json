@@ -1,11 +1,16 @@
 {
   "RT_GROUP_ICON": {
-    "APP": { "0000": "icon.png" }
+    "APP": {
+      "0000": "icon.png"
+    }
   },
   "RT_MANIFEST": {
     "#1": {
       "0409": {
-        "identity": { "name": "ABA.App", "version": "0.0.0.0" },
+        "identity": {
+          "name": "ABA.App",
+          "version": "0.0.0.0"
+        },
         "description": "ABA",
         "minimum-os": "win10",
         "execution-level": "as invoker",
@@ -27,13 +32,21 @@
   "RT_VERSION": {
     "#1": {
       "0000": {
-        "fixed": { "file_version": "0.0.0.0", "product_version": "0.0.0.0" },
+        "fixed": {
+          "file_version": "0.0.0.0",
+          "product_version": "0.0.0.0"
+        },
         "info": {
           "0409": {
-            "ProductName": "ABA",
-            "FileDescription": "ABA",
+            "CompanyName": "A Better Antivirus contributors",
+            "ProductName": "A Better Antivirus",
+            "FileDescription": "ABA, the A Better Antivirus app",
+            "InternalName": "aba-app",
             "OriginalFilename": "aba-app.exe",
-            "LegalCopyright": "MIT License"
+            "LegalCopyright": "Copyright (c) 2026 A Better Antivirus contributors. MIT License.",
+            "Comments": "Free, open-source tripwire for infostealers: the desktop app. Source code and release checksums: https://github.com/vulnix0x4/a-better-antivirus",
+            "ProductVersion": "0.0.0",
+            "FileVersion": "0.0.0"
           }
         }
       }

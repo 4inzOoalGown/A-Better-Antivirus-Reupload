@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"github.com/vulnix0x4/a-better-antivirus/internal/report"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
+	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
 )
 
@@ -118,6 +120,10 @@ func RenderStatus(d StatusData) string {
 	// Protection card.
 	svcOK := d.Service == svcctl.Running
 	svcLine := Check(svcOK, "Service "+string(d.Service))
+	if svcOK {
+		// People find it among their services and processes and wonder what it is.
+		svcLine += Dim.Render("  " + paths.ServiceDisplayName + ", " + filepath.Base(paths.InstalledService()))
+	}
 	if svcOK && st != nil && !st.Heartbeat.IsZero() && time.Since(st.Heartbeat) > 3*time.Minute {
 		svcLine = Warn.Render(IconWarn) + " Service running, but quiet since " + Ago(st.Heartbeat)
 	}

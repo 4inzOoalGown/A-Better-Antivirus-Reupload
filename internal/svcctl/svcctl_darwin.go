@@ -335,3 +335,26 @@ func OpenFullDiskAccess() error {
 	}
 	return exec.Command("/bin/launchctl", "asuser", u.Uid, "/usr/bin/sudo", "-u", u.Username, "/usr/bin/open", fdaPane).Run()
 }
+
+// Name is how the service is listed: its launchd job.
+func Name() string { return Label }
+
+// Program is the program the launchd daemon runs (the first of its
+// ProgramArguments).
+func Program() (string, error) {
+	b, err := os.ReadFile(plistFile)
+	if err != nil {
+		return "", err
+	}
+	return programArg(string(b))
+}
+
+var firstProgramArg = regexp.MustCompile(`<key>ProgramArguments</key>\s*<array>\s*<string>([^<]*)</string>`)
+
+func programArg(plist string) (string, error) {
+	m := firstProgramArg.FindStringSubmatch(plist)
+	if m == nil {
+		return "", fmt.Errorf("%s has no ProgramArguments", plistFile)
+	}
+	return strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&").Replace(m[1]), nil
+}
