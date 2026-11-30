@@ -414,3 +414,36 @@ Real installs (scripts and logs: `~/aba-vm-lab/netshield/`):
   uninstall: resolved's settings back to exactly what they were. Also with a
   DNS server set for the whole system in `resolved.conf`. Latency through
   resolved: 114.7 ms vs 113.7 ms straight to the upstream (20 lookups each).
+- **macOS 26.6 (Apple silicon, Tart VM with SIP off, a fresh clone each
+  run)**, installed with `aba install --yes --netshield=malware,ads`
+  (1,191,933 names, 11.8 MB): ad hosts (`adnxs.com`, `taboola.com`,
+  `googleads.g.doubleclick.net`, `pagead2.googlesyndication.com`) `0.0.0.0`
+  / `::` through mDNSResponder and through `dig` (which reads
+  `/etc/resolv.conf`: configd points it at ABA too); Wikipedia over HTTPS,
+  Apple, GitHub fine; `use-application-dns.net` no address. A fake VPN's
+  split DNS (a temporary supplemental resolver for `corp.test` on its own
+  server) and an `/etc/resolver/files.test` file kept being answered by
+  their server. Filtering 0.04 s after the install finished.
+  **`kill -9` of the service**: the setting gone in 0.19 s, every lookup
+  kept working; launchd restarted the service and it was filtering again
+  in ~2 s. **SIGSTOP of the service** (a hang): the setting gone after
+  4.4–5 s (three missed probes); the one lookup asked at that moment
+  waited until then, every later one was immediate; after SIGCONT,
+  filtering again in 1 s. **`kill -9` of the guard**: setting gone in
+  0.14–0.22 s, a new guard 0.03 s later. **SIGSTOP of the guard** (the
+  resolver still answering): replaced after ~5 s. `aba netshield off`:
+  setting gone in 0.09 s, the lo0 alias released, ad hosts resolve at once
+  (cache flushed); still off 8 s later. **Service and guard both stopped,
+  then a restart** (with the service disabled): no setting and no alias
+  after the restart, lookups normal; a plain restart with ABA enabled:
+  filtering within a second of the Mac answering ssh. **Uninstall**: in the
+  same boot, `scutil --dns`, every dynamic store key and every DNS-related
+  value, `/etc/resolv.conf`, `ifconfig lo0`, `networksetup
+  -getdnsservers` of every service and the SystemConfiguration preferences
+  (md5) identical to before the install. Latency through the system,
+  uncached names, median of 40: 0.11 s on and 0.11 s off (the VM's NAT
+  DNS); straight at the resolver vs the upstream with `dig`, 100 cached
+  questions: 9.70 vs 9.18 ms a question (+0.5 ms, most of it `dig` itself).
+  Idle CPU over 120 s: the service 0.43 % with NetShield off, 0.74 % on;
+  the guard 0.07 % (`scutil --dns` every 5 s costs ~0.4 ms of CPU).
+  Scripts and logs: `~/aba-vm-lab/netshield-macos/`.
