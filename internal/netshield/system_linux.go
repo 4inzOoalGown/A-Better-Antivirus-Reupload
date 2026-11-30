@@ -293,7 +293,7 @@ func Discover() (Upstreams, error) {
 		}
 	}
 	if st, err := resolvedState(); err == nil {
-		return resolvedUpstreams(u.Default, st.global, st.links), nil
+		return resolvedUpstreams(u.Default, st.global, st.links, internetInterface()), nil
 	}
 	f, err := os.Open(resolvedUplinks)
 	if err != nil {

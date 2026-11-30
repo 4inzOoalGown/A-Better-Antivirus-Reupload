@@ -8,6 +8,7 @@ package netshield
 // the tunnel, that the VPN alone wouldn't have.
 
 import (
+	"net"
 	"net/netip"
 	"slices"
 	"sort"
@@ -34,11 +35,15 @@ type resolvedLink struct {
 // tunnel; NetworkManager on a full-tunnel VPN) takes every name, and the
 // networks that are merely a default route (the Wi-Fi's or the LAN's DHCP
 // servers) aren't asked at all. Without one, resolved asks every network
-// that's a default route, and the global servers.
+// that's a default route, and the global servers, all at once (the first
+// answer wins). NetShield asks one after the other, so it asks first the
+// network the internet goes through (inet, its interface index; 0: unknown):
+// a full-tunnel VPN that didn't claim every name (OpenVPN with
+// update-systemd-resolved) is asked before the LAN.
 //
 // A network's own domains go to its servers first, whatever happens to the
 // rest (a VPN's company names, a router's ".lan").
-func resolvedUpstreams(conf, global []netip.AddrPort, links []*resolvedLink) Upstreams {
+func resolvedUpstreams(conf, global []netip.AddrPort, links []*resolvedLink, inet int32) Upstreams {
 	var u Upstreams
 	add := func(a netip.AddrPort) {
 		if a.Addr().String() != Addr && !slices.Contains(u.Default, a) {
@@ -55,6 +60,13 @@ func resolvedUpstreams(conf, global []netip.AddrPort, links []*resolvedLink) Ups
 		}
 	}
 	if !claimed {
+		for _, l := range links {
+			if l.defaultRoute && inet != 0 && l.index == inet {
+				for _, a := range l.servers {
+					add(a)
+				}
+			}
+		}
 		for _, a := range conf {
 			add(a)
 		}
@@ -136,4 +148,32 @@ func windowsUpstreams(ads []winAdapter, best uint32) Upstreams {
 		}
 	}
 	return u
+}
+
+// internetInterface is the index of the interface the system sends
+// internet traffic through now (0: unknown). Only a route lookup: a UDP
+// "connection" sends nothing.
+func internetInterface() int32 {
+	c, err := net.Dial("udp4", "8.8.8.8:53")
+	if err != nil {
+		return 0
+	}
+	defer c.Close()
+	la, ok := c.LocalAddr().(*net.UDPAddr)
+	if !ok {
+		return 0
+	}
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return 0
+	}
+	for _, ifc := range ifs {
+		addrs, _ := ifc.Addrs()
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok && n.IP.Equal(la.IP) {
+				return int32(ifc.Index)
+			}
+		}
+	}
+	return 0
 }
