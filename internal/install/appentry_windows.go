@@ -46,6 +46,9 @@ type appEntry struct {
 	exe     string // the installed aba.exe
 	app     string // the installed desktop app (aba-app.exe)
 	dir     string // the program folder
+	// toastKey is the notifications' app ID key under root (registerToast;
+	// "" in tests: nothing is registered).
+	toastKey string
 }
 
 func systemAppEntry() (appEntry, error) {
@@ -57,12 +60,13 @@ func systemAppEntry() (appEntry, error) {
 		return appEntry{}, fmt.Errorf("find the Start menu folder: %v", err)
 	}
 	return appEntry{
-		root:    registry.LOCAL_MACHINE,
-		keyPath: uninstallKeyPath,
-		menuDir: menu,
-		exe:     paths.InstalledCLI(),
-		app:     paths.InstalledApp(),
-		dir:     paths.InstallDir(),
+		root:     registry.LOCAL_MACHINE,
+		keyPath:  uninstallKeyPath,
+		menuDir:  menu,
+		exe:      paths.InstalledCLI(),
+		app:      paths.InstalledApp(),
+		dir:      paths.InstallDir(),
+		toastKey: toastKeyPath,
 	}, nil
 }
 
@@ -158,6 +162,8 @@ func (e appEntry) register(version string) error {
 	if err := e.writeKey(version); err != nil {
 		return err
 	}
+	// (not worth failing over: the notifications fall back to PowerShell's name)
+	e.registerToast()
 	if err := os.MkdirAll(e.menuDir, 0o755); err != nil {
 		return err
 	}
@@ -203,6 +209,7 @@ func (e appEntry) refresh(version string) error {
 	if err := e.writeKey(version); err != nil {
 		return err
 	}
+	e.registerToast()
 	// An install from before there were reports, or the app, gets their
 	// shortcut now, once (the reports one only without the app).
 	k, err := registry.OpenKey(e.root, e.keyPath, registry.QUERY_VALUE)
@@ -275,7 +282,7 @@ func (e appEntry) writeKey(version string) error {
 }
 
 func (e appEntry) unregister() error {
-	var errs []error
+	errs := []error{e.unregisterToast()}
 	if err := registry.DeleteKey(e.root, e.keyPath); err != nil && !errors.Is(err, registry.ErrNotExist) {
 		errs = append(errs, err)
 	}

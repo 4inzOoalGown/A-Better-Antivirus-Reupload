@@ -42,6 +42,7 @@
     "kicker": "New: NetShield",
     "title": "Block bad sites",
     "text": "NetShield keeps every app on this PC away from sites on public block lists. If ABA ever stops, your internet works as before. It stays off unless you turn it on.",
+    "note": "More lists, such as telemetry, adult sites and gambling, are in Settings › NetShield.",
     "action": {
       "kind": "netshield-list",
       "arg": "on",
