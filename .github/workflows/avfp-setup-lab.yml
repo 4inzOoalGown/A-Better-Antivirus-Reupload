@@ -1,0 +1,35 @@
+name: AV lab (setup variants)
+# Lab branch only, never merged: builds ABA-Setup.exe variants to scan.
+on:
+  push:
+    branches: [av-fp-setup-lab]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - shell: pwsh
+        run: ./installer/get-inno.ps1
+      - shell: pwsh
+        run: go run ./scripts/apphash >> $env:GITHUB_ENV
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          version: "~> v2"
+          args: release --snapshot --clean --skip=sign
+      - shell: pwsh
+        run: ./avfp-lab/variants.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: variants
+          path: |
+            dist/variants
+            dist/installer/bin
+          retention-days: 7
