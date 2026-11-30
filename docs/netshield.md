@@ -244,13 +244,87 @@ resolved would reject them).
 
 ### macOS
 
-Not yet. macOS has no catch-all resolver setting that the system itself takes
-away when the program that set it dies (`/etc/resolver/` files only add
-resolvers for specific domains; changing a network service's DNS servers with
-`networksetup` is persistent and would leave a Mac without DNS if ABA died).
-NetShield doesn't change a computer's DNS without a fail-open guarantee it
-can test, and no macOS VM was available to test one (`system_other.go`;
-`aba netshield` and the app say it isn't available).
+configd, macOS's own network settings daemon, which builds the resolver list
+every program's lookups go through (mDNSResponder, and `/etc/resolv.conf`
+for the few programs that read it). NetShield adds one entry to its dynamic
+store, `State:/Network/Service/ABA-NetShield/DNS`:
+`ServerAddresses = (127.97.98.97)`, `SupplementalMatchDomains = ("")`. A
+supplemental resolver is what VPNs make for their company names; with the
+empty match domain it matches every name, and configd puts it first, before
+the network's own resolver (`scutil --dns` shows it as resolver #1, and
+`State:/Network/Global/DNS` and `/etc/resolv.conf` follow it). More specific
+resolvers still win: a VPN's split DNS (`corp.example.com` to its servers)
+and `/etc/resolver/<domain>` files keep going straight to their servers.
+Interface-scoped lookups (a program that asks over one network on purpose)
+go to that network's servers, as before.
+
+The listener's address isn't on a Mac's loopback interface by itself (only
+`127.0.0.1` is): the service adds `127.97.98.97/32` to `lo0` as an alias
+before the listener starts and takes it off after it closes (and at
+uninstall). Neither survives a restart.
+
+NetShield reads where lookups went before from configd's resolver list
+(`scutil --dns`, every 5 seconds): the default resolver (the primary
+network's servers, those set by hand in System Settings, or a full-tunnel
+VPN's) is where every question goes; names under a resolver's domain go to
+its servers first. Its own resolver and the interface-scoped ones are left
+out.
+
+Failing open on macOS:
+
+1. **A temporary key.** The entry is added with `scutil`'s `add … temporary`
+   (SCDynamicStoreAddTemporaryValue): configd removes it the moment the
+   session that made it ends, however it ended, and never writes it to disk.
+   A restart starts without it; the service puts it back once its resolver
+   answers.
+2. **A guard process holds the session**, not the service:
+   `famsvc service netshield-guard`, ABA's own program, started by the
+   service with a pipe between them, in its own process group, running the
+   system's `/usr/sbin/scutil` as its session. The guard ends (and with it
+   the session, and the key) when:
+   - the service is gone: its end of the pipe closes (killed with `kill -9`,
+     crashed, stopped by launchd, updated, uninstalled);
+   - ABA's resolver stops answering: it asks it the check name once a
+     second, and three misses in a row end it (a service that hangs, or is
+     stopped with SIGSTOP; the resolver lives in the service);
+   - the key is taken out by someone else (`aba netshield off` from a
+     terminal removes the key itself, whatever the service is doing);
+   - it's asked to (the service switching NetShield out, stopping).
+   It switches in only once the resolver answers.
+3. **The service watches the guard**: the guard says it's alive every
+   second; one that's silent for 6 seconds (stopped, hung) is killed, which
+   ends its session too, and a fresh one is started. A guard that ended by
+   itself is replaced within 5 seconds, once the service answers again.
+4. **launchd starts the service again** (KeepAlive, 2 s).
+
+Why only ABA's address in the entry, not the network's servers after it:
+mDNSResponder moves on to a resolver's next server when one doesn't answer
+in time and stays there for a while; measured in the VM with the network's
+server listed second, a single stall of ABA's resolver sent every lookup
+straight to the network's server, unfiltered, for longer than the test ran
+after ABA was answering again. Failing open is done by taking the entry out
+instead.
+
+What's left: the service and the guard **both** stopped (SIGSTOP) leaves
+the entry in place with nothing answering: lookups fail until one of them
+runs again or the Mac restarts. That takes a deliberate act by root (which
+could equally change the DNS settings itself); a crash, a kill, a hang of
+the service alone or of the guard alone all fail open.
+
+NetShield stands back (and says why, in `aba doctor`) when another program
+already has a resolver for every name (a VPN or DNS app that set a
+supplemental resolver with an empty match domain: two can't both be first).
+
+What it can't tell from configd's settings, and so finds out from its check
+instead: an **encrypted DNS setting** (a configuration profile with a DNS
+Settings payload, or a DNS app using NetworkExtension's DNS settings) and
+**iCloud Private Relay** send lookups elsewhere, over DoH/ODoH, without
+showing in `scutil --dns`. The check (a lookup of
+`netshield-check.aba.example` through the system, right after switching in
+and every five minutes) then doesn't reach NetShield; after three misses it
+steps out of the way, and the reason it gives names these. Neither could be
+tested in the VM (no Apple account in it, and profiles need a person to
+approve them in System Settings).
 
 ## What it can't see (stated in the app too)
 
@@ -340,3 +414,36 @@ Real installs (scripts and logs: `~/aba-vm-lab/netshield/`):
   uninstall: resolved's settings back to exactly what they were. Also with a
   DNS server set for the whole system in `resolved.conf`. Latency through
   resolved: 114.7 ms vs 113.7 ms straight to the upstream (20 lookups each).
+- **macOS 26.6 (Apple silicon, Tart VM with SIP off, a fresh clone each
+  run)**, installed with `aba install --yes --netshield=malware,ads`
+  (1,191,933 names, 11.8 MB): ad hosts (`adnxs.com`, `taboola.com`,
+  `googleads.g.doubleclick.net`, `pagead2.googlesyndication.com`) `0.0.0.0`
+  / `::` through mDNSResponder and through `dig` (which reads
+  `/etc/resolv.conf`: configd points it at ABA too); Wikipedia over HTTPS,
+  Apple, GitHub fine; `use-application-dns.net` no address. A fake VPN's
+  split DNS (a temporary supplemental resolver for `corp.test` on its own
+  server) and an `/etc/resolver/files.test` file kept being answered by
+  their server. Filtering 0.04 s after the install finished.
+  **`kill -9` of the service**: the setting gone in 0.19 s, every lookup
+  kept working; launchd restarted the service and it was filtering again
+  in ~2 s. **SIGSTOP of the service** (a hang): the setting gone after
+  4.4–5 s (three missed probes); the one lookup asked at that moment
+  waited until then, every later one was immediate; after SIGCONT,
+  filtering again in 1 s. **`kill -9` of the guard**: setting gone in
+  0.14–0.22 s, a new guard 0.03 s later. **SIGSTOP of the guard** (the
+  resolver still answering): replaced after ~5 s. `aba netshield off`:
+  setting gone in 0.09 s, the lo0 alias released, ad hosts resolve at once
+  (cache flushed); still off 8 s later. **Service and guard both stopped,
+  then a restart** (with the service disabled): no setting and no alias
+  after the restart, lookups normal; a plain restart with ABA enabled:
+  filtering within a second of the Mac answering ssh. **Uninstall**: in the
+  same boot, `scutil --dns`, every dynamic store key and every DNS-related
+  value, `/etc/resolv.conf`, `ifconfig lo0`, `networksetup
+  -getdnsservers` of every service and the SystemConfiguration preferences
+  (md5) identical to before the install. Latency through the system,
+  uncached names, median of 40: 0.11 s on and 0.11 s off (the VM's NAT
+  DNS); straight at the resolver vs the upstream with `dig`, 100 cached
+  questions: 9.70 vs 9.18 ms a question (+0.5 ms, most of it `dig` itself).
+  Idle CPU over 120 s: the service 0.43 % with NetShield off, 0.74 % on;
+  the guard 0.07 % (`scutil --dns` every 5 s costs ~0.4 ms of CPU).
+  Scripts and logs: `~/aba-vm-lab/netshield-macos/`.
