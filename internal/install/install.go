@@ -66,7 +66,11 @@ type Options struct {
 	// NetShield is the block lists to switch on (netshield.Categories' IDs;
 	// empty: NetShield off). nil leaves it as it is (off on a first install).
 	NetShield *[]string
-	Version   string // this build's version, shown where the system lists installed programs
+	// Undo switches ransomware undo on or off (package undo). nil leaves it
+	// as it is (off on a first install): it takes disk space, so it's only
+	// on when someone chose it.
+	Undo    *bool
+	Version string // this build's version, shown where the system lists installed programs
 	// User names the person to protect (`aba install --user`, Setup's
 	// /USER=): an administrator's choice. "": the person at this computer,
 	// or whom ABA protects already (see Person).
@@ -226,6 +230,15 @@ func Steps(o Options) []Step {
 			}
 			if !netshield.Supported() {
 				cfg.NetShield.On = false
+			}
+			if o.Undo != nil {
+				if *o.Undo && !cfg.Undo.On {
+					cfg.Undo.OnSince = time.Now()
+				}
+				cfg.Undo.On = *o.Undo
+			}
+			if undo.Sys().Supported() != nil {
+				cfg.Undo.On = false
 			}
 			if !cfg.NetShield.On {
 				netshield.Disengage() // the same as the miner trap's redirect above

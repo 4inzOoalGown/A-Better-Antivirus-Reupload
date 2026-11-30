@@ -16,6 +16,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/netshield"
 	"github.com/vulnix0x4/a-better-antivirus/internal/tour"
 	"github.com/vulnix0x4/a-better-antivirus/internal/ui"
+	"github.com/vulnix0x4/a-better-antivirus/internal/undo"
 )
 
 type installFlags struct {
@@ -31,6 +32,8 @@ type installFlags struct {
 	miners      bool
 	setClippers bool // the flag was given
 	setMiners   bool
+	undo        bool
+	setUndo     bool
 	setUpdate   bool   // --auto-update was given
 	netshield   string // --netshield: lists to block, "off", or "" (not given)
 	user        string // --user: whom to protect (an administrator's choice; see install.Person)
@@ -47,6 +50,11 @@ func checkAndInstall(f installFlags) error {
 	}
 	if f.setMiners && f.miners && !minertrap.Supported() {
 		return exitf("the miner trap is %s", platform.ErrUnsupported)
+	}
+	if f.setUndo && f.undo {
+		if err := undo.Sys().Supported(); err != nil {
+			return err
+		}
 	}
 	if f.netshield != "" {
 		cats, err := netshield.ParseCategories(f.netshield)
@@ -78,6 +86,7 @@ func newInstallCmd(run func(installFlags) error) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			f.setClippers, f.setMiners = cmd.Flags().Changed("clippers"), cmd.Flags().Changed("miners")
 			f.setUpdate = cmd.Flags().Changed("auto-update")
+			f.setUndo = cmd.Flags().Changed("undo")
 			return run(f)
 		},
 	}
@@ -91,6 +100,7 @@ func newInstallCmd(run func(installFlags) error) *cobra.Command {
 	c.Flags().BoolVar(&f.autoUpdate, "auto-update", true, "install new signed releases automatically (--auto-update=false to turn off)")
 	c.Flags().BoolVar(&f.clippers, "clippers", false, "detect clippers with the clipboard bait (--clippers=false to turn it off; not given: as it is, off on a first install)")
 	c.Flags().BoolVar(&f.miners, "miners", false, "detect hidden crypto miners with the miner trap (--miners=false to turn it off; not given: as it is, off on a first install)")
+	c.Flags().BoolVar(&f.undo, "undo", false, "ransomware undo: keep copies of your files to restore after a catch; uses disk space (--undo=false to turn it off; not given: as it is, off on a first install)")
 	c.Flags().StringVar(&f.netshield, "netshield", "", "block sites with NetShield: lists, comma-separated (malware,ads,telemetry,adult,gambling,social,piracy,bypass), \"default\" (malware,ads), \"all\" or \"off\" (not given: as it is, off on a first install)")
 	c.Flags().BoolVar(&f.keep, "keep-settings", false, "with --yes, when ABA is already installed: repair or upgrade it and keep every setting (the other flags then only count on a first install)")
 	return c
@@ -137,6 +147,9 @@ func runInstall(reconfigure bool, f installFlags) error {
 		if f.setMiners {
 			o.MinerTrap = &f.miners
 		}
+		if f.setUndo {
+			o.Undo = &f.undo
+		}
 		if f.netshield != "" {
 			cats, _ := netshield.ParseCategories(f.netshield)
 			o.NetShield = &cats
@@ -164,7 +177,7 @@ func runInstall(reconfigure bool, f installFlags) error {
 		} else {
 			// A first install: what no flag decided, the app's welcome tour
 			// asks the first time it opens (ABA-Setup.exe asks nothing).
-			left := tourLeft(f, support{install.ClipboardBaitSupported(), minertrap.Supported(), netshield.Supported()})
+			left := tourLeft(f, support{install.ClipboardBaitSupported(), minertrap.Supported(), netshield.Supported(), undo.Sys().Supported() == nil})
 			o.Tour = &left
 		}
 	} else {
@@ -215,7 +228,7 @@ func runInstall(reconfigure bool, f installFlags) error {
 }
 
 // support is which optional extras this system has.
-type support struct{ clipboard, miners, netshield bool }
+type support struct{ clipboard, miners, netshield, undo bool }
 
 // tourLeft is what a first `aba install --yes` leaves for the app's welcome
 // tour: each extra this system has that no flag decided (package tour).
@@ -229,6 +242,9 @@ func tourLeft(f installFlags, has support) []string {
 	}
 	if has.miners && !f.setMiners {
 		left = append(left, tour.Miners)
+	}
+	if has.undo && !f.setUndo {
+		left = append(left, tour.Undo)
 	}
 	if has.netshield && f.netshield == "" {
 		left = append(left, tour.NetShield)
@@ -286,6 +302,9 @@ func renderDoneCard(cfg *config.Config, st *config.State, sec *config.Secrets, f
 		rows = append(rows, [2]string{"Also catches", "clippers"})
 	case cfg.MinerTrap:
 		rows = append(rows, [2]string{"Also catches", "hidden crypto miners"})
+	}
+	if cfg.Undo.On {
+		rows = append(rows, [2]string{"Ransomware undo", "on" + ui.Fainter.Render("  ·  "+undoSettingsLine(cfg.Undo))})
 	}
 	if cfg.NetShield.On {
 		var names []string
