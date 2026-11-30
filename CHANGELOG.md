@@ -44,6 +44,16 @@
 - New issue forms (bug, false positive, idea), a pull request template, an [FAQ](docs/FAQ.md) and
   [How ABA compares](docs/comparison.md) (ABA next to Defender, other security tools and canary tokens).
 
+**Antivirus false alarms**
+
+- **Kaspersky no longer calls ABA for macOS a password stealer** (`HEUR:Trojan-PSW.OSX.Agent.b`, on every macOS
+  `aba` and the `.pkg` since at least v0.10.2). The flight recorder's list of your real stores (browser password and
+  cookie files, the login keychain, Safari's cookies, SSH and cloud keys) sat in the program as plain text, the same
+  list a stealer carries. The list now lives in `internal/baits/storelist.txt`; macOS builds carry it scrambled, so
+  none of it is readable in the program. Windows and Linux carry the same text as it is (scrambled, it made Elastic's
+  machine learning flag `aba.exe`). What ABA watches is exactly the same on every system. Should the list ever be unreadable, ABA keeps
+  watching the real files its baits stand in for, logs it, and `aba doctor` says so.
+
 **Fixes from testing against real malware**
 
 - **"Alert only" now really only alerts.** Read back from its settings file, Alert only (and a custom setup with

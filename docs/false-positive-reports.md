@@ -26,6 +26,17 @@ report files from a real release (the hashes in that release's
   72 (Rising only) and is clean in Defender, even with Defender's strictest
   cloud setting. To keep it clean after users start downloading it, do the
   [release-day step](#on-release-day-tell-microsoft-first) below.
+- **Kaspersky on macOS (`HEUR:Trojan-PSW.OSX.Agent.b`)** flags the macOS
+  `aba` and `ABA-macOS.pkg` of every release since at least v0.10.2 (1 of
+  about 63 engines). Cause, found by blanking strings: the plain list of the
+  real browser, keychain and Safari files the flight recorder watches,
+  together with the bait catalog: what a password stealer carries. Fixed
+  after v0.11 by compiling that list in scrambled
+  (`internal/baits/storelist.txt`); local release-flag builds went from 3 of
+  3 flagged to 0 of 4 (tests in the av-fp-kaspersky-mac branch's pull
+  request). Nothing to report for the next release; for already released
+  macOS files, a Kaspersky report (below, same text, this detection name) is
+  optional.
 - The BitDefender "Generic.GoDiscorder" detection never reached a release; it
   was fixed in #66 (`aba.exe` 0 of 68, `aba-app.exe` 1 of 68).
 

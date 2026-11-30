@@ -1,10 +1,10 @@
 # The real stores' files the flight recorder watches (see stores.go).
 #
-# This file is NOT compiled in as it is: the program carries storelist.bin, the
-# same text packed and scrambled (storelist.go). A plain list of browser,
-# keychain and wallet files in a program is what password stealers carry, and
-# one antivirus (Kaspersky, on macOS) called ABA a stealer for it. After editing
-# this file, run:
+# macOS builds don't carry this file as it is but storelist.bin, the same text
+# scrambled (storelist.go): a plain list of browser, keychain and wallet files
+# in a program is what password stealers carry, and Kaspersky called ABA for
+# macOS a stealer for it. Windows and Linux builds carry it as it is. After
+# editing this file, run:
 #
 #     go test ./internal/baits -run TestStoreList -update-storelist
 #

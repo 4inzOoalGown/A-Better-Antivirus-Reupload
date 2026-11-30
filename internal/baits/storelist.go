@@ -4,11 +4,16 @@ package baits
 //
 // A plain list of browser password files, the login keychain, Safari's
 // cookies and wallet folders is exactly what a password stealer carries, and
-// at least one antivirus (Kaspersky's HEUR:Trojan-PSW.OSX.Agent.b) called ABA
-// a stealer because of it. So the list is compiled in packed (deflate) and
-// scrambled: none of it is readable in the program's strings. This is about
-// not looking like a stealer to a scanner, not about secrecy: anyone can
-// read storelist.txt, and unpacking is a few lines.
+// Kaspersky (HEUR:Trojan-PSW.OSX.Agent.b) called ABA for macOS a stealer
+// because of it. So on macOS the list is compiled in scrambled, every byte
+// swapped for another (storelist.bin, storelist_darwin.go): none of it is
+// readable in the program's strings. This is about not looking like a
+// stealer to a scanner, not about secrecy: anyone can read storelist.txt.
+//
+// On Windows and Linux the same storelist.txt is compiled in as it is
+// (storelist_other.go): no scanner minded the list there, and one (Elastic's
+// machine learning, on Windows) marked the scrambled copy and the code that
+// reads it back as malware. Same list, same reading of it, on every system.
 //
 // It is embedded, not a file next to the program: nothing on disk that a
 // stealer could change to make ABA stop watching your real files.
@@ -16,21 +21,13 @@ package baits
 import (
 	"bufio"
 	"bytes"
-	"compress/flate"
-	"crypto/sha256"
-	_ "embed"
-	"errors"
 	"fmt"
-	"io"
 	"runtime"
 	"strings"
 	"sync"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 )
-
-//go:embed storelist.bin
-var storeListBin []byte
 
 // extraSpec is one "extra" line: a real store no bait stands in for.
 type extraSpec struct {
@@ -50,13 +47,19 @@ var (
 	storeListErr  error
 )
 
-// loadedStoreList is the list, unpacked once. If it can't be read (it's
+// loadedStoreList is the list, read back once. If it can't be read (it's
 // compiled in, so only a broken build would do that), the stores are still
 // worked out from the baits' own files: just without a browser's other
 // secrets and without the extra stores. StoreListErr says so.
 func loadedStoreList() storeList {
 	storeListOnce.Do(func() {
-		storeListVal, storeListErr = decodeStoreList(storeListBin)
+		var text []byte
+		if text, storeListErr = storeListText(); storeListErr == nil {
+			storeListVal, storeListErr = parseStoreList(text)
+		}
+		if storeListErr != nil {
+			storeListVal, storeListErr = storeList{}, fmt.Errorf("the list of real stores' files is damaged: %w", storeListErr)
+		}
 	})
 	return storeListVal
 }
@@ -67,63 +70,6 @@ func loadedStoreList() storeList {
 func StoreListErr() error {
 	loadedStoreList()
 	return storeListErr
-}
-
-// scramble XORs b with a fixed stream (both ways: it undoes itself).
-func scramble(b []byte) []byte {
-	out := make([]byte, len(b))
-	x := uint32(0x5ab1e5ed)
-	for i, c := range b {
-		x = x*1664525 + 1013904223
-		out[i] = c ^ byte(x>>24)
-	}
-	return out
-}
-
-// encodeStoreList packs storelist.txt into what storelist.bin holds: the
-// text's SHA-256, then the text deflated, all scrambled.
-func encodeStoreList(text []byte) ([]byte, error) {
-	sum := sha256.Sum256(text)
-	buf := bytes.NewBuffer(sum[:])
-	w, err := flate.NewWriter(buf, flate.BestCompression)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := w.Write(text); err != nil {
-		return nil, err
-	}
-	if err := w.Close(); err != nil {
-		return nil, err
-	}
-	return scramble(buf.Bytes()), nil
-}
-
-// unpackStoreList is storelist.bin back to the text of storelist.txt.
-func unpackStoreList(bin []byte) ([]byte, error) {
-	b := scramble(bin)
-	if len(b) < sha256.Size {
-		return nil, errors.New("too short")
-	}
-	text, err := io.ReadAll(io.LimitReader(flate.NewReader(bytes.NewReader(b[sha256.Size:])), 1<<20))
-	if err != nil {
-		return nil, err
-	}
-	if sum := sha256.Sum256(text); !bytes.Equal(sum[:], b[:sha256.Size]) {
-		return nil, errors.New("checksum mismatch")
-	}
-	return text, nil
-}
-
-func decodeStoreList(bin []byte) (storeList, error) {
-	text, err := unpackStoreList(bin)
-	if err != nil {
-		return storeList{}, fmt.Errorf("the list of real stores' files is damaged: %w", err)
-	}
-	l, err := parseStoreList(text)
-	if err != nil {
-		return storeList{}, fmt.Errorf("the list of real stores' files is damaged: %w", err)
-	}
-	return l, nil
 }
 
 func parseStoreList(text []byte) (storeList, error) {
