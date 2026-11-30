@@ -130,6 +130,23 @@ What it still can't do: take the injected code out of the browser (close and
 reopen it), or stop an injector that has already exited (its code inside the
 browser is then cut off with the browser).
 
+## VirusTotal
+
+x64 `aba.exe` built like a release (`-trimpath`, Windows resources, `-s -w`),
+2026-11-30:
+
+| build | result |
+|---|---|
+| `main` ea78d85, v0.10.3 | 0/68 |
+| this branch, v0.10.3 | 1/68: Microsoft `Trojan:Win32/Wacatac.B!ml` |
+| this branch, v0.10.3-rc1 | 1/66: the same |
+| this branch, v0.10.3-rc2 | **0/66** |
+
+The same code is clean or flagged depending on the version string alone.
+That is the byte-level noise of Microsoft's ML verdict found in the av-fp-3
+check (it flipped on about 5 of 14 builds of `main`), not this change. Plan as
+before: submit the release build to Microsoft on release day.
+
 ## Normal use: no false alarms
 
 <!-- filled in from the long session -->
