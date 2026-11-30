@@ -1,6 +1,7 @@
 package appapi
 
 import (
+	"github.com/vulnix0x4/a-better-antivirus/internal/whatsnew"
 	"net/url"
 	"sort"
 	"strings"
@@ -36,6 +37,12 @@ func (s *Source) moreSettings(out *Settings) {
 	out.CleanRecent = cfg.CleanRecent
 	out.Phone = s.phoneView()
 	out.Canary = s.canaryView()
+	out.Undo = s.undoStatus()
+}
+
+// UndoFacts is ransomware undo as the "What's new" card needs it.
+func (st *Settings) UndoFacts() *whatsnew.UndoFacts {
+	return &whatsnew.UndoFacts{Supported: st.Undo.Supported, On: st.Undo.On}
 }
 
 // phoneView is phone alerts without their secrets.

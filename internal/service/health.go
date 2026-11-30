@@ -312,6 +312,7 @@ func (s *server) healthCheck(startup bool) {
 	if cfg.NetShield.On {
 		s.netShieldHealth(add)
 	}
+	s.undoHealth(add)
 
 	config.UpdateState(func(st *config.State) error {
 		st.Health = health

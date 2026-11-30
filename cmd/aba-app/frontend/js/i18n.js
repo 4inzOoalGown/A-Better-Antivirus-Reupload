@@ -24,12 +24,16 @@ const parsed = new Map();
 
 export const language = () => lang;
 
+// Each catalog by name, so a bundler (the website's demo) finds them all;
+// only the one in use is loaded.
+const CATALOGS = { es: () => import('./i18n/es.js'), 'pt-BR': () => import('./i18n/pt-BR.js'), fr: () => import('./i18n/fr.js'), de: () => import('./i18n/de.js') };
+
 // setLanguage(lang): loads its catalog (js/i18n/<lang>.js); English if
 // there's none or it can't be loaded.
 export async function setLanguage(l) {
-  if (!LANGS.includes(l) || l === 'en') { lang = 'en'; cat = en; }
+  if (!CATALOGS[l]) { lang = 'en'; cat = en; }
   else {
-    try { cat = (await import(`./i18n/${l}.js`)).default; lang = l; }
+    try { cat = (await CATALOGS[l]()).default; lang = l; }
     catch (e) { console.warn('no catalog for ' + l + ':', e); lang = 'en'; cat = en; }
   }
   parsed.clear(); plurals = null; numbers.clear();

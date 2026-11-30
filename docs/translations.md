@@ -11,8 +11,8 @@ language follows.
 |---|---|---|
 | The app's page | `cmd/aba-app/frontend/js/i18n/<lang>.js` (`en.js` is the source) | `cmd/aba-app/i18n_test.go`: every key in every language, the same `{values}`, an `other` branch in every plural/select, no key unused, no key missing |
 | Words ABA's Go code writes that the app shows (bait names, health checks, the checklist after a catch) | the same catalogs, as `"go:<the English exactly>"` (not in `en.js`) | `TestGoWordsStillExist`: the English is still in the Go code |
-| The Windows installer | `installer/aba.iss` `[CustomMessages]` (`lang.Name=` per language) and the official Inno Setup `.isl` files | the installer build (CI) compiles every language |
-| The website | `site/` on the site branch: `/es/`, `/pt-br/`, `/fr/`, `/de/` | `site` checks (links, hreflang, same sections in every language) |
+| The Windows installer | `installer/messages.iss` (`[CustomMessages]`, `lang.Name=` per language, and the few `[Messages]` ABA words its own way), included by `installer/aba.iss`, and the official Inno Setup `.isl` files | `installer/build` `TestSetupMessagesInEveryLanguage` (every message in every language, the same `%1`s), and the installer build compiles every language |
+| The website | `scripts/sitei18n/<lang>.json` ([English, translation] pieces of `site/index.html`); `go run ./scripts/sitei18n` writes `site/es/`, `site/pt-br/`, `site/fr/`, `site/de/`. The words `site/js/site.js` writes are in it, per language | `go test ./scripts/sitei18n`: the pages are up to date, nothing a reader sees is still English, every page has every language's hreflang |
 
 The app picks the language the system uses (Windows' display language,
 macOS's preferred languages, Linux's `LANGUAGE`/`LANG`), English if ABA
@@ -40,6 +40,16 @@ from Portugal gets the Brazilian words.
 - **Windows' own notification** after an update: written by the service,
   English.
 - **The app's developer self-test window** (`--selftest`, `--probe`).
+- **Ransomware undo's file reasons** beyond the common ones ("changed while
+  it ran, and scrambled" and the like are translated; a rare reason, a
+  note about a folder it couldn't read, or a step of a restore in
+  progress come from the service in English, marked as English). The
+  suffix a damaged file gets, “(damaged copy)”, is part of the file's name
+  and stays English in every language.
+- **On the website**: the pictures of the app (they show it in English;
+  the live demo runs in the page's language), the recorded video's
+  captions (described in the page's language, quoted in English), and the
+  GitHub pages it links to (the footer says so).
 
 ## Rules
 
@@ -109,6 +119,13 @@ from Portugal gets the Brazilian words.
 | clipboard bait | cebo del portapapeles | isca da área de transferência | appât du presse-papiers | Zwischenablage-Köder |
 | miner trap | trampa para mineros | armadilha de mineração | piège à mineurs | Miner-Falle |
 | Settings › Display | Ajustes › Pantalla | Configurações › Exibição | Paramètres › Affichage | Einstellungen › Anzeige |
+| ransomware | ransomware | ransomware | rançongiciel | Ransomware |
+| ransomware undo (the feature) | deshacer ransomware | desfazer ransomware | restauration après rançongiciel | Ransomware-Wiederherstellung |
+| Settings › Undo | Ajustes › Deshacer | Configurações › Desfazer | Paramètres › Restauration | Einstellungen › Wiederherstellung |
+| a copy of your disk (snapshot) | una copia del disco (instantánea) | uma cópia do disco (snapshot) | une copie du disque (instantané) | eine Kopie des Laufwerks (Snapshot) |
+| restore | restaurar | restaurar | restaurer | wiederherstellen |
+| shadow copies (Windows) | instantáneas | cópias de sombra | clichés instantanés | Schattenkopien |
+| infostealer (on the website) | infostealer | infostealer | infostealer | Infostealer |
 
 ## Changing words
 

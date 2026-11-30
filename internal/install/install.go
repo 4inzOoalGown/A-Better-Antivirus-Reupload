@@ -40,6 +40,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/respond"
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
 	"github.com/vulnix0x4/a-better-antivirus/internal/sysenv"
+	"github.com/vulnix0x4/a-better-antivirus/internal/undo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/watchdog"
 	"github.com/vulnix0x4/a-better-antivirus/internal/whatsnew"
 )
@@ -65,7 +66,11 @@ type Options struct {
 	// NetShield is the block lists to switch on (netshield.Categories' IDs;
 	// empty: NetShield off). nil leaves it as it is (off on a first install).
 	NetShield *[]string
-	Version   string // this build's version, shown where the system lists installed programs
+	// Undo switches ransomware undo on or off (package undo). nil leaves it
+	// as it is (off on a first install): it takes disk space, so it's only
+	// on when someone chose it.
+	Undo    *bool
+	Version string // this build's version, shown where the system lists installed programs
 	// User names the person to protect (`aba install --user`, Setup's
 	// /USER=): an administrator's choice. "": the person at this computer,
 	// or whom ABA protects already (see Person).
@@ -225,6 +230,21 @@ func Steps(o Options) []Step {
 			}
 			if !netshield.Supported() {
 				cfg.NetShield.On = false
+			}
+			if o.Undo != nil {
+				if *o.Undo && !cfg.Undo.On {
+					cfg.Undo.OnSince = time.Now()
+				}
+				if !*o.Undo && cfg.Undo.On && undo.Sys().Supported() == nil {
+					// Off, as `aba undo off` does it: no new copies; ABA's
+					// copies age out (the service lets them go and says it
+					// went off), the storage limit goes back where it safely can.
+					undo.Off(undo.Sys())
+				}
+				cfg.Undo.On = *o.Undo
+			}
+			if undo.Sys().Supported() != nil {
+				cfg.Undo.On = false
 			}
 			if !cfg.NetShield.On {
 				netshield.Disengage() // the same as the miner trap's redirect above
@@ -916,6 +936,16 @@ func UninstallSteps(purge bool) []Step {
 				return "it wasn't on", nil
 			}
 			return "name lookups go straight to your DNS servers again", err
+		}},
+		{Name: "Deleting ABA's ransomware-undo copies", Soft: true, Run: func() (string, error) {
+			if undo.Sys().Supported() != nil {
+				return "", nil
+			}
+			if unlock, err := undo.Lock(2 * time.Minute); err == nil {
+				defer unlock()
+			}
+			lines, err := undo.TurnOff(undo.Sys())
+			return strings.Join(lines, "; "), err
 		}},
 		{Name: "Releasing frozen processes and network blocks", Soft: true, Run: func() (string, error) {
 			rep, err := respond.Release("")

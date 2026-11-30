@@ -74,6 +74,12 @@ command line (where any program on the PC can read them).
 | `aba netshield pause [minutes/off]` | `Settings().netshield.pausedUntil` | `netshield-pause` (arg `1`–`1440` or `off`) | |
 | `aba netshield update` | `Settings().netshield.lists[].updated` | `netshield-update` | |
 | `aba netshield forget` | | `netshield-forget` | clears the recent blocks |
+| `aba undo`, `undo on/off`, setup's "Keep copies of your files, to undo ransomware?" | `Settings().undo`, `Snapshot().traps.undo` | `undo` (`on`/`off`) | Settings › Undo; docs/ransomware-undo.md |
+| `aba undo now` | `Settings().undo.newest` | `undo-now` | |
+| `aba undo set --every/--keep/--cap` | `Settings().undo.everyHours`, `.keepDays`, `.capPercent` | `undo-every` / `undo-keep` / `undo-cap` | |
+| `aba undo preview <alert>` | `Alert().undo` | `undo-preview` (id: the alert) | the report's "Undo the damage" |
+| `aba undo restore <alert> [--plan <digest>] [--unsure]` | `Alert().undo.restored` | `undo-restore` (id: the alert, arg the preview's digest, `,unsure`) | `--path` and `--from` are terminal only |
+| `aba undo list` | | | terminal only (every copy on the disk, ABA's and the system's) |
 | `aba update` | `Settings().update` | `update` | |
 | `aba update --check` | | `update-check` | |
 | `aba update auto on/off`, setup's "Keep it up to date" | `Settings().update.auto` | `auto-update` | |

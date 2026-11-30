@@ -29,6 +29,9 @@ type ParityCase struct {
 
 const alertID = "20261127-140207-7f3a"
 
+// digest is a plan's (undo.Plan.Digest).
+const digest = "9f2c64b8a1d0e7f3c5b2a4d6e8f0a1c3b5d7e9f1a2c4b6d8e0f2a4c6b8d0e2f4"
+
 // ParityCases are the good cases.
 var ParityCases = []ParityCase{
 	{"alert-json", alertID, "", []string{"alerts", "json", "--json", "--yes", "--", alertID}, ""},
@@ -77,6 +80,15 @@ var ParityCases = []ParityCase{
 	{"miners-test", "", "", []string{"miners", "test", "--json", "--yes"}, ""},
 	{"uninstall", "", "", []string{"uninstall", "--from-app", "--json", "--yes"}, ""},
 	{"uninstall", "", "purge", []string{"uninstall", "--purge", "--from-app", "--json", "--yes"}, ""},
+	{"undo", "", "on", []string{"undo", "on", "--json", "--yes"}, ""},
+	{"undo", "", "off", []string{"undo", "off", "--json", "--yes"}, ""},
+	{"undo-now", "", "", []string{"undo", "now", "--json", "--yes"}, ""},
+	{"undo-every", "", "8", []string{"undo", "set", "--every=8h", "--json", "--yes"}, ""},
+	{"undo-keep", "", "7", []string{"undo", "set", "--keep=7d", "--json", "--yes"}, ""},
+	{"undo-cap", "", "15", []string{"undo", "set", "--cap=15", "--json", "--yes"}, ""},
+	{"undo-preview", alertID, "", []string{"undo", "preview", "--json", "--yes", "--", alertID}, ""},
+	{"undo-restore", alertID, digest, []string{"undo", "restore", "--plan=" + digest, "--json", "--yes", "--", alertID}, ""},
+	{"undo-restore", alertID, digest + ",unsure", []string{"undo", "restore", "--plan=" + digest, "--unsure", "--json", "--yes", "--", alertID}, ""},
 }
 
 // windowsPaths: the cases here are Windows' paths, whatever this system is.
@@ -119,6 +131,13 @@ func TestParityRefused(t *testing.T) {
 		{"alert-json", "", ""}, {"alert-json", "7f3a", ""}, {"alert-json", alertID, "x"},
 		{"autopsy-now", "20261127-140207-0000", ""}, {"export-ioc", alertID, `C:\Windows\x.json`}, {"export-ioc", "--output=C:\\x", ""},
 		{"doctor", "", "--fix"}, {"doctor", "x", ""}, {"doctor-fix", "", "x"},
+		// ransomware undo
+		{"undo", "", ""}, {"undo", "", "maybe"}, {"undo", "x", "on"}, {"undo-now", "", "x"}, {"undo-every", "", "3"}, {"undo-every", "", "04"},
+		{"undo-every", "", "4h"}, {"undo-keep", "", "30"}, {"undo-cap", "", "50"}, {"undo-cap", "", "--cap=10"},
+		{"undo-preview", "", ""}, {"undo-preview", "20261127-140207-0000", ""}, {"undo-preview", alertID, "x"},
+		{"undo-restore", alertID, "all"}, {"undo-restore", "../x", ""}, {"undo-restore", alertID, "--path=C:\\Windows"},
+		{"undo-restore", alertID, ""}, {"undo-restore", alertID, "unsure"}, {"undo-restore", alertID, digest + ",all"}, {"undo-restore", alertID, digest + " --from=x"},
+		{"undo-restore", alertID, strings.ToUpper(digest)}, {"undo-restore", alertID, digest[:63]},
 		// learning
 		{"learn-days", "", ""}, {"learn-days", "", "-1"}, {"learn-days", "", "31"}, {"learn-days", "", "07"}, {"learn-days", "", "3 "},
 		{"learn-days", "", "3d"}, {"learn-days", "x", "3"}, {"learn-days", "", "+3"},

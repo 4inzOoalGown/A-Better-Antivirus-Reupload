@@ -30,8 +30,13 @@ export function toast(text, kind = 'ok') {
 export function action(btn, fn) {
   btn.addEventListener('click', async () => {
     if (btn.disabled) return;
+    // (a disabled button loses the focus: it gets it back after, unless the focus went somewhere else)
+    const had = document.activeElement === btn;
     btn.disabled = true; btn.classList.add('busy');
-    try { await fn(btn); } finally { btn.classList.remove('busy'); if (btn.isConnected) btn.disabled = false; }
+    try { await fn(btn); } finally {
+      btn.classList.remove('busy');
+      if (btn.isConnected) { btn.disabled = false; if (had && (!document.activeElement || document.activeElement === document.body)) btn.focus({ preventScroll: true }); }
+    }
   });
   return btn;
 }

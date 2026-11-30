@@ -28,8 +28,11 @@ export const SCREENS = {
   'set-updates': ['home=protected&screen=settings&update=1', 'tab:updates'],
   'set-upkeep': ['home=protected&screen=settings', 'tab:upkeep'],
   'set-display': ['home=protected&screen=settings', 'tab:display'],
+  'set-undo': ['home=protected&screen=settings&settings=undo', 'tab:undo'],
+  'report-undo': ['home=protected&alert=ransomware&screen=report&settings=undo', 'undo'],
   welcome: ['home=protected&welcome=1'],
   'welcome-shield': ['home=protected&welcome=1', 'tour:3'],
+  'welcome-undo': ['home=protected&tour=undo', 'tour:1'],
   whatsnew: ['home=protected&whatsnew=1', 'news'],
   locked: ['mode=locked&home=frozen'],
   dialog: ['home=protected&screen=settings', 'tab:upkeep,remove'],
@@ -52,6 +55,7 @@ export async function openScreen(browser, base, name, lang, theme, { width = 144
     if (a === 'kill') { await page.locator('#caught [data-act=kill]').click(); await page.waitForTimeout(400); await step(9, 14); }
     if (a === 'tall') { await page.evaluate(() => window.__aba.revealAll()); }
     if (a.startsWith('tour:')) { for (let i = 0; i < +a.slice(5); i++) { await page.locator('#welcome .wl-foot .btn.primary').click(); await page.waitForTimeout(250); } await step(9, 14); }
+    if (a === 'undo') { await page.locator('.r-undo .ud-btns .btn').first().click(); await page.locator('.r-undo .ud-btns .btn.primary').first().waitFor(); await page.waitForTimeout(200); await step(9, 14); }
     if (a === 'news') { await page.waitForSelector('#whatsnew:not([hidden])'); await step(9, 14); }
     if (a === 'remove') { await page.locator('#settings .s-danger .btn.kill').click(); await page.waitForTimeout(200); await step(14, 16); }
   }
@@ -89,7 +93,7 @@ export function overflowCheck(page) {
     // a message key that leaked instead of words ("ns.cap.off")
     const body = document.body.innerText;
     const leaks = body.match(/\b(?:[a-z]+\.){1,3}[a-z][A-Za-z-]+\b/g) || [];
-    for (const l of leaks) if (/^(home|caught|report|ns|tr|bait|cat|pf|upd|doc|wl|wn|disp|hist|chart|prot|learn|trap|canary|tab|btn|ui|frame|state|setup|row|did|moment|event|gist|strip|td|bot|send|flow|files|prog|ev|seen|full|tools|ioc|chk|act|tier|ch|via|rel|dz|tour|time|size|ago|day|knob|preset|held|bye|test|locked|nav|screen|where|addr|tl|todo|path|pat|ex|weekly|push|catch|word|scene)\./.test(l)) out.push({ what: 'key', text: l });
+    for (const l of leaks) if (/^(home|caught|report|ns|tr|bait|cat|pf|upd|doc|wl|wn|disp|hist|chart|prot|learn|trap|canary|tab|btn|ui|frame|state|setup|row|did|moment|event|gist|strip|td|bot|send|flow|files|prog|ev|seen|full|tools|ioc|chk|act|tier|ch|via|rel|dz|tour|time|size|ago|day|knob|preset|held|bye|test|locked|nav|screen|where|addr|tl|todo|path|pat|ex|weekly|push|catch|word|scene|ud)\./.test(l)) out.push({ what: 'key', text: l });
     return out;
   });
 }
