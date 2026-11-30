@@ -33,20 +33,34 @@ type Outcome struct {
 
 // Env is what a restore needs besides the plan.
 type Env struct {
-	Roots []string
 	// Readers: each copy the plan uses, opened (by copy ID).
 	Readers map[string]Reader
 	Bait    func(path string) bool
-	BaitIDs map[string]bool
+	// Person: whose files they are (a Windows SID, a Unix uid): restored
+	// files and folders are theirs.
+	Person string
 	// Unsure: also restore the files that changed while it ran without
 	// looking encrypted.
 	Unsure bool
+	// FloorPercent: the restore needs this much of each disk free after it,
+	// and stops if it falls below (0: FloorPercent).
+	FloorPercent int
 	// Progress, if set, hears about each file.
 	Progress func(done, total int)
 }
 
+// freeSpace is diskFree (tests replace it: this Mac's own disk may be full).
+var freeSpace = diskFree
+
+// ErrNoRoom: the disk would be nearly full (damaged files are kept, so a
+// restore needs room for what it brings back).
+var ErrNoRoom = errors.New("not enough room on the disk: a restore keeps the damaged files, so it needs room for the restored ones too")
+
 // Restore puts back what the plan says, never over anything it didn't
-// expect to find (see docs/ransomware-undo.md, "Conflicts").
+// expect to find (see docs/ransomware-undo.md, "Conflicts"). Each folder it
+// writes in is opened without following a junction or link at it, must be
+// the person's where it's outside their profile, and must be the very
+// folder the plan looked at (its identity, p.Roots).
 func Restore(p *Plan, env Env) Outcome {
 	out := Outcome{Alert: p.Alert, At: time.Now(), Restored: []Done{}, Failed: []Done{}}
 	items := append([]Item(nil), p.Restore...)
@@ -57,9 +71,34 @@ func Restore(p *Plan, env Env) Outcome {
 	if p.Manual {
 		keptAs = "before undo"
 	}
+	floor := env.FloorPercent
+	if floor <= 0 {
+		floor = FloorPercent
+	}
+	fail := func(it Item, err error) { out.Failed = append(out.Failed, Done{Path: it.Path, Err: err.Error()}) }
+	// Room first: what comes back, plus the floor, on each disk.
+	need := map[string]int64{}
+	for _, it := range items {
+		if ri, ok := p.rootFor(it.Path); ok {
+			need[ri.Path] += it.Size
+		}
+	}
+	for root, n := range need {
+		if free, total, err := freeSpace(root); err == nil && free-n < total/100*int64(floor) {
+			for _, it := range items {
+				fail(it, ErrNoRoom)
+			}
+			return out
+		}
+	}
 	roots := map[string]*os.Root{}
+	srcs := map[string]*os.Root{}
+	bad := map[string]error{}
 	defer func() {
 		for _, r := range roots {
+			r.Close()
+		}
+		for _, r := range srcs {
 			r.Close()
 		}
 	}()
@@ -72,27 +111,44 @@ func Restore(p *Plan, env Env) Outcome {
 			if env.Bait != nil && env.Bait(it.Path) {
 				return errors.New("it's one of ABA's baits")
 			}
-			base := rootOf(env.Roots, it.Path)
-			if base == "" {
+			ri, ok := p.rootFor(it.Path)
+			if !ok {
 				return errors.New("it's outside the folders ABA restores")
 			}
-			r := roots[base]
+			if err := bad[ri.Path]; err != nil {
+				return err
+			}
+			r := roots[ri.Path]
 			if r == nil {
 				var err error
-				if r, err = os.OpenRoot(base); err != nil {
+				if r, err = openRoot(ri, env.Person); err != nil {
+					bad[ri.Path] = err
 					return err
 				}
-				roots[base] = r
+				roots[ri.Path] = r
+			}
+			if free, total, err := freeSpace(ri.Path); err == nil && free-it.Size < total/100*int64(floor) {
+				return ErrNoRoom
 			}
 			rd := env.Readers[it.Copy]
 			if rd == nil {
 				return errors.New("its copy isn't open")
 			}
-			rel, err := filepath.Rel(base, it.Path)
+			rel, err := filepath.Rel(ri.Path, it.Path)
 			if err != nil {
 				return err
 			}
-			n, err := restoreOne(r, rel, rd.Path(it.Path), it, keptAs, &d)
+			// The copy's side, rooted too (it can't change, but nothing
+			// in it is followed out of it either).
+			sk := it.Copy + "|" + ri.Path
+			src := srcs[sk]
+			if src == nil {
+				if src, err = os.OpenRoot(rd.Path(ri.Path)); err != nil {
+					return fmt.Errorf("opening the copy: %w", err)
+				}
+				srcs[sk] = src
+			}
+			n, err := restoreOne(r, src, rel, it, keptAs, env.Person, &d)
 			out.Bytes += n
 			return err
 		}()
@@ -109,29 +165,67 @@ func Restore(p *Plan, env Env) Outcome {
 	return out
 }
 
-// rootOf is the longest root path is in.
-func rootOf(roots []string, path string) string {
-	best := ""
-	for _, r := range roots {
-		if within(path, r) && len(r) > len(best) {
+// RootInfo is a folder a plan looked in: its identity then, and whether
+// it's a folder of the person's outside their profile (moved).
+type RootInfo struct {
+	Path  string `json:"path"`
+	ID    string `json:"id"`
+	Moved bool   `json:"moved,omitempty"`
+}
+
+// rootFor is the root path is in (the longest).
+func (p *Plan) rootFor(path string) (RootInfo, bool) {
+	var best RootInfo
+	for _, r := range p.Roots {
+		if within(path, r.Path) && len(r.Path) > len(best.Path) {
 			best = r
 		}
 	}
-	return best
+	return best, best.Path != ""
+}
+
+// openRoot opens a restore root safely (see Restore).
+func openRoot(ri RootInfo, person string) (*os.Root, error) {
+	id, err := checkRoot(ri.Path, person, ri.Moved)
+	if err != nil {
+		return nil, err
+	}
+	if id != ri.ID {
+		return nil, fmt.Errorf("%s %w", ri.Path, ErrRootMoved)
+	}
+	r, err := os.OpenRoot(ri.Path)
+	if err != nil {
+		return nil, err
+	}
+	// The folder the root holds is the one that was checked (not something
+	// swapped in between the look and the open).
+	f, err := r.Open(".")
+	if err == nil {
+		id, err = openID(f)
+		f.Close()
+	}
+	if err != nil || id != ri.ID {
+		r.Close()
+		return nil, fmt.Errorf("%s %w", ri.Path, ErrRootMoved)
+	}
+	return r, nil
 }
 
 // ErrChanged: the file changed again after the plan was made.
 var ErrChanged = errors.New("it changed again since the preview: left as it is (make a new preview)")
 
-func restoreOne(r *os.Root, rel, src string, it Item, keptAs string, d *Done) (int64, error) {
-	if src == "" {
-		return 0, errors.New("it isn't in the copy")
-	}
-	sm, err := statMeta(src)
+func restoreOne(r, src *os.Root, rel string, it Item, keptAs, person string, d *Done) (int64, error) {
+	in, err := src.OpenFile(rel, os.O_RDONLY|oNoFollow, 0)
 	if err != nil {
 		return 0, fmt.Errorf("reading the copy: %w", err)
 	}
-	if !sm.Regular || sm.Skip != "" {
+	defer in.Close()
+	sfi, err := in.Stat()
+	if err != nil {
+		return 0, fmt.Errorf("reading the copy: %w", err)
+	}
+	sm := metaOf(sfi)
+	if !sfi.Mode().IsRegular() || sm.Skip != "" {
 		return 0, errors.New("in the copy, it isn't a plain file")
 	}
 	// What's there now must be what the plan saw.
@@ -156,21 +250,24 @@ func restoreOne(r *os.Root, rel, src string, it Item, keptAs string, d *Done) (i
 	}
 	dir, name := filepath.Split(rel)
 	dir = filepath.Clean(dir)
-	if err := makeDirs(r, dir, filepath.Dir(src)); err != nil {
+	if err := makeDirs(r, src, dir, person); err != nil {
 		return 0, fmt.Errorf("making its folder again: %w", err)
 	}
-	// Into a temporary file next to it first.
-	in, err := openRead(src)
+	dh, err := openDirIn(r, dir)
 	if err != nil {
-		return 0, fmt.Errorf("reading the copy: %w", err)
+		return 0, err
 	}
-	defer in.Close()
-	tmp := filepath.Join(dir, "."+name+".aba-restore")
-	for i := 2; ; i++ {
-		if _, err := r.Lstat(tmp); errors.Is(err, fs.ErrNotExist) {
-			break
+	defer dh.Close()
+	// Into a temporary file next to it first.
+	tmp := ""
+	for i := 1; i < 1000 && tmp == ""; i++ {
+		t := filepath.Join(dir, fmt.Sprintf(".%s.aba-restore-%d", name, i))
+		if _, err := r.Lstat(t); errors.Is(err, fs.ErrNotExist) {
+			tmp = t
 		}
-		tmp = filepath.Join(dir, fmt.Sprintf(".%s.aba-restore-%d", name, i))
+	}
+	if tmp == "" {
+		return 0, errors.New("no free name for a temporary file next to it")
 	}
 	out, err := r.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -184,7 +281,7 @@ func restoreOne(r *os.Root, rel, src string, it Item, keptAs string, d *Done) (i
 		err = out.Sync()
 	}
 	if err == nil {
-		err = sameAs(out, in, sm)
+		err = sameAs(out, in, person)
 	}
 	if cerr := out.Close(); err == nil {
 		err = cerr
@@ -196,10 +293,16 @@ func restoreOne(r *os.Root, rel, src string, it Item, keptAs string, d *Done) (i
 		r.Remove(tmp)
 		return 0, err
 	}
-	// The damaged one out of the way, kept.
+	// The damaged one out of the way, kept: a rename that never replaces.
 	if replace {
-		kept := freeName(r, dir, name, keptAs)
-		if err := r.Rename(rel, kept); err != nil {
+		f, err := r.OpenFile(rel, os.O_RDONLY|oNoFollow, 0)
+		if err != nil {
+			r.Remove(tmp)
+			return 0, err
+		}
+		kept, err := keepAside(r, dh, f, dir, name, keptAs)
+		f.Close()
+		if err != nil {
 			r.Remove(tmp)
 			if inUse(err) {
 				return 0, errors.New("a program still has it open (the frozen one? End it with Kill it, then restore again)")
@@ -208,56 +311,125 @@ func restoreOne(r *os.Root, rel, src string, it Item, keptAs string, d *Done) (i
 		}
 		d.Kept = filepath.Join(filepath.Dir(d.Path), filepath.Base(kept))
 	}
-	// Then into place, never over anything: a hard link fails if the name
-	// is taken (a rename would replace it).
+	// Then into place, never over anything: a hard link (or, on a disk
+	// without them, a rename that doesn't replace) fails if the name is
+	// taken, and the restored one comes back next to it instead.
 	final := rel
-	if err := r.Link(tmp, final); err != nil {
+	if err := place(r, dh, tmp, final); err != nil {
 		if !errors.Is(err, fs.ErrExist) {
-			// A disk without hard links (FAT): rename, after a last look.
-			if _, lerr := r.Lstat(final); errors.Is(lerr, fs.ErrNotExist) {
-				if rerr := r.Rename(tmp, final); rerr == nil {
-					return n, nil
-				}
-			}
+			r.Remove(tmp)
+			return 0, err
 		}
-		final = freeName(r, dir, name, "restored")
-		if err := r.Link(tmp, final); err != nil {
-			if rerr := r.Rename(tmp, final); rerr != nil {
+		for i := 1; ; i++ {
+			nf, ferr := freeName(r, dir, name, "restored", i)
+			if ferr != nil {
 				r.Remove(tmp)
-				return 0, rerr
+				return 0, ferr
 			}
-			d.As = filepath.Join(filepath.Dir(d.Path), filepath.Base(final))
-			return n, nil
+			err = place(r, dh, tmp, nf)
+			if err == nil {
+				final = nf
+				d.As = filepath.Join(filepath.Dir(d.Path), filepath.Base(nf))
+				break
+			}
+			if !errors.Is(err, fs.ErrExist) {
+				r.Remove(tmp)
+				return 0, err
+			}
+			i = max(i, nfIndex(nf))
 		}
-		d.As = filepath.Join(filepath.Dir(d.Path), filepath.Base(final))
 	}
 	r.Remove(tmp)
+	if sm.Attrs != 0 {
+		if f, err := r.OpenFile(final, os.O_RDONLY|oNoFollow, 0); err == nil {
+			setAttrs(f, sm.Attrs)
+			f.Close()
+		}
+	}
 	return n, nil
 }
 
+// place puts tmp at final in the same folder, never over anything: a hard
+// link, or where the disk has none, a rename that doesn't replace.
+func place(r *os.Root, dh *os.File, tmp, final string) error {
+	err := r.Link(tmp, final)
+	if err == nil || errors.Is(err, fs.ErrExist) {
+		if err == nil {
+			return nil
+		}
+		return fs.ErrExist
+	}
+	f, ferr := r.OpenFile(tmp, os.O_RDONLY|oNoFollow, 0)
+	if ferr != nil {
+		return ferr
+	}
+	defer f.Close()
+	return renameExcl(dh, f, filepath.Base(final))
+}
+
+// keepAside renames f (rel in dir) to the first free "name (what).ext".
+func keepAside(r *os.Root, dh, f *os.File, dir, name, what string) (string, error) {
+	for i := 1; ; i++ {
+		k, err := freeName(r, dir, name, what, i)
+		if err != nil {
+			return "", err
+		}
+		err = renameExcl(dh, f, filepath.Base(k))
+		if err == nil {
+			return k, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+		i = max(i, nfIndex(k))
+	}
+}
+
+// nfIndex is the number freeName put in p (1 for none).
+func nfIndex(p string) int {
+	b := filepath.Base(p)
+	j := strings.LastIndex(b, ")")
+	k := strings.LastIndex(b[:max(j, 0)], " ")
+	if j < 0 || k < 0 {
+		return 1
+	}
+	n := 0
+	for _, c := range b[k+1 : j] {
+		if c < '0' || c > '9' {
+			return 1
+		}
+		n = n*10 + int(c-'0')
+	}
+	return max(n, 1)
+}
+
+// ErrNoName: every "(what 2)" up to 999 is taken.
+var ErrNoName = errors.New("no free name next to it (999 are taken)")
+
 // freeName is "name (what).ext" in dir, or "name (what 2).ext" and so on:
-// the first that isn't taken.
-func freeName(r *os.Root, dir, name, what string) string {
+// the first from the from-th on that isn't taken.
+func freeName(r *os.Root, dir, name, what string, from int) (string, error) {
 	ext := filepath.Ext(name)
 	stem := strings.TrimSuffix(name, ext)
 	if stem == "" { // ".profile"
 		stem, ext = name, ""
 	}
-	for i := 1; ; i++ {
+	for i := from; i <= 999; i++ {
 		tag := what
 		if i > 1 {
 			tag = fmt.Sprintf("%s %d", what, i)
 		}
 		p := filepath.Join(dir, fmt.Sprintf("%s (%s)%s", stem, tag, ext))
-		if _, err := r.Lstat(p); errors.Is(err, fs.ErrNotExist) || i > 999 {
-			return p
+		if _, err := r.Lstat(p); errors.Is(err, fs.ErrNotExist) {
+			return p, nil
 		}
 	}
+	return "", ErrNoName
 }
 
-// makeDirs makes the folders of dir that are gone, each as its copy was
-// (owner, permissions): src is the copy's version of dir.
-func makeDirs(r *os.Root, dir, src string) error {
+// makeDirs makes the folders of dir that are gone, each the person's, with
+// its copy's permissions (src is the copy's root).
+func makeDirs(r, src *os.Root, dir, person string) error {
 	if dir == "." || dir == "" {
 		return nil
 	}
@@ -271,22 +443,21 @@ func makeDirs(r *os.Root, dir, src string) error {
 	if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if err := makeDirs(r, filepath.Dir(dir), filepath.Dir(src)); err != nil {
+	if err := makeDirs(r, src, filepath.Dir(dir), person); err != nil {
 		return err
 	}
 	if err := r.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return err
 	}
-	d, err := r.Open(dir)
+	d, err := openDirIn(r, dir)
 	if err != nil {
 		return err
 	}
 	defer d.Close()
-	s, err := openDir(src)
+	s, err := openDirIn(src, dir)
 	if err != nil {
 		return nil // made; its details stay the defaults
 	}
 	defer s.Close()
-	sm, _ := statMeta(src)
-	return sameAs(d, s, sm)
+	return sameAs(d, s, person)
 }

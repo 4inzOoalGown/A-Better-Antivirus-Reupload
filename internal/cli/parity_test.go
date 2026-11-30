@@ -50,7 +50,7 @@ func TestAppCommandsParse(t *testing.T) {
 		{"netshield", "", "on", "on"}, {"netshield-list", "adult", "on", "on"}, {"netshield-allow", "", "example.com", "example.com"},
 		{"netshield-unallow", "", "example.com", "example.com"}, {"netshield-pause", "", "60", "60"}, {"netshield-update", "", "", ""}, {"netshield-forget", "", "", ""},
 		{"undo", "", "on", ""}, {"undo", "", "off", ""}, {"undo-now", "", "", ""}, {"undo-every", "", "8", ""}, {"undo-keep", "", "1", ""}, {"undo-cap", "", "20", ""},
-		{"undo-preview", id, "", id}, {"undo-restore", id, "", id}, {"undo-restore", id, "unsure", id},
+		{"undo-preview", id, "", id}, {"undo-restore", id, strings.Repeat("ab", 32), id}, {"undo-restore", id, strings.Repeat("ab", 32) + ",unsure", id},
 	}
 	for _, c := range cases {
 		inv, err := appapi.Prepare(c.kind, c.id, c.arg, ex)

@@ -251,7 +251,8 @@ export function createReport(app) {
     if (!ok) return;
     U.busy = 'restore'; U.step = ''; update(A, true);
     const stop = app.watchProgress(evs => { const st = evs.filter(e => e.event === 'step'); U.step = st.length ? st[st.length - 1].text : ''; update(A, true); });
-    const r = await app.bridge.act('undo-restore', a.id, unsure ? 'unsure' : '');
+    // (the preview's digest: ABA restores only if a fresh look finds the same)
+    const r = await app.bridge.act('undo-restore', a.id, p.digest + (unsure ? ',unsure' : ''));
     stop(); U.busy = '';
     U.out = r.details && Array.isArray(r.details.restored) ? r.details : null;
     toast(U.out ? (U.out.failed.length ? `Restored ${plural(U.out.restored.length, 'file')}; ${U.out.failed.length} couldn’t be.` : `Restored ${plural(U.out.restored.length, 'file')}.`)

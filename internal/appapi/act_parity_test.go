@@ -29,6 +29,9 @@ type ParityCase struct {
 
 const alertID = "20261127-140207-7f3a"
 
+// digest is a plan's (undo.Plan.Digest).
+const digest = "9f2c64b8a1d0e7f3c5b2a4d6e8f0a1c3b5d7e9f1a2c4b6d8e0f2a4c6b8d0e2f4"
+
 // ParityCases are the good cases.
 var ParityCases = []ParityCase{
 	{"alert-json", alertID, "", []string{"alerts", "json", "--json", "--yes", "--", alertID}, ""},
@@ -84,8 +87,8 @@ var ParityCases = []ParityCase{
 	{"undo-keep", "", "7", []string{"undo", "set", "--keep=7d", "--json", "--yes"}, ""},
 	{"undo-cap", "", "15", []string{"undo", "set", "--cap=15", "--json", "--yes"}, ""},
 	{"undo-preview", alertID, "", []string{"undo", "preview", "--json", "--yes", "--", alertID}, ""},
-	{"undo-restore", alertID, "", []string{"undo", "restore", "--json", "--yes", "--", alertID}, ""},
-	{"undo-restore", alertID, "unsure", []string{"undo", "restore", "--unsure", "--json", "--yes", "--", alertID}, ""},
+	{"undo-restore", alertID, digest, []string{"undo", "restore", "--plan=" + digest, "--json", "--yes", "--", alertID}, ""},
+	{"undo-restore", alertID, digest + ",unsure", []string{"undo", "restore", "--plan=" + digest, "--unsure", "--json", "--yes", "--", alertID}, ""},
 }
 
 // windowsPaths: the cases here are Windows' paths, whatever this system is.
@@ -133,6 +136,8 @@ func TestParityRefused(t *testing.T) {
 		{"undo-every", "", "4h"}, {"undo-keep", "", "30"}, {"undo-cap", "", "50"}, {"undo-cap", "", "--cap=10"},
 		{"undo-preview", "", ""}, {"undo-preview", "20261127-140207-0000", ""}, {"undo-preview", alertID, "x"},
 		{"undo-restore", alertID, "all"}, {"undo-restore", "../x", ""}, {"undo-restore", alertID, "--path=C:\\Windows"},
+		{"undo-restore", alertID, ""}, {"undo-restore", alertID, "unsure"}, {"undo-restore", alertID, digest + ",all"}, {"undo-restore", alertID, digest + " --from=x"},
+		{"undo-restore", alertID, strings.ToUpper(digest)}, {"undo-restore", alertID, digest[:63]},
 		// learning
 		{"learn-days", "", ""}, {"learn-days", "", "-1"}, {"learn-days", "", "31"}, {"learn-days", "", "07"}, {"learn-days", "", "3 "},
 		{"learn-days", "", "3d"}, {"learn-days", "x", "3"}, {"learn-days", "", "+3"},

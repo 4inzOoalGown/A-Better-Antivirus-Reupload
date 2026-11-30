@@ -2,6 +2,9 @@ package undo
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -25,6 +28,8 @@ type Meta struct {
 	// Skip: never read or written by a restore (a link, a junction, a
 	// cloud-only file, a system file), and why.
 	Skip string
+	// Attrs: Windows' file attributes (0 elsewhere).
+	Attrs uint32
 	// ID is the file's identity (paths.FileID's form: Windows' volume serial
 	// and file index; device and inode elsewhere), from the listing.
 	ID string
@@ -96,6 +101,13 @@ type Plan struct {
 	Skipped []Item   `json:"skipped"`
 	Counts  Counts   `json:"counts"`
 	Notes   []string `json:"notes"`
+	// Roots: the folders it looked in, each with its identity then: a
+	// restore writes only into those very folders.
+	Roots []RootInfo `json:"roots"`
+	// Digest sums up what a restore would do (the copies, the folders and
+	// every file in Restore and Unsure): a restore made from the preview
+	// passes it, and is refused if a fresh plan differs.
+	Digest string `json:"digest"`
 	// Truncated: the lists hold the first MaxListed of each; the counts are
 	// complete. Incomplete: the scan stopped at MaxScan entries.
 	Truncated  bool `json:"truncated,omitempty"`
@@ -122,8 +134,13 @@ const (
 // Input is what a plan is made from.
 type Input struct {
 	Roots []string
-	Skip  func(path string) bool // outside the scope (apps' data)
-	Bait  func(path string) bool // ABA's bait: never read or written
+	// Person: whose folders they are (Windows SID, Unix uid); Moved: a root
+	// that's a folder of theirs outside their profile (Documents on D:\),
+	// which must be theirs (see checkRoot).
+	Person string
+	Moved  func(root string) bool
+	Skip   func(path string) bool // outside the scope (apps' data)
+	Bait   func(path string) bool // ABA's bait: never read or written
 	// BaitIDs: the files that are baits whatever they're called now (a bait
 	// renamed or moved by the attack, a hard link to one): never read or
 	// written either. Filled in by MakePlan from Bait and FormerIDs.
@@ -159,8 +176,13 @@ func MakePlan(in Input, p *Plan) {
 	if in.List == nil {
 		in.List = listDir
 	}
+	pl0 := &rooted{roots: map[string]*os.Root{}}
+	defer pl0.close()
 	if in.Peek == nil {
-		in.Peek = peek
+		in.Peek = pl0.peek
+	}
+	if in.Moved == nil {
+		in.Moved = func(string) bool { return false }
 	}
 	if in.Skip == nil {
 		in.Skip = func(string) bool { return false }
@@ -178,13 +200,26 @@ func MakePlan(in Input, p *Plan) {
 	if p.Notes == nil {
 		p.Notes = []string{}
 	}
+	p.Roots = []RootInfo{}
 	pl := &planner{in: in, plan: p, end: in.To.Add(Grace)}
 	seen := map[string]bool{}
 	for _, root := range in.Roots {
+		// A root that's a junction or link, or a moved one that isn't the
+		// person's, isn't looked in (nor restored into).
+		ri := RootInfo{Path: root, Moved: in.Moved(root)}
+		id, err := checkRoot(root, in.Person, ri.Moved)
+		if err != nil {
+			p.Notes = append(p.Notes, "Not looked in: "+err.Error())
+			continue
+		}
+		ri.ID = id
 		cp, rd := in.Open(root)
 		if rd == nil {
 			continue
 		}
+		p.Roots = append(p.Roots, ri)
+		pl0.add(ri, in.Person)
+		pl0.addCopy(rd.Path(root))
 		if !seen[cp.ID] {
 			seen[cp.ID] = true
 			p.Copies = append(p.Copies, cp)
@@ -196,6 +231,81 @@ func MakePlan(in Input, p *Plan) {
 	for _, l := range [][]Item{p.Restore, p.Unsure, p.Kept, p.New, p.Skipped} {
 		sort.Slice(l, func(i, j int) bool { return strings.ToLower(l[i].Path) < strings.ToLower(l[j].Path) })
 	}
+	p.Digest = p.digest()
+}
+
+// digest sums up what a restore of p would do.
+func (p *Plan) digest() string {
+	var ids []string
+	for _, c := range p.Copies {
+		ids = append(ids, c.ID)
+	}
+	b, _ := json.Marshal(struct {
+		Copies  []string
+		Roots   []RootInfo
+		Restore []Item
+		Unsure  []Item
+		Counts  Counts
+	}{ids, p.Roots, p.Restore, p.Unsure, p.Counts})
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}
+
+// rooted reads files under the plan's folders and copies through os.Root,
+// so a folder swapped for a junction or link after the listing isn't
+// followed out of them.
+type rooted struct {
+	roots map[string]*os.Root
+}
+
+func (r *rooted) add(ri RootInfo, person string) {
+	if rt, err := openRoot(ri, person); err == nil {
+		r.roots[ri.Path] = rt
+	}
+}
+
+func (r *rooted) addCopy(path string) {
+	if _, ok := r.roots[path]; ok || path == "" {
+		return
+	}
+	if rt, err := os.OpenRoot(path); err == nil {
+		r.roots[path] = rt
+	}
+}
+
+func (r *rooted) close() {
+	for _, rt := range r.roots {
+		rt.Close()
+	}
+}
+
+// peek reads the first bytes of path, through the root it's under (and
+// not at all if it's under none).
+func (r *rooted) peek(path string) ([]byte, error) {
+	best := ""
+	for base := range r.roots {
+		if within(path, base) && len(base) > len(best) {
+			best = base
+		}
+	}
+	if best == "" {
+		return nil, errors.New("outside the folders looked in")
+	}
+	rel, err := filepath.Rel(best, path)
+	if err != nil {
+		return nil, err
+	}
+	f, err := r.roots[best].OpenFile(rel, os.O_RDONLY|oNoFollow, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b := make([]byte, PeekSize)
+	n, err := io.ReadFull(f, b)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	return b[:n], nil
 }
 
 // baitIDs adds the identity of each bait in root, as the copy and the

@@ -188,7 +188,8 @@
         if (Q.has('hostile')) p.restore[0].path = 'C:\\Users\\sam\\Desktop\\<img src=x onerror=alert(7)>.docx';
         if (Q.has('nothing')) { p.restore = []; p.unsure = []; p.new = []; p.counts = { restore: 0, bytes: 0, unsure: 0, kept: 0, new: 0, skipped: 0 }; }
         undoPlans[id] = p; return { ok: true, message: '', details: p }; }
-      case 'undo-restore': { const p = undoPlans[id]; if (!a || !p) break; progress = { running: true, kind, events: [] }; step('Restored 0 of ' + p.counts.restore + ' files'); await wait(900);
+      case 'undo-restore': { const p = undoPlans[id]; if (!a || !p) break; const [dg, extra] = String(arg).split(',');
+        if (dg !== p.digest) return { ok: false, message: 'Your files changed since the preview, so nothing was restored: look again.' }; arg = extra || ''; progress = { running: true, kind, events: [] }; step('Restored 0 of ' + p.counts.restore + ' files'); await wait(900);
         progress.running = false; const items = arg === 'unsure' ? p.restore.concat(p.unsure) : p.restore;
         a.undo.restored = snap.now; return { ok: true, message: `Restored ${items.length} file(s).`, details: { alert: id, at: snap.now, restored: items.map(i => ({ path: i.path, kept: i.kind === 'damaged' ? i.path.replace(/(\.[^.\\]+)?$/, ' (damaged copy)$1') : undefined })), failed: [], bytes: p.counts.bytes, record: 'C:\\ProgramData\\FileAccessMonitor\\undo\\restore-' + id + '.json' } }; }
       case 'uninstall': await wait(2500); uninstalled = true; return { ok: true, message: arg === 'purge' ? 'ABA is removed, and its history with it.' : 'ABA is removed. Your alert history is kept.' };

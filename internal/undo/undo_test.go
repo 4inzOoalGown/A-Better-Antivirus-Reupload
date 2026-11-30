@@ -3,8 +3,11 @@ package undo
 import (
 	"bytes"
 	"crypto/rand"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +17,8 @@ import (
 
 // t0 is ahead of the clock: files a test writes get their change time now,
 // before t0, so the times a test sets are the ones that count.
+func init() { freeSpace = func(string) (int64, int64, error) { return 900 << 30, 1000 << 30, nil } }
+
 var t0 = time.Now().Add(2 * time.Hour).Truncate(time.Second)
 
 func cp(id string, at time.Time) config.UndoCopy {
@@ -250,7 +255,7 @@ func TestPlanAndRestore(t *testing.T) {
 		}
 	}
 
-	out := Restore(&p, Env{Roots: []string{l.live}, Readers: map[string]Reader{"copy1": dirReader{l.live, l.copy}}, Bait: isBait})
+	out := Restore(&p, Env{Readers: map[string]Reader{"copy1": dirReader{l.live, l.copy}}, Bait: isBait})
 	if len(out.Failed) != 0 || len(out.Restored) != 3 {
 		t.Fatalf("outcome %+v", out)
 	}
@@ -293,7 +298,7 @@ func TestPlanAndRestore(t *testing.T) {
 	if len(p2.Restore) != 0 {
 		t.Errorf("second plan restores %v", kinds(p2.Restore))
 	}
-	out = Restore(&p2, Env{Roots: []string{l.live}, Readers: map[string]Reader{"copy1": dirReader{l.live, l.copy}}, Unsure: true})
+	out = Restore(&p2, Env{Readers: map[string]Reader{"copy1": dirReader{l.live, l.copy}}, Unsure: true})
 	if len(out.Restored) != 1 {
 		t.Fatalf("unsure restore %+v", out)
 	}
@@ -321,7 +326,7 @@ func TestRestoreNeverOverwrites(t *testing.T) {
 	// Meanwhile: you saved a new x.txt, and y.txt changed again.
 	l.put(l.live, "Docs/x.txt", []byte("brand new"), time.Now())
 	l.put(l.live, "Docs/y.txt", []byte("changed again"), time.Now())
-	out := Restore(&p, Env{Roots: []string{l.live}, Readers: map[string]Reader{"copy1": dirReader{l.live, l.copy}}})
+	out := Restore(&p, Env{Readers: map[string]Reader{"copy1": dirReader{l.live, l.copy}}})
 	if b, _ := os.ReadFile(filepath.Join(l.live, "Docs/x.txt")); string(b) != "brand new" {
 		t.Errorf("x.txt overwritten: %q", b)
 	}
@@ -354,7 +359,7 @@ func TestRestoreStaysInside(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(l.live, "Docs")); err != nil {
 		t.Skip("no symlinks here:", err)
 	}
-	Restore(&p, Env{Roots: []string{l.live}, Readers: map[string]Reader{"copy1": dirReader{l.live, l.copy}}})
+	Restore(&p, Env{Readers: map[string]Reader{"copy1": dirReader{l.live, l.copy}}})
 	if ents, _ := os.ReadDir(outside); len(ents) != 0 {
 		t.Fatalf("wrote outside the user folder: %v", ents)
 	}
@@ -373,7 +378,7 @@ func TestManualPlan(t *testing.T) {
 	if got := kinds(p.Restore); len(got) != 1 || got["a.txt"] != KindDiffers {
 		t.Fatalf("manual %v", got)
 	}
-	out := Restore(&p, Env{Roots: []string{l.live}, Readers: map[string]Reader{"copy1": dirReader{l.live, l.copy}}})
+	out := Restore(&p, Env{Readers: map[string]Reader{"copy1": dirReader{l.live, l.copy}}})
 	if len(out.Restored) != 1 || !strings.HasSuffix(out.Restored[0].Kept, "a (before undo).txt") {
 		t.Fatalf("manual restore %+v", out)
 	}
@@ -409,15 +414,52 @@ func TestNames(t *testing.T) {
 	d := t.TempDir()
 	r, _ := os.OpenRoot(d)
 	defer r.Close()
-	if got := freeName(r, ".", "report.docx", "damaged copy"); got != "report (damaged copy).docx" {
+	name := func(n, what string) string { s, _ := freeName(r, ".", n, what, 1); return s }
+	if got := name("report.docx", "damaged copy"); got != "report (damaged copy).docx" {
 		t.Error(got)
 	}
 	os.WriteFile(filepath.Join(d, "report (damaged copy).docx"), nil, 0o644)
-	if got := freeName(r, ".", "report.docx", "damaged copy"); got != "report (damaged copy 2).docx" {
+	if got := name("report.docx", "damaged copy"); got != "report (damaged copy 2).docx" {
 		t.Error(got)
 	}
-	if got := freeName(r, ".", ".profile", "restored"); got != ".profile (restored)" {
+	if got := name(".profile", "restored"); got != ".profile (restored)" {
 		t.Error(got)
+	}
+	// Past 999 taken: an error, never a name that's taken.
+	os.WriteFile(filepath.Join(d, "x (k).txt"), nil, 0o644)
+	for i := 2; i <= 999; i++ {
+		os.WriteFile(filepath.Join(d, "x (k "+strconv.Itoa(i)+").txt"), nil, 0o644)
+	}
+	if got, err := freeName(r, ".", "x.txt", "k", 1); err != ErrNoName {
+		t.Errorf("999 taken: %q %v", got, err)
+	}
+	if nfIndex("a (restored 12).txt") != 12 || nfIndex("a (restored).txt") != 1 {
+		t.Error("nfIndex")
+	}
+}
+
+// renameExcl never replaces: the name taken is an error.
+func TestRenameExcl(t *testing.T) {
+	d := t.TempDir()
+	os.WriteFile(filepath.Join(d, "a"), []byte("a"), 0o644)
+	os.WriteFile(filepath.Join(d, "b"), []byte("b"), 0o644)
+	r, _ := os.OpenRoot(d)
+	defer r.Close()
+	dh, _ := openDirIn(r, ".")
+	defer dh.Close()
+	f, _ := r.Open("a")
+	if err := renameExcl(dh, f, "b"); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("over b: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(d, "b")); string(b) != "b" {
+		t.Fatal("b was replaced")
+	}
+	if err := renameExcl(dh, f, "c"); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if b, _ := os.ReadFile(filepath.Join(d, "c")); string(b) != "a" {
+		t.Fatal("not renamed")
 	}
 }
 
@@ -465,5 +507,56 @@ func TestRenamedBaitIsLeftAlone(t *testing.T) {
 	}
 	if got := kinds(p.Restore); got["a.txt"] != KindDamaged {
 		t.Fatalf("restore %v", got)
+	}
+}
+
+// No room for what comes back plus the floor: nothing is restored.
+func TestRestoreNeedsRoom(t *testing.T) {
+	l := newLab(t)
+	l.both("Docs/x.txt", []byte("original"), l.from.Add(-time.Hour))
+	os.Remove(filepath.Join(l.live, "Docs/x.txt"))
+	l.dirTime(l.live, "Docs", l.from.Add(5*time.Second))
+	var p Plan
+	MakePlan(l.input(nil), &p)
+	old := freeSpace
+	defer func() { freeSpace = old }()
+	freeSpace = func(string) (int64, int64, error) { return 99 << 30, 1000 << 30, nil } // 9.9 % free
+	out := Restore(&p, Env{Readers: map[string]Reader{"copy1": dirReader{l.live, l.copy}}})
+	if len(out.Restored) != 0 || len(out.Failed) != 1 || out.Failed[0].Err != ErrNoRoom.Error() {
+		t.Fatalf("%+v", out)
+	}
+}
+
+// A root swapped for a link (or another folder) after the preview: nothing
+// is written there.
+func TestRestoreRootSwapped(t *testing.T) {
+	l := newLab(t)
+	l.both("Docs/x.txt", []byte("original"), l.from.Add(-time.Hour))
+	os.Remove(filepath.Join(l.live, "Docs/x.txt"))
+	l.dirTime(l.live, "Docs", l.from.Add(5*time.Second))
+	var p Plan
+	MakePlan(l.input(nil), &p)
+	if len(p.Restore) != 1 || len(p.Roots) != 1 || p.Roots[0].ID == "" || p.Digest == "" {
+		t.Fatalf("plan %+v", p)
+	}
+	elsewhere := filepath.Join(filepath.Dir(l.live), "elsewhere")
+	os.MkdirAll(filepath.Join(elsewhere, "Docs"), 0o755)
+	os.Rename(l.live, l.live+".old")
+	if err := os.Symlink(elsewhere, l.live); err != nil {
+		t.Skip(err)
+	}
+	out := Restore(&p, Env{Readers: map[string]Reader{"copy1": dirReader{l.live + ".old", l.copy}}})
+	if len(out.Restored) != 0 || len(out.Failed) != 1 || !strings.Contains(out.Failed[0].Err, "link") {
+		t.Fatalf("%+v", out)
+	}
+	if ents, _ := os.ReadDir(filepath.Join(elsewhere, "Docs")); len(ents) != 0 {
+		t.Fatal("wrote through the link")
+	}
+	// Another real folder in its place: not the one the preview looked at.
+	os.Remove(l.live)
+	os.MkdirAll(filepath.Join(l.live, "Docs"), 0o755)
+	out = Restore(&p, Env{Readers: map[string]Reader{"copy1": dirReader{l.live + ".old", l.copy}}})
+	if len(out.Failed) != 1 || !strings.Contains(out.Failed[0].Err, "isn't the folder the preview looked at") {
+		t.Fatalf("%+v", out)
 	}
 }

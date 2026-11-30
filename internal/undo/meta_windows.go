@@ -21,6 +21,10 @@ var skipTop = []string{"AppData"}
 
 const MaxKeep = 0
 
+// oNoFollow: Windows has none (os.Root keeps every open inside its folder;
+// links and junctions at a root are refused by checkRoot).
+const oNoFollow = 0
+
 // listBuf is the buffer a folder is listed through.
 var listBuf = 16 << 10
 
@@ -105,6 +109,7 @@ func listDir(dir string) ([]Meta, error) {
 					Size:   int64(binary.LittleEndian.Uint64(e[40:])),
 					Dir:    attrs&windows.FILE_ATTRIBUTE_DIRECTORY != 0,
 					Skip:   skipWhy(attrs),
+					Attrs:  attrs,
 				}
 				if fid := binary.LittleEndian.Uint64(e[96:]); fid != 0 && serial != 0 {
 					m.ID = fmt.Sprintf("%08x%08x%08x", serial, uint32(fid>>32), uint32(fid))
@@ -133,6 +138,7 @@ func metaOf(fi fs.FileInfo) Meta {
 	m := Meta{Name: fi.Name(), Dir: fi.IsDir(), Regular: fi.Mode().IsRegular(), Size: fi.Size(), Mod: fi.ModTime()}
 	if d, ok := fi.Sys().(*syscall.Win32FileAttributeData); ok {
 		m.Skip = skipWhy(d.FileAttributes)
+		m.Attrs = d.FileAttributes
 		m.Birth = time.Unix(0, d.CreationTime.Nanoseconds())
 		if d.FileAttributes&attrReparse != 0 {
 			m.Regular = false
