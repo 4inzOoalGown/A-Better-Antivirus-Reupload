@@ -249,7 +249,8 @@ begin
   Result := OnlyChars(S, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_', 64);
 end;
 
-// ParseVersion reads vX.Y.Z or vX.Y.Z-beta.N (the only forms releases use).
+// ParseVersion reads vX.Y.Z or vX.Y.Z-beta.N (the only forms releases use),
+// numbers without leading zeros.
 // D is N for a beta and ReleaseRank for the release itself, so a beta comes
 // before its release (docs/beta.md). Anything else, like a development
 // build, can't be compared.
@@ -274,6 +275,8 @@ begin
     Delete(Pre, 1, 5);
     if not OnlyChars(Pre, '0123456789', 6) then
       Exit;
+    if Copy(Pre, 1, 1) = '0' then
+      Exit;
     D := StrToIntDef(Pre, 0);
     if D < 1 then
       Exit;
@@ -291,6 +294,8 @@ begin
       Part := S;
     end;
     if not OnlyChars(Part, '0123456789', 6) then
+      Exit;
+    if (Length(Part) > 1) and (Copy(Part, 1, 1) = '0') then
       Exit;
     N := StrToIntDef(Part, -1);
     if N < 0 then

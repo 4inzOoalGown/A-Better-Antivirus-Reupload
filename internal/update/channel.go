@@ -46,11 +46,14 @@ type Version struct {
 	Beta int
 }
 
-// ParseVersion reads vX.Y.Z or vX.Y.Z-beta.N (N from 1). The "v" may be
-// left out; nothing else is allowed.
+// ParseVersion reads vX.Y.Z or vX.Y.Z-beta.N (N from 1): the "v" is
+// required and numbers have no leading zeros. Nothing else is allowed.
 func ParseVersion(v string) (Version, bool) {
 	var out Version
-	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	v, ok := strings.CutPrefix(strings.TrimSpace(v), "v")
+	if !ok {
+		return out, false
+	}
 	if core, pre, ok := strings.Cut(v, "-"); ok {
 		n, ok := strings.CutPrefix(pre, "beta.")
 		if !ok || !plainNumber(n) || n == "0" {
@@ -72,9 +75,10 @@ func ParseVersion(v string) (Version, bool) {
 	return out, true
 }
 
-// plainNumber: digits only, at most 6 (no sign, no spaces, no overflow).
+// plainNumber: digits only, at most 6, no leading zero (no sign, no
+// spaces, no overflow, one way to write each number).
 func plainNumber(s string) bool {
-	return s != "" && len(s) <= 6 && strings.Trim(s, "0123456789") == ""
+	return s != "" && len(s) <= 6 && strings.Trim(s, "0123456789") == "" && (s == "0" || s[0] != '0')
 }
 
 // Compare orders versions: -1, 0 or 1. A beta comes before its release.
@@ -106,6 +110,18 @@ func IsBeta(tag string) bool { v, ok := ParseVersion(tag); return ok && v.Beta >
 // IsStable reports whether tag is a release version (vX.Y.Z).
 func IsStable(tag string) bool { v, ok := ParseVersion(tag); return ok && v.Beta == 0 }
 
+// Allowed reports whether a PC on channel may install release r: a
+// release it accepts at all, and a beta only on the beta channel.
+func Allowed(channel string, r *Release) error {
+	if err := consistent(r); err != nil {
+		return err
+	}
+	if IsBeta(r.Tag) && Channel(channel) != Beta {
+		return fmt.Errorf("refusing %s: a beta, and this PC is on the stable channel", r.Tag)
+	}
+	return nil
+}
+
 // consistent: a release the updater may take at all. Not a draft; a
 // release version published as a release, a beta published as a
 // pre-release. A beta tag published as a release (it would be everyone's
@@ -133,8 +149,29 @@ func offers(channel string, r *Release) bool {
 	return IsStable(r.Tag) || Channel(channel) == Beta
 }
 
+// complete: r has this system's program and its signed checksum list. A
+// release still being published (the Linux and macOS files come last), or
+// a beta made without this system's files, isn't one this PC can take.
+func complete(r *Release) bool {
+	for _, name := range []string{AssetName(r.Tag), sumsName, sumsName + ".sig"} {
+		if _, ok := r.asset(name); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// listPage and maxList: how many releases the beta channel reads, and how
+// big that list may be. GitHub lists every file of each release (about
+// 60 KB a release with all systems' files), far over maxSmall.
+const (
+	listPage = 20
+	maxList  = 8 << 20
+)
+
 // Find asks GitHub for the newest release channel offers: on stable the
-// "Latest" release, on beta the newest of the releases and betas.
+// "Latest" release, on beta the newest of the releases and betas (of the
+// last listPage) that has this system's files.
 func Find(ctx context.Context, channel string) (*Release, error) {
 	if Channel(channel) == Stable {
 		r, err := Latest(ctx)
@@ -146,7 +183,7 @@ func Find(ctx context.Context, channel string) (*Release, error) {
 		}
 		return r, nil
 	}
-	b, err := get(ctx, ReleasesAPI+"?per_page=50", maxSmall)
+	b, err := get(ctx, ReleasesAPI+"?per_page="+strconv.Itoa(listPage), maxList)
 	if err != nil {
 		return nil, fmt.Errorf("check for updates: %w", err)
 	}
@@ -161,13 +198,14 @@ func Find(ctx context.Context, channel string) (*Release, error) {
 	return best, nil
 }
 
-// Newest picks the newest release channel offers from list (nil if none).
+// Newest picks the newest release channel offers from list that has this
+// system's files (nil if none).
 func Newest(channel string, list []Release) *Release {
 	var best *Release
 	var bestV Version
 	for i := range list {
 		r := &list[i]
-		if !offers(channel, r) {
+		if !offers(channel, r) || !complete(r) {
 			continue
 		}
 		v, _ := ParseVersion(r.Tag)

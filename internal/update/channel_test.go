@@ -3,10 +3,12 @@ package update
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -16,7 +18,6 @@ import (
 func TestParseVersion(t *testing.T) {
 	good := map[string]Version{
 		"v0.11.0":         {Core: [3]int{0, 11, 0}},
-		"0.11.0":          {Core: [3]int{0, 11, 0}},
 		" v1.2.3 ":        {Core: [3]int{1, 2, 3}},
 		"v0.11.0-beta.1":  {Core: [3]int{0, 11, 0}, Beta: 1},
 		"v0.11.0-beta.12": {Core: [3]int{0, 11, 0}, Beta: 12},
@@ -28,7 +29,8 @@ func TestParseVersion(t *testing.T) {
 	}
 	for _, s := range []string{"", "dev", "ci-abc123", "v1.2", "v1.2.3.4", "v1.2.3-rc1", "v1.2.3-beta", "v1.2.3-beta.0",
 		"v1.2.3-beta.x", "v1.2.3-beta.1.2", "v1.2.3-BETA.1", "v1.2.3-beta.-1", "v1.2.3+meta", "v-1.2.3", "v1.+2.3",
-		"pre-0.8.0-1", "beta-0.11.0-1", "v1.2.3-beta.1-beta.2", "v9999999.0.0"} {
+		"pre-0.8.0-1", "beta-0.11.0-1", "v1.2.3-beta.1-beta.2", "v9999999.0.0",
+		"0.11.0", "v01.2.3", "v1.02.3", "v1.2.03", "v1.2.3-beta.01", "V1.2.3"} {
 		if v, ok := ParseVersion(s); ok {
 			t.Errorf("ParseVersion(%q) = %v, want refused", s, v)
 		}
@@ -93,6 +95,14 @@ func TestChannel(t *testing.T) {
 	}
 }
 
+// withFiles gives r this system's program and the signed checksum list,
+// as a fully published release has.
+func withFiles(r Release) Release {
+	r.Assets = append(r.Assets, Asset{Name: AssetName(r.Tag)}, Asset{Name: sumsName}, Asset{Name: sumsName + ".sig"})
+	return r
+}
+
+// loadListing reads the fixture, every entry with this system's files.
 func loadListing(t *testing.T) []Release {
 	t.Helper()
 	b, err := os.ReadFile("testdata/releases.json")
@@ -102,6 +112,9 @@ func loadListing(t *testing.T) []Release {
 	var list []Release
 	if err := json.Unmarshal(b, &list); err != nil {
 		t.Fatal(err)
+	}
+	for i := range list {
+		list[i] = withFiles(list[i])
 	}
 	return list
 }
@@ -117,12 +130,47 @@ func TestNewestPerChannel(t *testing.T) {
 		t.Errorf("stable: %v", r)
 	}
 	// The release ships: beta PCs move to it.
-	shipped := append([]Release{{Tag: "v0.11.0"}}, list...)
+	shipped := append([]Release{withFiles(Release{Tag: "v0.11.0"})}, list...)
 	if r := Newest(Beta, shipped); r == nil || r.Tag != "v0.11.0" {
 		t.Errorf("beta after the release: %v", r)
 	}
-	if Newest(Beta, nil) != nil || Newest(Beta, []Release{{Tag: "v1.0.0", Draft: true}}) != nil {
+	if Newest(Beta, nil) != nil || Newest(Beta, []Release{withFiles(Release{Tag: "v1.0.0", Draft: true})}) != nil {
 		t.Error("something out of nothing")
+	}
+	// The newest beta without this system's files (made without them, or
+	// still being published): the next one that has them.
+	partial := append([]Release{{Tag: "v0.11.0-beta.11", Prerelease: true, Assets: []Asset{{Name: sumsName}, {Name: sumsName + ".sig"}}}}, list...)
+	if r := Newest(Beta, partial); r == nil || r.Tag != "v0.11.0-beta.10" {
+		t.Errorf("beta without this system's files: %v", r)
+	}
+	unsigned := append([]Release{{Tag: "v0.11.0-beta.11", Prerelease: true, Assets: []Asset{{Name: AssetName("v0.11.0-beta.11")}, {Name: sumsName}}}}, list...)
+	if r := Newest(Beta, unsigned); r == nil || r.Tag != "v0.11.0-beta.10" {
+		t.Errorf("beta without a signature: %v", r)
+	}
+}
+
+// GitHub lists every file of every release: with apps for three systems
+// that's about 60 KB a release, over a megabyte for 20 of them.
+func TestFindReadsABigList(t *testing.T) {
+	var list []Release
+	for i := 20; i > 0; i-- {
+		r := withFiles(Release{Tag: fmt.Sprintf("v0.%d.0", i+10)})
+		if i == 20 {
+			r = withFiles(Release{Tag: "v0.30.0-beta.1", Prerelease: true})
+		}
+		for j := 0; j < 120; j++ {
+			r.Assets = append(r.Assets, Asset{Name: fmt.Sprintf("aba-app_%s_other_%03d", r.Tag, j),
+				URL: "https://github.com/vulnix0x4/a-better-antivirus/releases/download/" + r.Tag + "/" + strings.Repeat("x", 400), Size: 15 << 20})
+		}
+		list = append(list, r)
+	}
+	b, _ := json.Marshal(list)
+	if len(b) < 1<<20 || len(b) > maxList {
+		t.Fatalf("the list is %d bytes; want over 1 MiB and under maxList", len(b))
+	}
+	serveListing(t, list, Release{Tag: "v0.30.0"})
+	if r, err := Find(context.Background(), Beta); err != nil || r.Tag != "v0.30.0-beta.1" {
+		t.Errorf("beta: %v %v", r, err)
 	}
 }
 
@@ -153,8 +201,8 @@ func serveListing(t *testing.T, list []Release, latest Release) {
 	t.Cleanup(func() { API, ReleasesAPI, TrustedHosts, client = oldAPI, oldRel, oldHosts, oldClient })
 	mux := http.NewServeMux()
 	mux.HandleFunc("/releases", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("per_page") == "" {
-			http.Error(w, "no page size", http.StatusBadRequest)
+		if r.URL.Query().Get("per_page") != strconv.Itoa(listPage) {
+			http.Error(w, "unexpected page size", http.StatusBadRequest)
 			return
 		}
 		json.NewEncoder(w).Encode(list)
@@ -190,7 +238,7 @@ func TestFind(t *testing.T) {
 		t.Errorf("stable took %s", r.Tag)
 	}
 	// Nothing a beta PC may take.
-	serveListing(t, []Release{{Tag: "v1.0.0-rc1", Prerelease: true}}, Release{})
+	serveListing(t, []Release{withFiles(Release{Tag: "v1.0.0-rc1", Prerelease: true})}, Release{})
 	if _, err := Find(ctx, Beta); err == nil {
 		t.Error("beta found something in a list with nothing to take")
 	}
@@ -203,7 +251,7 @@ func TestDownloadBeta(t *testing.T) {
 	exe := AssetName(tag)
 	list := []byte("pool.example.org\n")
 	_, rel := fakeRelease(t, tag, true, map[string][]byte{exe: []byte("beta program"), minertrap.PoolsFileName: list}, "")
-	out, err := Download(context.Background(), rel, t.TempDir())
+	out, err := Download(context.Background(), rel, t.TempDir(), Beta)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,9 +262,13 @@ func TestDownloadBeta(t *testing.T) {
 	if got, err := Pools(context.Background(), tag); err != nil || string(got) != string(list) {
 		t.Errorf("Pools of a beta: %q %v", got, err)
 	}
+	// Not on a stable PC, whatever offered it.
+	if _, err := Download(context.Background(), rel, t.TempDir(), Stable); err == nil || !strings.Contains(err.Error(), "stable channel") {
+		t.Errorf("a stable PC took a beta: %v", err)
+	}
 	// The same release not marked as a pre-release: nobody takes it.
 	rel.Prerelease = false
-	if _, err := Download(context.Background(), rel, t.TempDir()); err == nil || !strings.Contains(err.Error(), "pre-release") {
+	if _, err := Download(context.Background(), rel, t.TempDir(), Beta); err == nil || !strings.Contains(err.Error(), "pre-release") {
 		t.Errorf("a beta published as a release was taken: %v", err)
 	}
 }
@@ -227,7 +279,7 @@ func TestDownloadBetaRefusesBadSignatureOrHash(t *testing.T) {
 	for _, tamper := range []string{sumsName, sumsName + ".sig", exe} {
 		_, rel := fakeRelease(t, tag, true, map[string][]byte{exe: []byte("beta program")}, tamper)
 		dir := t.TempDir()
-		_, err := Download(context.Background(), rel, dir)
+		_, err := Download(context.Background(), rel, dir, Beta)
 		if err == nil {
 			t.Errorf("tampered %s: installed", tamper)
 			continue

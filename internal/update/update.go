@@ -136,10 +136,12 @@ func Updatable(current string) bool { _, ok := ParseVersion(current); return ok 
 // PoolsBeside(the exe's path), and so does the desktop app (AppAssetName),
 // to AppBeside, unless it was left out of this install on purpose: Apply
 // installs them together.
-func Download(ctx context.Context, r *Release, dir string) (string, error) {
-	// Which channel offered it is Find's business; a release no channel
-	// takes (a draft, a beta published as a release) is refused here too.
-	if err := consistent(r); err != nil {
+//
+// channel is the PC's update channel: Find chose r for it, and Download
+// checks again (a beta only on the beta channel; never a draft, or a beta
+// published as a release).
+func Download(ctx context.Context, r *Release, dir, channel string) (string, error) {
+	if err := Allowed(channel, r); err != nil {
 		return "", err
 	}
 	name := AssetName(r.Tag)

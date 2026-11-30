@@ -76,7 +76,7 @@ func TestDownloadBringsThePoolList(t *testing.T) {
 	list := []byte("pool.example.org\n")
 	_, rel := fakeReleases(t, map[string][]byte{exe: []byte("new program"), minertrap.PoolsFileName: list}, "")
 	dir := t.TempDir()
-	out, err := Download(context.Background(), rel, dir)
+	out, err := Download(context.Background(), rel, dir, Stable)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestDownloadRefusesATamperedPoolList(t *testing.T) {
 	exe := AssetName("v9.9.9")
 	_, rel := fakeReleases(t, map[string][]byte{exe: []byte("new program"), minertrap.PoolsFileName: []byte("pool.example.org\n")}, minertrap.PoolsFileName)
 	dir := t.TempDir()
-	if _, err := Download(context.Background(), rel, dir); err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
+	if _, err := Download(context.Background(), rel, dir, Stable); err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
 		t.Errorf("a list that isn't the signed one was taken: %v", err)
 	}
 	if _, err := Pools(context.Background(), "v9.9.9"); err == nil {
@@ -115,7 +115,7 @@ func TestDownloadWithoutAPoolList(t *testing.T) {
 	// Releases from before the list was a file of its own.
 	exe := AssetName("v9.9.9")
 	_, rel := fakeReleases(t, map[string][]byte{exe: []byte("new program")}, "")
-	out, err := Download(context.Background(), rel, t.TempDir())
+	out, err := Download(context.Background(), rel, t.TempDir(), Stable)
 	if err != nil {
 		t.Fatal(err)
 	}

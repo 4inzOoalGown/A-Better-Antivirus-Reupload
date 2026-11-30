@@ -66,7 +66,10 @@ Only what you set up, and the update check:
 - phone alerts, if you turn them on (to ntfy, Discord, Pushover or your email server);
 - canary tokens, if you turn them on (your email goes to canarytokens.org so it can warn you);
 - NetShield's block lists, if NetShield is on (downloaded from HaGeZi's lists on GitHub);
-- with automatic updates on, a check with GitHub about once a day.
+- with automatic updates on, a check with GitHub about once a day;
+- if the install is missing the miner trap's list of mining pools or the desktop app (an older version updated
+  itself, or ABA was set up from the bare program), ABA fetches its own version's copy from its GitHub release and
+  checks it against the release signature, then stops asking.
 
 No telemetry, no accounts, no usage statistics. Alerts and reports stay on your PC.
 

@@ -116,7 +116,7 @@ func (s *server) checkForUpdate(ctx context.Context) {
 		return
 	}
 	s.log.Printf("update: %s is available on %s (running %s); downloading", rel.Tag, channel, Version)
-	exe, err := update.Download(ctx, rel, update.Dir())
+	exe, err := update.Download(ctx, rel, update.Dir(), channel)
 	if err != nil {
 		s.log.Printf("update: %v", err)
 		recordUpdate(rel.Tag, "not installed: "+err.Error())
