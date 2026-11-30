@@ -393,7 +393,7 @@ async function startFull(info) {
     S.alertId = ''; for (const w of (sn ? sn.waiting : [])) S.presented.add(w.id);
     // (the window was reloaded for another language: back where that was picked)
     let back = ''; try { back = sessionStorage.getItem('aba.back') || ''; sessionStorage.removeItem('aba.back'); } catch { /* none */ }
-    if (back === 'settings:display' && !want) { info.welcome = false; S.newsOwed = false; await go('settings', { tab: 'display' }); }
+    if (back === 'settings:display' && (!want || want === 'settings')) { info.welcome = false; S.newsOwed = false; await go('settings', { tab: 'display' }); }
     else await go(want && want !== 'caught' && want !== 'report' ? want : 'home');
   }
 
