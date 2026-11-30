@@ -45,9 +45,8 @@ for (const l of fs.readdirSync(path.join(FRONTEND, 'vendor/fonts'))) if (l.start
 fs.copyFileSync(path.join(FRONTEND, 'vendor/three/LICENSE'), path.join(OUT, 'LICENSE-three.txt'));
 fs.writeFileSync(path.join(OUT, 'style.css'), (await esbuild.transform(css, { loader: 'css', minify: true })).code);
 fs.writeFileSync(path.join(OUT, 'demo.css'), [
-  '/* The website demo: no window buttons, and nothing to drag. */',
+  '/* The website demo: no window buttons. (No overscroll-behavior: the page must scroll through the frame.) */',
   '#wc{display:none!important}',
-  'html,body{overscroll-behavior:none}',
   '',
 ].join('\n'));
 

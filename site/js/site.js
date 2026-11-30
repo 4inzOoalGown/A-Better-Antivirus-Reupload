@@ -140,7 +140,7 @@
     let state = 'idle', raf = 0;
 
     still.src = still.dataset.srcJs; // before it plays: the calm web
-    still.alt = "The ABA app's web of baits, glowing green: every bait armed.";
+    still.alt = "The ABA app's map of baits, all armed (green).";
     card.classList.add('wait'); run.hidden = false;
 
     const say = (text, tone = '') => { status.textContent = text; status.className = 'dp-status' + (tone ? ' ' + tone : ''); };
@@ -180,7 +180,7 @@
       await new Promise(r => setTimeout(r, 1100));
       head.textContent = 'Killed.'; head.classList.add('killed');
       kill.hidden = true; result.hidden = false; state = 'killed';
-      say('Killed. The ice let go, and your baits are armed again.');
+      say('Killed. Your baits are armed again.');
       if (reduced) { still.src = 'media/catch-killed.webp'; video.classList.remove('on'); return; }
       still.src = 'media/catch-frozen.webp'; // (under the video while the next clip loads)
       video.src = 'media/kill.mp4';
