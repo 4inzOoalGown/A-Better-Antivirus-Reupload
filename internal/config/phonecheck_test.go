@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestKeepSecrets(t *testing.T) {
 	old := PhoneConfig{Kind: "email", Email: EmailConfig{Host: "smtp.gmail.com", Port: 587, Username: "sam", Password: "pw", To: "a@b.co"}}
@@ -64,5 +67,55 @@ func TestIgnoreRuleID(t *testing.T) {
 	s.Tricks, s.Baits = false, nil
 	if r.ID() == s.ID() {
 		t.Fatal("baits don't change the ID")
+	}
+}
+
+func TestNtfyOverPlainHTTPOnlyOnYourOwnNetwork(t *testing.T) {
+	for server, ok := range map[string]bool{
+		"https://ntfy.sh":            true,
+		"https://ntfy.example.com":   true,
+		"http://ntfy.sh":             false,
+		"http://ntfy.example.com":    false,
+		"http://8.8.8.8":             false,
+		"http://134744072":           false, // 8.8.8.8 to some resolvers
+		"http://0x08080808":          false,
+		"http://localhost":           true,
+		"http://localhost:8080":      true,
+		"http://127.0.0.1:2586":      true,
+		"http://192.168.1.20":        true,
+		"http://10.0.0.5:80":         true,
+		"http://172.16.4.4":          true,
+		"http://172.32.4.4":          false,
+		"http://169.254.10.10":       true,
+		"http://nas":                 true,
+		"http://nas.local":           true,
+		"http://ntfy.home.arpa":      true,
+		"http://ntfy.lan":            true,
+		"http://ntfy.internal:8080":  true,
+		"http://ntfy.local.evil.com": false,
+	} {
+		p := PhoneConfig{Kind: "ntfy", Ntfy: NtfyConfig{Server: server, Topic: "abc123"}}
+		if err := p.Check(true); (err == nil) != ok {
+			t.Errorf("%s: %v, want ok=%v", server, err, ok)
+		}
+	}
+}
+
+// A setting from before the http rule is reported (doctor, the app), not
+// silently dropped.
+func TestSendProblem(t *testing.T) {
+	bad := PhoneConfig{Kind: "ntfy", Ntfy: NtfyConfig{Server: "http://ntfy.example.com/", Topic: "abc123"}}
+	if p := bad.SendProblem(); !strings.Contains(p, "https://") {
+		t.Errorf("public http ntfy: %q", p)
+	}
+	for _, ok := range []PhoneConfig{
+		{Kind: "ntfy", Ntfy: NtfyConfig{Topic: "abc123"}},
+		{Kind: "ntfy", Ntfy: NtfyConfig{Server: "http://nas.local", Topic: "abc123"}},
+		{Kind: "ntfy", Ntfy: NtfyConfig{Server: "https://ntfy.example.com", Topic: "abc123"}},
+		{Kind: "discord"},
+	} {
+		if p := ok.SendProblem(); p != "" {
+			t.Errorf("%+v: %q", ok, p)
+		}
 	}
 }

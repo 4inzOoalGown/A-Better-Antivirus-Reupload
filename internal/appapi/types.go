@@ -125,11 +125,12 @@ type PresetView struct {
 
 // Traps are the traps' cards on Home.
 type Traps struct {
-	Baits     int        `json:"baits"`
-	Instant   bool       `json:"instant"`
-	Recorder  bool       `json:"recorder"`
-	Clipboard Switchable `json:"clipboard"`
-	Miners    Switchable `json:"miners"`
+	Baits     int              `json:"baits"`
+	Instant   bool             `json:"instant"`
+	Recorder  bool             `json:"recorder"`
+	Clipboard Switchable       `json:"clipboard"`
+	Miners    Switchable       `json:"miners"`
+	NetShield NetShieldSummary `json:"netshield"`
 }
 
 // Switchable is a trap that may not exist on this system.
@@ -584,6 +585,7 @@ type Settings struct {
 	Recorder  bool           `json:"recorder"`
 	Clipboard Switchable     `json:"clipboard"`
 	Miners    Switchable     `json:"miners"`
+	NetShield NetShieldView  `json:"netshield"`
 	Phone     Phone          `json:"phone"`
 	Update    UpdateView     `json:"update"`
 	Learning  bool           `json:"learning"`
@@ -663,6 +665,9 @@ type Phone struct {
 	Discord  *PhoneDiscord  `json:"discord,omitempty"`
 	Pushover *PhonePushover `json:"pushover,omitempty"`
 	Email    *PhoneEmail    `json:"email,omitempty"`
+	// Problem: why alerts aren't sent as set up ("" when nothing stops
+	// them), e.g. an ntfy server on plain http:// over the internet.
+	Problem string `json:"problem,omitempty"`
 }
 
 // PhoneNtfy is ntfy's settings.

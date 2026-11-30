@@ -78,6 +78,7 @@ Optional flags (first install only; an existing install keeps its settings):
 | `/AUTOUPDATE=0` | Don't update automatically (`1`, the default, does) |
 | `/CLIPPERS=1` | Detect clippers with the clipboard bait (`0` or not given: off) |
 | `/MINERS=1` | Detect hidden crypto miners with the miner trap (`0` or not given: off) |
+| `/NETSHIELD=malware,ads` | Block sites with NetShield: lists separated by commas (`malware`, `ads`, `telemetry`, `adult`, `gambling`, `social`, `piracy`, `bypass`), or `default`, `all`, `off` (not given: off) |
 | `/PRESET=alert\|balanced\|strict` | Response preset (default `balanced`) |
 | `/LEARNING=3` | Days of learning mode; only changes something with `strict` (default `0`) |
 | `/CANARYEMAIL=me@example.com` | Create canary tokens that email this address |
@@ -138,7 +139,7 @@ ABA catches infostealers by **what they do**, not by recognising the file, so it
 ```
 
 - **Instant freeze** (on by default, `aba instant on|off`): ABA holds an exclusive *opportunistic lock* on every bait so Windows tells it the moment one is opened. If the opener is suspicious, ABA freezes it right away — typically ~0.1 s after the open (72–151 ms in CI) — instead of waiting for the event log. To stay safe, it only acts on ordinary non-admin programs running as you (never system processes or ABA itself), and if it can't pinpoint the opener with certainty it doesn't guess.
-- **Event-log backup** uses Windows' own file auditing (an NTFS audit rule on each bait, read through the Security event log). No kernel driver, no background scanning, no CPU use while idle. Malware running as you can neither see nor remove the audit rules, and can't read ABA's files to find out where the baits are.
+- **Event-log backup** uses Windows' own file auditing (an NTFS audit rule on each bait, read through the Security event log). No kernel driver, no background scanning, next to no CPU use while idle. Malware running as you can neither see nor remove the audit rules, and can't read ABA's files to find out where the baits are.
 
 <details>
 <summary><b>Under the hood: oplocks, non-blocking opens, execute-only mappings and hard links</b></summary>
@@ -288,9 +289,20 @@ With the miner trap on, those pools' names lead to a fake pool on this PC. A pro
 - **What it can't catch:** a miner that connects to a pool by its IP address, to a private pool or proxy, or through its own encrypted DNS. Those still need Defender. While the service isn't running, the pools' names lead nowhere.
 - `aba miners test` lets a harmless fake miner try it: it looks up a real pool's name and logs in, and connects only once the name has led to the fake pool. Setup asks whether to turn the trap on (recommended, unless you mine yourself). `aba miners on|off` changes it; turning it off or uninstalling removes the rule at once.
 
+## NetShield (Windows, Linux)
+
+NetShield blocks harmful sites for every program on the PC, not only browsers: malware, phishing and scam sites and ads and trackers to start with, and, if you switch them on, device telemetry, adult sites, gambling, social media, piracy sites and the services that let programs skip it (public encrypted DNS, free VPNs). It adds to Defender's SmartScreen, which checks what Edge opens and what you run.
+
+- **How:** every name lookup goes through a small resolver in ABA's service, which answers names on the lists you picked with "nowhere" (`0.0.0.0`) and passes every other question to the DNS servers you already use. The lists are [HaGeZi's DNS blocklists](https://github.com/hagezi/dns-blocklists) (GPL-3.0), downloaded by each PC once a day over HTTPS and checked before use (a list that shrinks or grows wildly, or would block Windows Update or GitHub, is refused and the last good copy stays). Windows Update, activation, sign-in, Defender, "am I online?" checks, ABA's updates and your phone alerts' servers are never blocked.
+- **Your internet never depends on ABA running.** On Windows the name rule lists your own DNS servers after ABA's, Windows forgets it at every restart, and ABA takes it out before it stops; on Linux, systemd takes ABA's resolved setting out whenever the service stops, however it stopped. Not on macOS yet.
+- **Change it** in the app (Settings › NetShield: a switch per list, unblock a site with one click, pause for an hour) or with `aba netshield on|off|lists|allow <site>|unallow <site>|pause`. Setup asks (malware and ads ticked).
+- **What it can't see:** a browser set to its own encrypted DNS by hand, and programs that use a fixed DNS server or connect by address. Details, mechanism and measurements: [docs/netshield.md](docs/netshield.md).
+
 ## Phone alerts
 
 ntfy (free, no account), Discord webhook, Pushover or email (SMTP with TLS). Secrets are stored DPAPI-encrypted in a file only SYSTEM and Administrators can read. ABA remembers the alert server's IP addresses, so alerts still get out when the PC is isolated and DNS is blocked.
+
+Your phone gets what your PC shows you, from the level you choose (suspicious and critical, by default): anything ABA froze, cut off or popped up about. What the PC only notes quietly (a signed, installed program such as Copilot or Edge reading the password list it sees on your Desktop) stays in `aba alerts` and never goes to the phone, whatever you chose; neither does a program you haven't answered about reading the same bait again within 12 hours.
 
 ## Updates
 
@@ -318,14 +330,14 @@ So a swapped release file, a compromised mirror or a proxy can't get code onto y
 - **Some legit software reads files** (backup, sync, search tools, Edge after it starts). If it's signed, installed software, ABA notes it quietly and doesn't interrupt you; anything else asks, and one click on *It's mine* handles that. Noting such reads quietly also means a stealer hiding inside an installed program that reads one bait and stops there doesn't make a popup; one that goes on to read several apps' data still does. A backup tool that copies your whole AppData looks like a sweep; allow it to read everything with `aba ignore add "<path>" --signer <publisher>` (or *It's mine* on the sweep alert, for signed programs).
 - **`~/.aws/credentials` is read by every AWS SDK** (OpenCode, Claude Code, VS Code, Terraform…), so a *signed* program reading it is only logged. Unsigned programs, script hosts and runtimes still trip it, and the other baits are unaffected.
 - **The autopsy can only say what ABA could see.** The flight recorder sees a program *open* a file, not what it read. It doesn't see a program that reads the disk underneath the file system, reads a shadow copy, or has your browser hand over its data (through its debugging port, or code injected into it): the opener is then the browser. There's no autopsy at all for the browser you're using when it's left running: it reads your real cookies all day, which would look like theft. It only knows the places in its catalog; data kept anywhere else isn't watched. It can't vouch for anything from before it started, or (on Windows and Linux) for a new browser profile folder until its next check, within 5 minutes. A program that had exited by the time ABA looked can't be tied to an open with certainty, and isn't. The network record sees what the program and the programs it started send, not data it handed to another program that was already running (code injected into your browser): "nothing left this PC" means nothing left from them. On Linux and macOS there's no network record, so only the connections still open when it was frozen are known. On macOS, reading a frozen program's memory fails for programs built with Apple's hardened runtime (most stealers aren't).
-- **Low profile, not hidden.** The service and program folder are called "File Access Monitor" so they don't advertise themselves to malware that checks for honeypots, while Windows' Installed apps list and Start menu show it as **A Better Antivirus** so you can always find it.
+- **Low profile, not hidden.** The service and program folder are called "File Access Monitor" so they don't advertise themselves to malware that checks for honeypots, while Windows' Installed apps list and Start menu show it as **A Better Antivirus** so you can always find it, and so do the program's file properties (see [What is famsvc.exe?](#what-is-famsvcexe-file-access-monitor)).
 
 ## What gets changed on your PC
 
 | What | Where | Undone by uninstall |
 |---|---|---|
 | Program | `C:\Program Files\File Access Monitor` | ✓ |
-| Service | `FileAccessMonitor` (LocalSystem, auto-start) | ✓ |
+| Service | `FileAccessMonitor`, shown as "File Access Monitor", runs `famsvc.exe` (a copy of `aba.exe`; LocalSystem, auto-start) | ✓ |
 | Data, alerts, logs | `C:\ProgramData\FileAccessMonitor` (admins only; a status summary in `public\`) | alerts kept unless `--purge` |
 | Audit policy | "Audit File System: Success" | ✓ restored to what it was |
 | Flight recorder | an audit rule (read data, files directly in the folder only) on the folders holding your real browser profiles, wallets and keys; listed in ABA's state | ✓ only that rule is removed |
@@ -338,6 +350,22 @@ So a swapped release file, a compromised mirror or a proxy can't get code onto y
 | PATH | adds the program folder | ✓ |
 
 **What goes over the network:** phone alerts you set up; if you opt in, canary token creation (your email is sent to canarytokens.org); and with automatic updates on, a daily request to `api.github.com` for the latest release. Nothing else, no telemetry.
+
+## Common questions
+
+### Does ABA slow down my PC?
+
+No, not the way traditional antivirus does. ABA has no kernel driver, doesn't scan your files and doesn't inspect every file your programs open. It puts out a few dozen bait files and lets the operating system watch just those: on Windows, its own file auditing (an NTFS audit rule on each bait) and an opportunistic lock on each bait, both built into Windows; on Linux, fanotify marks; on macOS, Apple's eslogger. A program that never touches a bait never meets ABA. While nothing touches one, the service mostly waits: in a 10-minute idle test on a Windows 11 virtual machine it used about 0.4% of one processor core and 70 MB of memory, flight recorder and network record included. When a bait is opened, ABA checks that one program (its signature, where it runs from), which takes milliseconds. The optional network record measured well under a tenth of a percent of one processor core during browsing, downloads and a 100 MB upload, and the flight recorder only notes who opens your real browser and wallet files. On macOS, eslogger reports every file opened on the Mac and ABA picks out the baits, which costs a little more on a busy Mac. The desktop app's animated 3D view uses some processor and graphics while its window is open; close it and ABA keeps protecting you without it.
+
+### What is famsvc.exe ("File Access Monitor")?
+
+It's ABA's background service, not malware. `famsvc.exe` is an identical copy of `aba.exe` that Windows runs as the service **File Access Monitor** (`FileAccessMonitor`), as LocalSystem, from `C:\Program Files\File Access Monitor\famsvc.exe`. The neutral name is on purpose: a stealer listing services doesn't see "antivirus" there, while Installed apps and the Start menu show ABA by name. To check yours:
+
+- Right-click it, **Properties → Details**: product name *A Better Antivirus*, original file name `aba.exe`, the version, and this project's address.
+- `aba doctor` names the service and the exact program it runs, and says so if that was ever changed.
+- Releases aren't code-signed, so compare its SHA-256 with the release's `SHA256SUMS.txt` (the line for `aba_<version>_windows_amd64.exe`, or `arm64`): `(Get-FileHash "C:\Program Files\File Access Monitor\famsvc.exe").Hash`. That list itself carries ABA's release signature, which the updater checks.
+
+On macOS the same service is the launchd daemon `com.fileaccessmonitor.service`, running `famsvc` inside `/Library/Application Support/File Access Monitor/File Access Monitor.app` (the name you switch on under Full Disk Access). On Linux it's the systemd unit `file-access-monitor.service`, running `/usr/local/lib/file-access-monitor/famsvc`. `sudo aba doctor` shows both, and `/usr/local/bin/aba` is a link to that same program.
 
 ## Linux and macOS (early)
 
@@ -360,11 +388,13 @@ The script downloads the latest release for your machine, checks that its checks
 
 - **What works:** the kernel (**fanotify**) stops a program inside its `open()` of a bait until ABA has judged it, so a stealer is frozen before it reads a byte; hard links and renamed copies are recognised. Freezing in a **cgroup v2** group only root controls, so the program's user can't thaw it. Cutting a frozen program off the internet, and in Strict mode isolating the machine, with **nftables** (ABA's phone alerts still get out). Linux has no code signatures, so ABA goes by **who installed the program** (a package: `dpkg`, `rpm`, `pacman`, `apk`, snap or system flatpak, in folders only root can write) and **what started it**: `cat` typed in your terminal is a warning, the same `cat` run by a script from a download is a stealer. Desktop popups with the same choices as on Windows, a deleted or replaced bait put back within a second (naming who did it), trust for a scheduled backup pinned to its exact command, a fake profile inside your real Firefox and Chromium-based browsers, a **systemd** service, automatic updates, and `aba uninstall [--purge]`. The flight recorder and the autopsy, as on Windows, with fanotify folder marks (not yet the network record: the autopsy can't say whether anything left).
 - **Not there yet:** secrets are kept in a file only root can read, not encrypted with a machine key; without nftables (iptables-only systems) ABA still freezes, but can't cut the internet, and says so.
+- **SELinux** (Fedora, RHEL, CentOS Stream): setup labels ABA's program folder `bin_t`, so that systemd runs the service as an ordinary service (with a `semanage fcontext` rule when `semanage` is installed; `sudo aba uninstall` removes it). Tested on Fedora 45 (enforcing) and Ubuntu 24.04 and 26.04 (AppArmor needs nothing). `sudo aba doctor` shows the label and the service's domain.
 
 ## Building
 
 ```
 go test ./...
+go run ./scripts/winres                 # Windows icons, manifest and file properties (made, not kept in git)
 go build -o dist/aba.exe ./cmd/aba
 ```
 

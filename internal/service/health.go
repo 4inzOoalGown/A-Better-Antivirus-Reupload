@@ -228,6 +228,7 @@ func (s *server) healthCheck(startup bool) {
 		s.baitsChanged(checked) // a repaired bait is a new file
 		s.syncRecorder(checked) // new browser profiles, a wallet installed…
 	}
+	s.watchHealth(add)
 	s.recorderHealth(add)
 	add("Baits", ok == total, fmt.Sprintf("%d of %d healthy", ok, total))
 	if cfg.InstantFreeze {
@@ -243,7 +244,7 @@ func (s *server) healthCheck(startup bool) {
 	if cfg.CleanRecent {
 		st, _ := config.LoadState()
 		if st != nil {
-			if removed := baits.CleanRecent(cfg.User.RoamingAppData, baits.Index(st)); len(removed) > 0 {
+			if removed := baits.CleanRecent(cfg.User, baits.Index(st)); len(removed) > 0 {
 				s.log.Printf("removed %d Recent-files shortcut(s) to baits", len(removed))
 			}
 		}
@@ -259,6 +260,9 @@ func (s *server) healthCheck(startup bool) {
 	}
 	if cfg.MinerTrap {
 		s.minerHealth(add)
+	}
+	if cfg.NetShield.On {
+		s.netShieldHealth(add)
 	}
 
 	config.UpdateState(func(st *config.State) error {

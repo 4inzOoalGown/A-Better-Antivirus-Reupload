@@ -68,6 +68,15 @@ const (
 	ActClipboardKey  = "clipboard-key"
 	ActMinersTest    = "miners-test"
 	ActUninstall     = "uninstall"
+
+	// NetShield (docs/netshield.md).
+	ActNetShield        = "netshield"         // arg on/off
+	ActNetShieldList    = "netshield-list"    // id: a list (category), arg on/off
+	ActNetShieldAllow   = "netshield-allow"   // arg: a site
+	ActNetShieldUnallow = "netshield-unallow" // arg: a site
+	ActNetShieldPause   = "netshield-pause"   // arg: minutes (1-1440) or off
+	ActNetShieldUpdate  = "netshield-update"  // fetch the lists now
+	ActNetShieldForget  = "netshield-forget"  // clear the recent blocks
 )
 
 var (
@@ -220,6 +229,8 @@ func timeout(kind string) time.Duration {
 		return 90 * time.Second
 	case ActDoctorFix, ActAutopsyNow, ActUninstall, ActBaitRename:
 		return 5 * time.Minute
+	case ActNetShieldUpdate:
+		return 11 * time.Minute
 	}
 	return 2 * time.Minute
 }

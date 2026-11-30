@@ -40,6 +40,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/vulnix0x4/a-better-antivirus/internal/pehash"
 )
 
 // Machine types in a Windows program's header.
@@ -100,6 +102,9 @@ func run(arch, bin, version, out, script string, preview, app bool) error {
 	what := "aba"
 	if app {
 		what = "aba-app"
+		if err := checkAppDigest(bin, arch); err != nil {
+			return err
+		}
 	}
 	if err := stage(bin, staged(binDir, what, arch), arch, app); err != nil {
 		return err
@@ -126,6 +131,30 @@ func run(arch, bin, version, out, script string, preview, app bool) error {
 		}
 		fmt.Printf("installer: %s  %s\n", sum, filepath.Base(f))
 	}
+	return nil
+}
+
+// checkAppDigest: the app GoReleaser just built is the one whose digest
+// scripts/apphash worked out beforehand and the release's aba.exe carries
+// (ABA_APP_SHA256_<ARCH>). Otherwise every aba.exe of this release would
+// refuse its own app, so the release stops here.
+func checkAppDigest(bin, arch string) error {
+	want := os.Getenv("ABA_APP_SHA256_" + strings.ToUpper(arch))
+	if want == "" {
+		return nil // (a build by hand)
+	}
+	b, err := os.ReadFile(bin)
+	if err != nil {
+		return err
+	}
+	got, err := pehash.Digest(b)
+	if err != nil {
+		return err
+	}
+	if got != want {
+		return fmt.Errorf("the %s app built by GoReleaser (%s) isn't the one scripts/apphash built (%s): the build isn't reproducible, and aba.exe would refuse it", arch, got, want)
+	}
+	fmt.Printf("installer: the %s app matches the digest aba.exe carries\n", arch)
 	return nil
 }
 
@@ -201,6 +230,22 @@ func compile(script, out, binDir, version string, preview bool) error {
 		args = append(args, "/DPreview")
 	} else {
 		args = append(args, "/DBinDir="+binDir)
+		// The SHA-256 of each file Setup carries: it checks its copies against
+		// them before it runs anything (see RunAba in aba.iss).
+		for _, w := range []string{"aba", "aba-app"} {
+			for _, a := range []string{"amd64", "arm64"} {
+				sum, err := sha256File(staged(binDir, w, a))
+				if err != nil {
+					return err
+				}
+				args = append(args, "/DSha256_"+strings.ReplaceAll(w, "-", "_")+"_"+a+"="+sum)
+			}
+		}
+		sum, err := sha256File(filepath.Join(filepath.Dir(script), "..", "internal", "minertrap", "miner-pools.txt"))
+		if err != nil {
+			return err
+		}
+		args = append(args, "/DSha256_pools="+sum)
 	}
 	target := filepath.Join(out, name)
 	if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {

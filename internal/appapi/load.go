@@ -78,7 +78,7 @@ func Load(version string) (*Source, error) {
 	}
 	s := &Source{Version: version, Now: time.Now(), Config: cfg, State: st, Alerts: list,
 		ClipboardSupported: runtime.GOOS == "windows", MinersSupported: runtime.GOOS == "windows",
-		Updatable: Updatable(version), Newer: Newer}
+		Updatable: Updatable(version), Newer: Newer, Shield: LoadShield()}
 	if svc, err := svcctl.Status(); err == nil && svc == svcctl.Running {
 		s.ServiceRunning = true
 	}

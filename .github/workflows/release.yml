@@ -57,6 +57,11 @@ jobs:
           ARTIFACT_SIGNING_ENDPOINT: ${{ vars.ARTIFACT_SIGNING_ENDPOINT }}
           ARTIFACT_SIGNING_ACCOUNT: ${{ vars.ARTIFACT_SIGNING_ACCOUNT }}
           ARTIFACT_SIGNING_PROFILE: ${{ vars.ARTIFACT_SIGNING_PROFILE }}
+      # The desktop app's digests, which every aba.exe build carries (it
+      # installs only its own release's app): scripts/apphash.
+      - name: Work out the app's digests
+        shell: pwsh
+        run: go run ./scripts/apphash -tag "${{ github.ref_name }}" >> $env:GITHUB_ENV
       - uses: goreleaser/goreleaser-action@v7
         with:
           version: "~> v2"

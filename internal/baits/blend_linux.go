@@ -150,6 +150,11 @@ func asOwner(path string, fn func()) error {
 		fn()
 		return nil
 	}
+	return asIDs(uid, gid, path, fn)
+}
+
+// asIDs runs fn with the file rights of user uid and group gid (see asOwner).
+func asIDs(uid, gid uint32, path string, fn func()) error {
 	runtime.LockOSThread()
 	// (Not unlocked if the way back fails: Go then retires the thread instead
 	// of running other work on it.)
