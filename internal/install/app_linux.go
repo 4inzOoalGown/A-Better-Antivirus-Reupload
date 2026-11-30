@@ -65,10 +65,20 @@ func desktopEntry() string {
 		"StartupWMClass=aba-app\n"
 }
 
-// polkitPolicy names what pkexec runs ABA's program for, so its password
+// grantProgram is paths.AppGrantProgram: it takes no arguments and does one
+// thing, ask the service for a ticket for the person pkexec says asked.
+func grantProgram() string {
+	return "#!/bin/sh\n" +
+		"# The ABA app runs this through pkexec (an administrator's password) to get\n" +
+		"# its full view: a one-time ticket from ABA's service for the person who asked.\n" +
+		"exec " + paths.InstalledCLI() + " app grant\n"
+}
+
+// polkitPolicy names the app's grant program for pkexec, so its password
 // prompt says "A Better Antivirus needs an administrator's password"
-// instead of "…to run /usr/local/lib/file-access-monitor/aba app grant…
-// as the super user". Administrators only, every time.
+// instead of "…to run /usr/local/lib/file-access-monitor/aba-grant as the
+// super user". Only that program: pkexec running aba itself, with any
+// arguments, gets polkit's own words. Administrators only, every time.
 func polkitPolicy() string {
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
@@ -78,14 +88,14 @@ func polkitPolicy() string {
   <vendor_url>https://github.com/vulnix0x4/a-better-antivirus</vendor_url>
   <icon_name>aba</icon_name>
   <action id="com.fileaccessmonitor.aba">
-    <description>Open ABA, or answer its alerts</description>
-    <message>A Better Antivirus needs an administrator's password.</message>
+    <description>Open ABA</description>
+    <message>A Better Antivirus needs an administrator's password to open.</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
       <allow_active>auth_admin</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">` + paths.InstalledCLI() + `</annotate>
+    <annotate key="org.freedesktop.policykit.exec.path">` + paths.AppGrantProgram() + `</annotate>
   </action>
 </policyconfig>
 `
@@ -97,13 +107,14 @@ func appInPlace() error {
 	files := []struct {
 		path string
 		data []byte
-	}{{paths.AppIcon(), appIcon}, {paths.AppDesktopEntry(), []byte(desktopEntry())}}
+	}{{paths.AppIcon(), appIcon}, {paths.AppDesktopEntry(), []byte(desktopEntry())}, {paths.AppGrantProgram(), []byte(grantProgram())}}
 	if fi, err := os.Stat(filepath.Dir(paths.PolkitAction())); err == nil && fi.IsDir() {
 		files = append(files, struct {
 			path string
 			data []byte
 		}{paths.PolkitAction(), []byte(polkitPolicy())})
 	}
+	wroteGrant := false
 	for _, f := range files {
 		if err := os.MkdirAll(filepath.Dir(f.path), 0o755); err != nil {
 			return err
@@ -111,12 +122,21 @@ func appInPlace() error {
 		if b, err := os.ReadFile(f.path); err == nil && string(b) == string(f.data) {
 			continue
 		}
+		wroteGrant = wroteGrant || f.path == paths.AppGrantProgram()
 		tmp := f.path + ".new"
 		os.Remove(tmp)
 		if err := os.WriteFile(tmp, f.data, 0o644); err != nil {
 			return err
 		}
 		if err := os.Rename(tmp, f.path); err != nil {
+			return err
+		}
+	}
+	if err := os.Chmod(paths.AppGrantProgram(), 0o755); err != nil {
+		return err
+	}
+	if wroteGrant {
+		if _, err := LabelProgramFiles(); err != nil { // SELinux: a program, like aba
 			return err
 		}
 	}
@@ -139,7 +159,7 @@ func refreshDesktop() {
 func removeApp() error {
 	closeApps()
 	var errs []error
-	for _, p := range []string{paths.InstalledApp(), paths.AppDesktopEntry(), paths.AppIcon(), paths.PolkitAction()} {
+	for _, p := range []string{paths.InstalledApp(), paths.AppGrantProgram(), paths.AppDesktopEntry(), paths.AppIcon(), paths.PolkitAction()} {
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			errs = append(errs, err)
 		}

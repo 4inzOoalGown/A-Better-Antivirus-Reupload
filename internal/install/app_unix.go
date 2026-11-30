@@ -42,7 +42,16 @@ func appSteps(version string) []Step {
 }
 
 func removeAppSteps() []Step {
-	return []Step{{Name: "Removing the ABA app", Soft: true, Run: func() (string, error) { return "", removeApp() }}}
+	return []Step{{Name: "Removing the ABA app", Soft: true, Run: func() (string, error) {
+		err := removeApp()
+		// The service's socket for it (the service is gone by now).
+		dir := paths.AppSocketDir()
+		if fi, e := os.Lstat(filepath.Join(dir, "helper.sock")); e == nil && fi.Mode()&os.ModeSocket != 0 {
+			os.Remove(filepath.Join(dir, "helper.sock"))
+		}
+		os.Remove(dir) // only when empty
+		return "", err
+	}}}
 }
 
 // RefreshApp runs after an update: the launcher entry is put back in step

@@ -18,6 +18,13 @@ type Peer struct {
 	Exe   string // its program
 }
 
+// rootsFile: the program at p is root's and nobody else may change it (the
+// folders it's in are the install's: root's, checked when it's installed).
+func rootsFile(p string) bool {
+	var st unix.Stat_t
+	return unix.Stat(p, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFREG && st.Uid == 0 && st.Mode&0o022 == 0
+}
+
 // writeWithFile sends b with f's descriptor attached.
 func writeWithFile(c *net.UnixConn, b []byte, f *os.File) error {
 	n, oobn, err := c.WriteMsgUnix(b, unix.UnixRights(int(f.Fd())), nil)

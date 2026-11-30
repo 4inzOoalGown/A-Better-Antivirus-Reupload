@@ -413,7 +413,9 @@ func TestOddRequests(t *testing.T) {
 
 func TestTour(t *testing.T) {
 	r := newRig(t)
+	r.mu.Lock()
 	r.left = []string{"phone", "netshield"}
+	r.mu.Unlock()
 	tk := r.mint(501)
 	r.as(app)
 	c := r.client(tk)
@@ -425,11 +427,77 @@ func TestTour(t *testing.T) {
 	if err := c.Get(Request{Op: OpSetupLeft, Left: []string{"netshield", "miners"}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if len(r.left) != 1 || r.left[0] != "netshield" || !r.welcomed {
-		t.Errorf("left %v welcomed %v", r.left, r.welcomed)
+	r.mu.Lock()
+	left, welcomed := r.left, r.welcomed
+	r.mu.Unlock()
+	if len(left) != 1 || left[0] != "netshield" || !welcomed {
+		t.Errorf("left %v welcomed %v", left, welcomed)
 	}
 	in, _ = c.Info()
 	if in.Welcome {
 		t.Error("welcome again")
+	}
+}
+
+func TestSlots(t *testing.T) {
+	r := newRig(t)
+	// One account can't hold more than its share, nor take root's or the
+	// app's.
+	var rel []func()
+	for i := 0; i < perUIDSlots; i++ {
+		f, ok := r.s.admit(Peer{UID: 700, PID: 1000 + i, Start: 1})
+		if !ok {
+			t.Fatalf("slot %d refused", i)
+		}
+		rel = append(rel, f)
+	}
+	if _, ok := r.s.admit(Peer{UID: 700, PID: 2000, Start: 1}); ok {
+		t.Error("one account got more than its share")
+	}
+	for u := uint32(701); u < 701+otherSlots; u++ {
+		if f, ok := r.s.admit(Peer{UID: u, PID: int(u), Start: 1}); ok {
+			rel = append(rel, f)
+		}
+	}
+	if _, ok := r.s.admit(Peer{UID: 999, PID: 3000, Start: 1}); ok {
+		t.Error("past the shared slots")
+	}
+	if f, ok := r.s.admit(root); !ok {
+		t.Error("root refused while others are full")
+	} else {
+		f()
+	}
+	tk := r.mint(501)
+	r.as(app)
+	if in, _ := r.client(tk).Info(); !in.Full {
+		t.Fatal("no grant")
+	}
+	if f, ok := r.s.admit(app); !ok {
+		t.Error("the granted app refused while others are full")
+	} else {
+		f()
+	}
+	for _, f := range rel {
+		f()
+	}
+	if _, ok := r.s.admit(Peer{UID: 700, PID: 2000, Start: 1}); !ok {
+		t.Error("slots not given back")
+	}
+}
+
+func TestSlowRequestDropped(t *testing.T) {
+	r := newRig(t)
+	r.as(other)
+	nc, err := net.Dial("unix", r.s.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nc.Close()
+	nc.SetReadDeadline(time.Now().Add(5 * time.Second))
+	start := time.Now()
+	buf := make([]byte, 512)
+	nc.Read(buf) // nothing sent: the service gives up on it
+	if d := time.Since(start); d > 4*time.Second {
+		t.Errorf("a silent connection was held %v", d)
 	}
 }

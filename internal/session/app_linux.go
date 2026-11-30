@@ -104,24 +104,38 @@ func AppPeople() ([]AppPerson, error) {
 			continue
 		}
 		p := AppPerson{UID: s.UID, Name: u.Username, Home: u.HomeDir, Admin: isAdmin(u)}
-		p.Env = displayEnv(u, s)
+		mine := displayEnv(u, s)
+		if scr, err := trustedScreen(s, s.UID, envOf(mine, "XAUTHORITY")); err == nil {
+			// The screen root vouches for, and only the person's
+			// desktop's own words for the rest (theme, data folders).
+			p.Env = append(withoutDisplay(mine), scr.env...)
+			p.Env = append(p.Env, DisplayPIDEnv+"="+strconv.Itoa(scr.pid))
+			p.Verified = true
+		} else {
+			// Their own word for it: good enough for the locked view (it
+			// needs an administrator's password), never for a ticket.
+			p.Env = mine
+			p.Why = err.Error()
+		}
 		p.Context = sessionContext(s.Leader)
 		out = append(out, p)
 	}
 	return out, nil
 }
 
-// adminGroups are the groups polkit (and sudo) count as administrators on
-// the common systems: sudo and admin (Debian, Ubuntu), wheel (Fedora, Arch…).
-var adminGroups = map[string]bool{"sudo": true, "admin": true, "wheel": true}
-
+// isAdmin: the person is one of polkit's administrators here (whose own
+// password its prompts take), as polkit's rules say (adminGroups).
 func isAdmin(u *user.User) bool {
+	admins := adminGroups()
+	if len(admins) == 0 {
+		return false
+	}
 	gids, err := u.GroupIds()
 	if err != nil {
 		return false
 	}
 	for _, gid := range gids {
-		if g, err := user.LookupGroupId(gid); err == nil && adminGroups[g.Name] {
+		if g, err := user.LookupGroupId(gid); err == nil && admins[g.Name] {
 			return true
 		}
 	}
@@ -178,6 +192,30 @@ func displayEnv(u *user.User, s loginSession) []string {
 		}
 	}
 	return env
+}
+
+func envOf(env []string, k string) string {
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, k+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// withoutDisplay drops what says which screen (DISPLAY, WAYLAND_DISPLAY,
+// XAUTHORITY, the session's type).
+func withoutDisplay(env []string) []string {
+	var out []string
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		switch k {
+		case "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_SESSION_TYPE":
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
 }
 
 func ownSocket(p string, uid uint32) bool {
@@ -256,4 +294,28 @@ func LaunchAppFor(p AppPerson, exe string, input []byte, args ...string) (*AppLa
 	}
 	stop := func() { exec.Command("systemctl", "stop", unit+".service").Run() }
 	return newLaunch(p.UID, c, stop), nil
+}
+
+// AppRunning reports whether the person with uid has a copy of the program
+// exe running.
+func AppRunning(uid uint32, exe string) bool {
+	ents, err := os.ReadDir("/proc")
+	if err != nil {
+		return false
+	}
+	for _, e := range ents {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		p, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+		if err != nil || strings.TrimSuffix(p, " (deleted)") != exe {
+			continue
+		}
+		var st unix.Stat_t
+		if unix.Stat(fmt.Sprintf("/proc/%d", pid), &st) == nil && st.Uid == uid {
+			return true
+		}
+	}
+	return false
 }

@@ -156,7 +156,7 @@ sudo apt-get remove -y -qq a-better-antivirus > "$WORK/remove.txt" 2>&1 || { cat
 sed 's/^/      /' "$WORK/remove.txt"
 left=()
 for p in "/etc/systemd/system/$UNIT" /usr/local/lib/file-access-monitor /usr/local/bin/aba /usr/bin/aba /run/file-access-monitor /sys/fs/cgroup/file-access-monitor.frozen \
-  /usr/lib/a-better-antivirus /usr/local/share/applications/aba.desktop /usr/share/polkit-1/actions/com.fileaccessmonitor.aba.policy /usr/local/share/icons/hicolor/256x256/apps/aba.png /run/file-access-monitor-app/helper.sock; do
+  /usr/lib/a-better-antivirus /usr/local/share/applications/aba.desktop /usr/share/polkit-1/actions/com.fileaccessmonitor.aba.policy /usr/local/share/icons/hicolor/256x256/apps/aba.png /run/file-access-monitor-app; do
   { [ -e "$p" ] || [ -L "$p" ]; } && left+=("$p")
 done
 [ "${#left[@]}" = 0 ] || fail "left behind after removing the package: ${left[*]}"

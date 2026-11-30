@@ -13,20 +13,20 @@ type appProcess interface {
 const appShowTimeout = 30 * time.Second
 
 // waitAppShown reports whether the app the service started for an alert got
-// in front of the person: it said it showed its window (shown), or it ended
-// with exit code 0 (handed the alert to the copy already open, or the person
-// closed it). It ended any other way (it couldn't open: say its guard broke
+// in front of the person: it said it showed its window (shown), or, where
+// exitZero, it ended with exit code 0 (Windows: handed the alert to the copy
+// already open, or the person closed it). It ended any other way (it couldn't open: say its guard broke
 // after a WebView2 update): no. An elevated app that's still silent at the
 // deadline is stuck: it's ended, and no. An app in its locked view (a
 // standard user) can't write where the service would see it, so still
 // running at the deadline counts as showing.
-func waitAppShown(p appProcess, shown func() bool, elevated bool, timeout, tick time.Duration, sleep func(time.Duration)) bool {
+func waitAppShown(p appProcess, shown func() bool, elevated, exitZero bool, timeout, tick time.Duration, sleep func(time.Duration)) bool {
 	for waited := time.Duration(0); ; waited += tick {
 		if shown() {
 			return true
 		}
 		if ended, code := p.Exited(); ended {
-			return code == 0 || shown()
+			return (exitZero && code == 0) || shown()
 		}
 		if waited >= timeout {
 			break

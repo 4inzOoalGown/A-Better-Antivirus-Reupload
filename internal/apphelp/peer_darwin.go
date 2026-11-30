@@ -5,13 +5,18 @@ import (
 	"errors"
 	"net"
 	"path/filepath"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
 
 // peerOf asks the kernel who is on the other end of c: LOCAL_PEERCRED
-// (uid) and LOCAL_PEERPID, as they were when it connected.
+// (uid), and the process from its audit token (LOCAL_PEERTOKEN), as they
+// were when it connected. A process that started after the connection was
+// accepted isn't the one that connected (its pid was reused): refused.
+// Its program is the kernel's path for it (proc_pidpath), not its own word.
 func peerOf(c *net.UnixConn) (Peer, error) {
+	accepted := uint64(time.Now().UnixMicro())
 	raw, err := c.SyscallConn()
 	if err != nil {
 		return Peer{}, err
@@ -21,7 +26,7 @@ func peerOf(c *net.UnixConn) (Peer, error) {
 	var e1, e2 error
 	if err := raw.Control(func(fd uintptr) {
 		xu, e1 = unix.GetsockoptXucred(int(fd), unix.SOL_LOCAL, unix.LOCAL_PEERCRED)
-		pid, e2 = unix.GetsockoptInt(int(fd), unix.SOL_LOCAL, unix.LOCAL_PEERPID)
+		pid, e2 = tokenPID(int(fd))
 	}); err != nil {
 		return Peer{}, err
 	}
@@ -36,7 +41,10 @@ func peerOf(c *net.UnixConn) (Peer, error) {
 		return p, errors.New("no process on the other end")
 	}
 	p.Start, _ = procStart(pid)
-	p.Exe, _ = procExe(pid)
+	if p.Start == 0 || p.Start > accepted {
+		return p, errors.New("the process that connected is gone")
+	}
+	p.Exe, _ = procPath(pid)
 	return p, nil
 }
 
@@ -82,5 +90,5 @@ func sameProgram(exe, want string) bool {
 	}
 	a, err1 := filepath.EvalSymlinks(exe)
 	b, err2 := filepath.EvalSymlinks(want)
-	return err1 == nil && err2 == nil && a == b
+	return err1 == nil && err2 == nil && a == b && rootsFile(a)
 }

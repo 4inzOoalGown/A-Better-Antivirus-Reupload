@@ -105,8 +105,19 @@ func (s *server) openApp(a *alerts.Alert, fallback func(session uint32)) bool {
 			})
 			continue
 		}
+		if session.AppRunning(p.UID, paths.InstalledApp()) {
+			// A copy without a grant is open (the locked view): a second
+			// start would only hand its alert to that one and end. The popup
+			// has the answers; "Open ABA" there gives the full view.
+			s.log.Printf("desktop app: a locked copy is open for uid %d: the popup for alert %s", p.UID, a.ID)
+			fallback(p.UID)
+			continue
+		}
+		// The full view without a password only on a screen root vouches
+		// for (Linux: logind's session controller answers it).
+		full := p.Admin && p.Verified
 		var input []byte
-		if p.Admin {
+		if full {
 			input = []byte(h.Mint(p.UID) + "\n")
 		}
 		l, err := session.LaunchAppFor(p, paths.InstalledApp(), input, "--alert", a.ID, "--from-service")
@@ -116,14 +127,24 @@ func (s *server) openApp(a *alerts.Alert, fallback func(session uint32)) bool {
 		}
 		opened++
 		view := "locked view"
-		if p.Admin {
+		switch {
+		case full:
 			view = "full view"
+		case p.Admin:
+			view = "locked view: the screen couldn't be vouched for (" + p.Why + ")"
 		}
 		s.log.Printf("desktop app: opened for alert %s for uid %d (%s)", a.ID, p.UID, view)
+		if !p.Verified {
+			// Whatever that screen is, the popup goes where the person is.
+			fallback(p.UID)
+		}
 		go s.safe("desktop app watch", func() {
 			defer l.Close()
+			if !p.Verified {
+				return
+			}
 			shown := func() bool { return h.Shown(p.UID, a.ID) }
-			if !waitAppShown(l, shown, p.Admin, appShowTimeout, 500*time.Millisecond, time.Sleep) {
+			if !waitAppShown(l, shown, full, false, appShowTimeout, 500*time.Millisecond, time.Sleep) {
 				_, code := l.Exited()
 				s.log.Printf("desktop app: didn't show alert %s for uid %d (exit code %d): the popup instead", a.ID, p.UID, code)
 				fallback(p.UID)

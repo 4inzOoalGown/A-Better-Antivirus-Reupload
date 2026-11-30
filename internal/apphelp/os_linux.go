@@ -6,9 +6,6 @@ import (
 	"syscall"
 )
 
-// socketDir holds the socket: root's, in /run (gone at every boot).
-const socketDir = "/run/file-access-monitor-app"
-
 // outlive makes cmd a unit of its own (systemd-run, like the updater), so it
 // keeps running when the service stops (an update, an uninstall); --pipe
 // gives it this process's output pipe, which the app holds the other end of.

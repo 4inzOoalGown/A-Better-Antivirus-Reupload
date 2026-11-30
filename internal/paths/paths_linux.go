@@ -41,6 +41,16 @@ func AppOffFile() string { return filepath.Join(InstallDir(), AppOffName) }
 func AppDesktopEntry() string { return "/usr/local/share/applications/aba.desktop" }
 func AppIcon() string         { return "/usr/local/share/icons/hicolor/256x256/apps/aba.png" }
 
+// AppSocketDir holds the service's socket for the desktop app (root's;
+// docs/app-unix.md).
+func AppSocketDir() string { return "/run/file-access-monitor-app" }
+
+// AppGrantProgram is what the app runs through pkexec (an administrator's
+// password) to get its ticket: a tiny program of its own that does only
+// that (`aba app grant`), so polkit's action for it, with ABA's own words,
+// covers nothing else.
+func AppGrantProgram() string { return filepath.Join(InstallDir(), "aba-grant") }
+
 // PolkitAction is ABA's entry in polkit's list of actions: what the
 // administrator prompt says when the app (or a popup's answer) runs aba
 // through pkexec. polkit reads only /usr/share/polkit-1/actions.
