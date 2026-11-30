@@ -52,9 +52,10 @@ func askTicket() (string, error) {
 var lockFile *os.File
 
 // otherCopyOpen reports whether this person has the app open already (it
-// holds a lock in their own temporary folder for as long as it runs).
+// holds a lock in their own temporary folder for as long as it runs: the
+// one macOS keeps for them, not $TMPDIR, which the service doesn't pass).
 func otherCopyOpen() bool {
-	f, err := os.OpenFile(filepath.Join(os.TempDir(), "aba-app.lock"), os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	f, err := os.OpenFile(filepath.Join(tempDir(), "aba-app.lock"), os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return false
 	}
