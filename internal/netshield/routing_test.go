@@ -3,7 +3,9 @@ package netshield
 import (
 	"net/netip"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 func aps(s ...string) []netip.AddrPort {
@@ -106,5 +108,55 @@ func TestResolvedUpstreamsInternetFirst(t *testing.T) {
 	}
 	if internetInterface() < 0 {
 		t.Fatal("negative index")
+	}
+}
+
+// The drop-in names the lists' top-level domains only while a network
+// claims every name, and is exactly the old one otherwise.
+func TestResolvedDropIn(t *testing.T) {
+	plain := resolvedDropIn(false, []string{"com", "net"})
+	if !strings.HasSuffix(plain, "[Resolve]\nDNS=\nDNS="+Addr+"\nDomains=~.\n") || strings.Contains(plain, "~com") {
+		t.Fatalf("plain drop-in:\n%s", plain)
+	}
+	if resolvedDropIn(true, nil) != plain {
+		t.Fatal("no TLDs known: the plain drop-in")
+	}
+	c := resolvedDropIn(true, []string{"com", "net", "xn--p1ai"})
+	if !strings.Contains(c, "Domains=~.\nDomains=~com ~net ~xn--p1ai\n") {
+		t.Fatalf("claimed drop-in:\n%s", c)
+	}
+}
+
+// The lists' top-level domains: counted while parsing, the most common kept,
+// local-only names never.
+func TestRouteTLDsCounted(t *testing.T) {
+	l, err := ParseList(strings.NewReader("a.com\nb.com\nc.net\nx.local\nads.ru\nm.ru\nn.ru\n"), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.TLDs["com"] != 2 || l.TLDs["ru"] != 3 || l.TLDs["net"] != 1 {
+		t.Fatalf("tlds = %v", l.TLDs)
+	}
+	top := topTLDs(l.TLDs, 2)
+	if len(top) != 2 || top["ru"] != 3 || top["com"] != 2 {
+		t.Fatalf("top = %v", top)
+	}
+	SetRouteTLDs(make([]string, MaxRouteTLDs+10))
+	if len(currentRouteTLDs()) != MaxRouteTLDs {
+		t.Fatal("not capped")
+	}
+	SetRouteTLDs(nil)
+}
+
+// A copy kept from before ABA counted top-level domains is fetched again once.
+func TestDueWithoutTLDs(t *testing.T) {
+	now := time.Now()
+	st := SourceState{Count: 10, Fetched: now.Add(-time.Hour), LastTry: now.Add(-time.Hour)}
+	if !Due(st, now.Add(time.Second)) {
+		t.Fatal("an old copy without TLDs should be fetched again")
+	}
+	st.TLDs = map[string]int{"com": 1}
+	if Due(st, now) {
+		t.Fatal("a fresh copy with TLDs isn't due")
 	}
 }

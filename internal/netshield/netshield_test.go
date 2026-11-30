@@ -466,13 +466,14 @@ func TestDue(t *testing.T) {
 	if !Due(SourceState{}, now) {
 		t.Error("never fetched")
 	}
-	if Due(SourceState{Count: 5, Fetched: now.Add(-time.Hour)}, now) {
+	tl := map[string]int{"com": 5}
+	if Due(SourceState{Count: 5, Fetched: now.Add(-time.Hour), LastTry: now.Add(-time.Hour), TLDs: tl}, now) {
 		t.Error("fresh")
 	}
 	if !Due(SourceState{Count: 5, Fetched: now.Add(-25 * time.Hour), LastTry: now.Add(-25 * time.Hour)}, now) {
 		t.Error("a day old")
 	}
-	if Due(SourceState{Count: 5, Fetched: now.Add(-26 * time.Hour), LastTry: now.Add(-10 * time.Minute)}, now) {
+	if Due(SourceState{Count: 5, Fetched: now.Add(-26 * time.Hour), LastTry: now.Add(-10 * time.Minute), TLDs: tl}, now) {
 		t.Error("just failed")
 	}
 }

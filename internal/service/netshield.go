@@ -180,6 +180,7 @@ func (s *server) netShield(cfg *config.Config) {
 	if !slices.Equal(cats, shield.cats) || !ixTime.Equal(shield.index) || res.CurrentSet() == nil {
 		set, missing := netshield.LoadSet(cats)
 		res.SetSet(set)
+		netshield.SetRouteTLDs(netshield.RouteTLDs(cats, netshield.MaxRouteTLDs))
 		shield.cats, shield.index, shield.missing = cats, ixTime, missing
 		s.log.Printf("netshield: %d names blocked (%s); %.1f MB", set.Len(), fmt.Sprint(cats), float64(set.Bytes())/1e6)
 	}

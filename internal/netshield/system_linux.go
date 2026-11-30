@@ -184,21 +184,20 @@ func resolvedState() (*resolved, error) {
 	}
 	return st, nil
 }
-func dropIn() string {
-	return "# A Better Antivirus: NetShield. Sends DNS lookups to ABA's filter on this\n" +
-		"# computer, which asks this computer's own DNS servers. Removed whenever ABA's\n" +
-		"# service stops, by `aba netshield off`, `aba uninstall`, and every restart.\n" +
-		"# The empty DNS= first: a DNS server set for the whole system (resolved.conf)\n" +
-		"# would otherwise come before ABA's. NetShield asks it instead.\n" +
-		"[Resolve]\nDNS=\nDNS=" + Addr + "\nDomains=~.\n"
-}
-
 // Engage puts the drop-in in place (or repairs it).
 func Engage(fallback []netip.Addr) (bool, error) {
 	if !svcctl.HasNetShieldGuard() {
 		return false, errors.New("the service unit doesn't take NetShield out when it stops yet (reinstall or update ABA)")
 	}
-	want := dropIn()
+	claimed := false
+	if st, err := resolvedState(); err == nil {
+		for _, l := range st.links {
+			if l.routeAll && len(l.servers) > 0 {
+				claimed = true
+			}
+		}
+	}
+	want := resolvedDropIn(claimed, currentRouteTLDs())
 	if b, err := os.ReadFile(paths.NetShieldDropIn); err == nil && string(b) == want {
 		if fi, err := os.Stat(paths.NetShieldDropIn); err == nil && fi.Mode().Perm()&0o044 == 0o044 {
 			return false, nil
