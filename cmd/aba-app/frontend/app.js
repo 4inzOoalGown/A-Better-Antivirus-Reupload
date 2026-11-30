@@ -248,6 +248,9 @@ function goodbye(msg) {
 function reveal(name) {
   const s = $('#' + name); if (!s.classList.contains('hold')) return;
   s.classList.toggle('hold', false); s.classList.add('enter'); entered();
+  // (held, its heading couldn't take the focus: it does now, unless the focus went somewhere meanwhile)
+  const h1 = s.querySelector('h1');
+  if (h1 && S.screen === name && (!document.activeElement || document.activeElement === document.body)) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); }
 }
 
 /* ---------------- actions ---------------- */
