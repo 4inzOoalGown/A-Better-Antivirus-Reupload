@@ -38,9 +38,13 @@ import (
 // discordHosts are the names Discord's API answers on (the same API).
 var discordHosts = map[string]bool{"discord.com": true, "discordapp.com": true, "canary.discord.com": true, "ptb.discord.com": true}
 
-// apiHost is where the request goes, whichever of discordHosts the address
-// named: the API's own name.
-const apiHost = "discord.com"
+// apiParts are Discord's API address for webhooks, in pieces: a variable, so
+// the compiler can't fold them into one string (a constant expression would
+// be one literal in the program, which antivirus engines read as a Discord
+// stealer's; TestNoWebhookAddressInTheBuild checks the built programs). The
+// request goes to the API's own name, whichever of discordHosts the address
+// named.
+var apiParts = []string{"https://", "discord.com", "/api/v10/", "web", "hooks/"}
 
 var (
 	// hookPath: /api/webhooks/<id>/<token>, or with a version (/api/v10/…).
@@ -100,7 +104,7 @@ func (c *Client) base() string {
 	if c.Base != "" {
 		return c.Base
 	}
-	return "https://" + apiHost + "/api/v10/" + "web" + "hooks/"
+	return strings.Join(apiParts, "")
 }
 
 // http is the client, never following a redirect (the request goes to the
@@ -153,9 +157,10 @@ func (c *Client) DeleteWebhook(ctx context.Context, addr string) Result {
 	case resp.StatusCode == http.StatusNotFound:
 		return Result{State: Gone, Words: "It was already gone: Discord says this webhook doesn't exist any more (someone deleted it, maybe Discord itself)."}
 	case resp.StatusCode == http.StatusUnauthorized:
-		// 50027 "Invalid Webhook Token": the webhook's key no longer
-		// works, so nothing can be sent to it with this address either.
-		return Result{State: Gone, Words: "It no longer works: Discord refused the address's key, so the thief's program can't send there with it either."}
+		// 50027 "Invalid Webhook Token": the key ABA has isn't the webhook's.
+		// It may have been read wrong from the program's memory (cut short,
+		// or with text run on): the webhook itself may well still work.
+		return Result{State: Failed, Words: "Discord refused the key ABA found for it. ABA may have read it wrong from the program's memory: the webhook may still work. Copy the address and report it to Discord if you can."}
 	case resp.StatusCode == http.StatusTooManyRequests:
 		wait := time.Duration(dj.RetryAfter * float64(time.Second))
 		if wait <= 0 {

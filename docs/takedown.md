@@ -23,16 +23,23 @@ stealer runs on.
   yours is sent anywhere.
 - **What came of it is kept in the alert** (`takedowns`, written by the CLI
   only, never overwritten by the service): `deleted` (204), `already-gone`
-  (404 "Unknown Webhook", or 401: its token no longer works, so nobody can
-  post with it either), `failed` (no answer, a server error, anything else:
-  it may still work, "Try again"), `rate-limited` (429: not before the time
+  (404 "Unknown Webhook"), `failed` (no answer, a server error, 401: Discord
+  refused the token ABA found, which may have been misread from memory,
+  anything else: it may still work, "Try again"), `rate-limited` (429: not before the time
   Discord gave). A webhook that's gone isn't asked about again.
 - **Not while the computer is cut off** after a catch (Strict's isolation
   lets only ABA's service out, for phone alerts): it says to reconnect first.
 - **Antivirus engines**: a whole Discord webhook address written into a
-  program makes several of them call it a Discord stealer
-  (`internal/config/avfp_test.go`). The address is put together at run time
-  from its parts (`internal/takedown`).
+  program makes several of them call it a Discord stealer. The API address
+  is a slice of pieces joined at run time (`internal/takedown`: a constant
+  expression would be folded into one literal by the compiler).
+  `internal/config/avfp_test.go` checks the source, and
+  `TestNoWebhookAddressInTheBuild` builds aba.exe and aba-app.exe for Windows
+  and checks the programs themselves.
+- **What the autopsy found must be whole**: a webhook's token cut where a
+  piece of memory ended, or read short, is dropped when the whole one was
+  found too, and the whole one is listed first (the button shuts that one
+  down).
 
 Tested against a fake Discord (Go tests: every answer, a timeout, nobody
 listening; and in VMs, the real `aba.exe` / `aba` against a local HTTPS

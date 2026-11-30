@@ -433,6 +433,12 @@ func file(id string) string { return filepath.Join(paths.AlertsDir(), id+".json"
 // what was written to the alert's file meanwhile by you, through the CLI
 // (`aba resume`, `kill`, `release`, `trust`, a popup's answer). See Merge.
 func SaveFromService(a *Alert) error {
+	// Read, merge and write under the alerts lock: the CLI's Update can't
+	// land in between and be written over. (Saved even without the lock:
+	// the alert matters more.)
+	if unlock, err := config.LockAlerts(); err == nil {
+		defer unlock()
+	}
 	if b, err := os.ReadFile(file(a.ID)); err == nil {
 		var disk Alert
 		if json.Unmarshal(b, &disk) == nil {
@@ -659,8 +665,14 @@ func CutOff(a *Alert, st *config.State) bool {
 	return a.Status == "open" && !a.Test && a.Process != nil && a.Process.Image != "" && st.IsBlocked(a.Process.Image)
 }
 
-// Update loads, modifies and saves an alert.
+// Update loads, modifies and saves an alert, under the alerts lock (see
+// SaveFromService).
 func Update(id string, fn func(*Alert)) (*Alert, error) {
+	unlock, err := config.LockAlerts()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	a, err := Load(id)
 	if err != nil {
 		return nil, err
