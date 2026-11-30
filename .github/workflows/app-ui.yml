@@ -32,11 +32,18 @@ concurrency:
 
 jobs:
   ui:
-    name: UI tests (ubuntu)
+    name: UI tests (ubuntu, ${{ matrix.part }})
     runs-on: ubuntu-latest
-    # The suite takes ~16 min on a normal runner and ~27 on a slow one; 45
-    # leaves room for that without letting a real hang run all day.
+    # The suite is split so no part runs long: "main" is every file except
+    # the per-language walk through every screen (i18n.test.mjs's "every
+    # screen in <lang>"), which takes ~8 min a language on a CI runner and
+    # runs as one part per language. ~16-27 min for main; 45 leaves room for
+    # a slow runner without letting a real hang run all day.
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [main, en, es, pt-BR, fr, de]
     defaults:
       run:
         working-directory: cmd/aba-app/uitest
@@ -51,16 +58,25 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
-      - name: UI tests
-        run: npm test
+      - name: UI tests (all but the per-language screen walk)
+        if: matrix.part == 'main'
+        run: npm run test:main
+      - name: UI tests (every screen in ${{ matrix.part }})
+        if: matrix.part != 'main'
+        env:
+          LANG_PART: ${{ matrix.part }}
+        run: |
+          node --test --test-concurrency=1 --test-name-pattern="^i18n: every screen in ${LANG_PART} shows" i18n.test.mjs
       # The page's own rules (no markup parsing, no network, pinned vendored
       # files) are also checked from Go, where the app embeds it.
       - uses: actions/setup-go@v6
+        if: matrix.part == 'main'
         with:
           go-version-file: go.mod
       # (On Linux the app is built with cgo against GTK and WebKitGTK 4.1:
       # docs/app-unix.md. Only their headers are needed here.)
       - name: Page checks (Go)
+        if: matrix.part == 'main'
         working-directory: cmd/aba-app
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-3-dev libwebkit2gtk-4.1-dev >/dev/null

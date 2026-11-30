@@ -45,6 +45,9 @@ export const bridge = {
   progress: () => data('Progress').catch(() => ({ running: false, events: [] })),
   openElevated: () => data('OpenElevated').catch(e => String(e && e.message || e)),
   copy: text => call('Copy', String(text)).then(Boolean).catch(() => false),
+  // Settings › Display: theme, language, text size -> {saved, lang} (saved: false when they only last until the app closes)
+  setPrefs: (theme, lang, zoom) => call('SetPrefs', String(theme), String(lang), Number(zoom) || 100)
+    .then(r => ({ saved: !!(r && r.saved), lang: r && typeof r.lang === 'string' ? r.lang : 'en' })).catch(() => ({ saved: false, lang: '' })),
   pending: () => call('Pending').then(v => typeof v === 'string' ? v : '').catch(() => ''),
   // self-test and probe (main_windows.go)
   selftestDone: report => call('SelftestDone', report),

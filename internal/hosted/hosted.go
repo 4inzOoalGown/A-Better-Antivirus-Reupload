@@ -69,9 +69,10 @@ type Target struct {
 	// could): a COM registration naming a folder of the person's own
 	// settings that ABA can't work out.
 	Skip string
-	// Aside is said next to the file when it may not be the one Windows
-	// ran (LinkedBefore).
-	Aside string
+	// LinkedBefore is a PATH folder searched before the one the file was
+	// found in that's a link ABA didn't follow: Windows may have run a
+	// file of that name from there instead.
+	LinkedBefore string
 }
 
 // Env is what Find needs to know about the machine and the process.
@@ -545,21 +546,15 @@ type place struct {
 	path            string
 	remote, missing bool
 	skip            string // why the search stopped there (a link in the way)
-	aside           string // see Target.Aside
+	linkedBefore    string // see Target.LinkedBefore
 }
 
 // at puts t's file at pl.
 func (t *Target) at(pl place) {
-	t.Path, t.Remote, t.Missing, t.Aside = pl.path, pl.remote, pl.missing, pl.aside
+	t.Path, t.Remote, t.Missing, t.LinkedBefore = pl.path, pl.remote, pl.missing, pl.linkedBefore
 	if pl.skip != "" {
 		t.Skip = pl.skip
 	}
-}
-
-// LinkedBefore is Target.Aside for a file found in a PATH folder after one
-// that's a link ABA didn't follow (dir).
-func LinkedBefore(dir string) string {
-	return "Windows looks in " + dir + " first, a link ABA didn't follow: the DLL it ran may be one there instead"
 }
 
 // library finds the DLL name the way LoadLibrary would: a path as written
@@ -602,7 +597,7 @@ func library(name string, env Env) place {
 		}
 		switch found, skip := env.IsFile(p); {
 		case found && pathSkip.skip != "":
-			return place{path: p, aside: LinkedBefore(dirOf(pathSkip.path))}
+			return place{path: p, linkedBefore: dirOf(pathSkip.path)}
 		case found:
 			return place{path: p}
 		case skip != "" && i >= first:

@@ -137,10 +137,16 @@ func (h *Hosted) Line(show func(string) string) string {
 }
 
 func (h *Hosted) aside() string {
-	if h.Aside == "" {
+	if h.LinkedBefore == "" {
 		return ""
 	}
-	return ". " + Visible(h.Aside)
+	return ". " + LinkedBeforeWord(Visible(h.LinkedBefore))
+}
+
+// LinkedBeforeWord says that dir, a folder Windows searches first, is a
+// link ABA didn't follow.
+func LinkedBeforeWord(dir string) string {
+	return "Windows looks in " + dir + " first, a link ABA didn't follow: the DLL it ran may be one there instead"
 }
 
 // Short is h in a few words for a phone alert: the file's name, never its
@@ -205,50 +211,89 @@ func ModuleWord(m Module) string {
 	return SignatureWord(&m.Signature)
 }
 
+// ChainStep is one program in what started a caught one: its file's name,
+// its pid when that's worth saying (the one that started it directly, or
+// one that has ended since and is known only by it), whether it has ended.
+type ChainStep struct {
+	Name  string `json:"name,omitempty"`
+	PID   uint32 `json:"pid,omitempty"`
+	Ended bool   `json:"ended,omitempty"`
+}
+
+// StartSteps is what started p, oldest first and ending with p itself (self
+// is p's name); nil when nothing is known to have.
+func StartSteps(p *Process, self string) []ChainStep {
+	if p == nil || len(p.Parents) == 0 {
+		return nil
+	}
+	out := make([]ChainStep, 0, len(p.Parents)+1)
+	for i := len(p.Parents) - 1; i >= 0; i-- {
+		par := p.Parents[i]
+		switch {
+		case par.Exited || par.Image == "":
+			out = append(out, ChainStep{PID: par.PID, Ended: true})
+		case i == 0:
+			out = append(out, ChainStep{Name: Visible(baseName(par.Image)), PID: par.PID})
+		default:
+			out = append(out, ChainStep{Name: Visible(baseName(par.Image))})
+		}
+	}
+	return append(out, ChainStep{Name: Visible(self)})
+}
+
 // StartChain is what started p, oldest first and ending with p itself
 // ("explorer.exe → avscanner.exe (pid 812) → rundll32.exe"): self is p's
 // name. A program that has ended since is named by its pid.
 func StartChain(p *Process, self string) string {
-	if p == nil || len(p.Parents) == 0 {
+	steps := StartSteps(p, self)
+	if steps == nil {
 		return ""
 	}
-	parts := make([]string, 0, len(p.Parents)+1)
-	for i := len(p.Parents) - 1; i >= 0; i-- {
-		par := p.Parents[i]
-		var s string
+	parts := make([]string, len(steps))
+	for i, st := range steps {
 		switch {
-		case par.Exited || par.Image == "":
-			s = fmt.Sprintf("a program that has ended (pid %d)", par.PID)
-		case i == 0:
-			s = fmt.Sprintf("%s (pid %d)", Visible(baseName(par.Image)), par.PID)
+		case st.Ended:
+			parts[i] = fmt.Sprintf("a program that has ended (pid %d)", st.PID)
+		case st.PID != 0:
+			parts[i] = fmt.Sprintf("%s (pid %d)", st.Name, st.PID)
 		default:
-			s = Visible(baseName(par.Image))
+			parts[i] = st.Name
 		}
-		parts = append(parts, s)
 	}
-	return strings.Join(append(parts, Visible(self)), " → ")
+	return strings.Join(parts, " → ")
 }
 
-// SecurityLines say plainly when a security company (an antivirus maker)
-// vouches for the caught program, what it ran, or a program that started
-// it: security programs sometimes open files this way while they scan
-// them. It's for the person to judge: ABA trusts nothing for it.
-func SecurityLines(p *Process) []string {
+// SecurityNote is one thing a security company (an antivirus maker) vouches
+// for in a catch: the caught program itself (Of "program"), what it ran
+// ("payload": Noun says what that is, "DLL", "script" or "file"), or a
+// program that started it ("parent", by Name). Vendor is the company's
+// short name ("ESET"), Signer the signature's.
+type SecurityNote struct {
+	Of     string `json:"of"`
+	Noun   string `json:"noun,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Signer string `json:"signer"`
+	Vendor string `json:"vendor"`
+}
+
+// SecurityJudge is said once after the SecurityNotes: what to make of them.
+const SecurityJudge = "Security programs sometimes open files like this while they scan them. But a signed program can also be made to run someone else's code, so ABA didn't let it go for that: you decide."
+
+// SecurityNotes say when a security company vouches for the caught program,
+// what it ran, or a program that started it: security programs sometimes
+// open files this way while they scan them. It's for the person to judge:
+// ABA trusts nothing for it.
+func SecurityNotes(p *Process) []SecurityNote {
 	if p == nil {
 		return nil
 	}
-	var out []string
-	const judge = " Security programs sometimes open files like this while they scan them. But a signed program can also be made to run someone else's code, so ABA didn't let it go for that: you decide."
+	var out []SecurityNote
 	if v := classify.SecurityVendor(p.Signature); v != "" {
-		out = append(out, "This program is signed by "+Visible(p.Signature.Signer)+" ("+v+", a security company)."+judge)
+		out = append(out, SecurityNote{Of: "program", Signer: Visible(p.Signature.Signer), Vendor: v})
 	}
 	if h := p.Hosted; h != nil && h.Signature != nil && h.Bait == "" {
 		if v := classify.SecurityVendor(*h.Signature); v != "" {
-			n := h.Noun()
-			if n != "DLL" {
-				n = strings.ToLower(n)
-			}
-			out = append(out, "The "+n+" it ran is signed by "+Visible(h.Signature.Signer)+" ("+v+", a security company)."+judge)
+			out = append(out, SecurityNote{Of: "payload", Noun: strings.ToLower(h.Noun()), Signer: Visible(h.Signature.Signer), Vendor: v})
 		}
 	}
 	for _, par := range p.Parents {
@@ -256,15 +301,36 @@ func SecurityLines(p *Process) []string {
 			continue
 		}
 		if v := classify.SecurityVendor(provenance.Result{Valid: true, Signer: par.Signer}); v != "" {
-			out = append(out, "Started by "+Visible(baseName(par.Image))+", which is signed by "+Visible(par.Signer)+" ("+v+", a security company)."+judge)
+			out = append(out, SecurityNote{Of: "parent", Name: Visible(baseName(par.Image)), Signer: Visible(par.Signer), Vendor: v})
 			break
 		}
 	}
-	if len(out) > 1 {
-		// Say the second part once.
-		for i := range out[:len(out)-1] {
-			out[i] = strings.TrimSuffix(out[i], judge)
+	return out
+}
+
+// SecurityLines are the SecurityNotes in sentences, SecurityJudge after
+// the last.
+func SecurityLines(p *Process) []string {
+	notes := SecurityNotes(p)
+	var out []string
+	for i, n := range notes {
+		var l string
+		switch n.Of {
+		case "program":
+			l = "This program is signed by " + n.Signer + " (" + n.Vendor + ", a security company)."
+		case "payload":
+			w := n.Noun
+			if w == "dll" {
+				w = "DLL"
+			}
+			l = "The " + w + " it ran is signed by " + n.Signer + " (" + n.Vendor + ", a security company)."
+		default:
+			l = "Started by " + n.Name + ", which is signed by " + n.Signer + " (" + n.Vendor + ", a security company)."
 		}
+		if i == len(notes)-1 {
+			l += " " + SecurityJudge
+		}
+		out = append(out, l)
 	}
 	return out
 }

@@ -142,9 +142,9 @@ func TestNotLookedAt(t *testing.T) {
 // A DLL found in a PATH folder after one ABA couldn't look in (a link):
 // that's said after the rest of the line, its own wording visible-safe.
 func TestLineAside(t *testing.T) {
-	h := &Hosted{Kind: "dll", Path: `C:\Tools\path.dll`, Entry: "Go", Signature: &provenance.Result{}, Aside: "Windows looks in C:\\J\u202E first"}
+	h := &Hosted{Kind: "dll", Path: `C:\Tools\path.dll`, Entry: "Go", Signature: &provenance.Result{}, LinkedBefore: "C:\\J\u202E"}
 	l := h.Line(nil)
-	if !strings.HasSuffix(l, "(not signed). Windows looks in C:\\J‹U+202E› first") {
+	if !strings.HasSuffix(l, "(not signed). Windows looks in C:\\J‹U+202E› first, a link ABA didn't follow: the DLL it ran may be one there instead") {
 		t.Fatalf("%q", l)
 	}
 }

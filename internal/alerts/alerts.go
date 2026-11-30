@@ -127,9 +127,10 @@ type Hosted struct {
 	// this computer ("it's reached through a link", "another program is
 	// holding it"); "" when it did, or hasn't yet.
 	Skip string `json:"skip,omitempty"`
-	// Aside is said next to the file when it may not be the one Windows ran
-	// (hosted.LinkedBefore).
-	Aside string `json:"aside,omitempty"`
+	// LinkedBefore is a folder Windows searches before the one the file
+	// was found in, that's a link ABA didn't follow: the file Windows ran
+	// may be one there instead (LinkedBeforeWord).
+	LinkedBefore string `json:"linkedBefore,omitempty"`
 	// Unchecked: worked out from the command line only (the alert went out
 	// before ABA looked for the file; it fills the rest in afterwards).
 	Unchecked bool               `json:"unchecked,omitempty"`
