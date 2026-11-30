@@ -13,6 +13,9 @@ import (
 
 // holdOplock requests a read-write-handle (else read-handle) oplock on p
 // and never lets go; close the handle to end it.
+// pinned keeps pending oplock requests' buffers alive.
+var pinned []any
+
 func holdOplock(t *testing.T, p string) windows.Handle {
 	t.Helper()
 	u, _ := windows.UTF16PtrFromString(p)
@@ -22,10 +25,13 @@ func holdOplock(t *testing.T, p string) windows.Handle {
 		t.Fatal(err)
 	}
 	for _, level := range []uint32{1 | 2 | 4, 1 | 4} {
-		in := [3]uint32{1 | 12<<16, level, 1}
-		var out [6]uint32
+		// The request stays pending until a break: Windows writes its answer
+		// into these later, so they live on the heap for good (pinned).
+		in := &[3]uint32{1 | 12<<16, level, 1}
+		out := &[6]uint32{}
 		ev, _ := windows.CreateEvent(nil, 1, 0, nil)
 		ov := &windows.Overlapped{HEvent: ev}
+		pinned = append(pinned, in, out, ov)
 		if err := windows.DeviceIoControl(h, 0x00090240, (*byte)(unsafe.Pointer(&in[0])), 12, (*byte)(unsafe.Pointer(&out[0])), 24, nil, ov); err == windows.ERROR_IO_PENDING {
 			return h
 		}
