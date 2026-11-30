@@ -165,12 +165,13 @@ func PruneNow(sys System, cfg *config.Config, now time.Time) ([]Drop, error) {
 	for v := range vols {
 		sp, _ := sys.Space(v)
 		for _, d := range Prune(p, own, v, sp, now) {
+			forget(d.Copy.ID)
 			if err := sys.Delete(copyOf(d.Copy)); err != nil {
 				errs = append(errs, err.Error())
+				update(func(u *config.UndoState) { u.Copies = append(u.Copies, d.Copy) })
 				continue
 			}
 			done = append(done, d)
-			forget(d.Copy.ID)
 		}
 	}
 	if len(errs) > 0 {
@@ -266,14 +267,22 @@ func TurnOff(sys System) ([]string, error) {
 	if st.Undo == nil {
 		return []string{"there were none"}, nil
 	}
+	// Off ABA's record first, then deleted: the service's tripwire must
+	// never see one of them go while it's still on record as ABA's.
+	copies := st.Undo.Copies
+	update(func(u *config.UndoState) { u.Copies = nil })
 	n := 0
-	for _, c := range st.Undo.Copies {
+	var failed []config.UndoCopy
+	for _, c := range copies {
 		if err := sys.Delete(copyOf(c)); err != nil {
 			errs = append(errs, err.Error())
+			failed = append(failed, c)
 			continue
 		}
-		forget(c.ID)
 		n++
+	}
+	if len(failed) > 0 {
+		update(func(u *config.UndoState) { u.Copies = append(u.Copies, failed...) })
 	}
 	if n > 0 {
 		lines = append(lines, fmt.Sprintf("deleted ABA's %d cop%s", n, plural(n, "y", "ies")))
@@ -492,7 +501,7 @@ func PlanFor(sys System, cfg *config.Config, st *config.State, req Request) (*Pl
 		op.Readers[c.ID] = rd
 		return c, rd
 	}
-	bait := baitTest(st)
+	bait := BaitTest(st)
 	MakePlan(Input{Roots: roots, Skip: skip, Bait: bait, From: p.From, To: p.To, Manual: p.Manual, Only: req.Only, Open: open}, p)
 	if len(p.Copies) == 0 {
 		op.Close()
@@ -507,9 +516,9 @@ func PlanFor(sys System, cfg *config.Config, st *config.State, req Request) (*Pl
 	return p, op, nil
 }
 
-// baitTest says whether a path is one of ABA's baits (or inside a folder
+// BaitTest says whether a path is one of ABA's baits (or inside a folder
 // ABA made for one).
-func baitTest(st *config.State) func(string) bool {
+func BaitTest(st *config.State) func(string) bool {
 	files := map[string]bool{}
 	var dirs []string
 	if st != nil {

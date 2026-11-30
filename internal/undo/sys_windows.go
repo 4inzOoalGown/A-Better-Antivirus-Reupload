@@ -20,6 +20,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc/mgr"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 )
@@ -533,4 +534,23 @@ func (sysWindows) Unlimit(s config.UndoStorage) error {
 		_, err = diff.call(diffChangeDiffAreaMaximumSize, uintptr(unsafe.Pointer(vol)), uintptr(unsafe.Pointer(vol)), uintptr(s.Before))
 		return err
 	})
+}
+
+// ServiceProblem: the Volume Shadow Copy service can't run ("" if it can).
+func ServiceProblem() string {
+	m, err := mgr.Connect()
+	if err != nil {
+		return ""
+	}
+	defer m.Disconnect()
+	sv, err := m.OpenService("VSS")
+	if err != nil {
+		return "Windows' Volume Shadow Copy service is missing"
+	}
+	defer sv.Close()
+	c, err := sv.Config()
+	if err == nil && c.StartType == mgr.StartDisabled {
+		return "Windows' Volume Shadow Copy service is disabled (Services, \"Volume Shadow Copy\": set it to Manual)"
+	}
+	return ""
 }

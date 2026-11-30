@@ -83,6 +83,20 @@ type UndoState struct {
 	LastCatchCopy time.Time `json:"lastCatchCopy,omitzero"`
 	// Vanished: ABA's copies that disappeared without ABA (already told).
 	Vanished []UndoCopy `json:"vanished,omitempty"`
+	// Disks: each disk's room as the service last saw it.
+	Disks []UndoDisk `json:"disks,omitempty"`
+}
+
+// UndoDisk is a disk's room, and its copies' share of it (Used, Max: Windows'
+// shadow storage; Max -1 unlimited, 0 none; Known false elsewhere).
+type UndoDisk struct {
+	Volume string    `json:"volume"`
+	Total  int64     `json:"total"`
+	Free   int64     `json:"free"`
+	Known  bool      `json:"known,omitempty"`
+	Used   int64     `json:"used,omitempty"`
+	Max    int64     `json:"max,omitempty"`
+	At     time.Time `json:"at"`
 }
 
 // UndoCopy is one copy ABA made.

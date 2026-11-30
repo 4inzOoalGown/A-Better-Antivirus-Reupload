@@ -26,3 +26,6 @@ func (sysLinux) Open(Copy) (Reader, error)                        { return nil, 
 func (sysLinux) Space(string) (Space, error)                      { return Space{}, errLinux }
 func (sysLinux) Limit(string, int64) (*config.UndoStorage, error) { return nil, errLinux }
 func (sysLinux) Unlimit(config.UndoStorage) error                 { return errLinux }
+
+// ServiceProblem: nothing the system needs is switched off ("").
+func ServiceProblem() string { return "" }

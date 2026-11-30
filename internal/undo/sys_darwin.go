@@ -204,3 +204,6 @@ func (sysDarwin) Space(volume string) (Space, error) {
 
 func (sysDarwin) Limit(string, int64) (*config.UndoStorage, error) { return nil, nil }
 func (sysDarwin) Unlimit(config.UndoStorage) error                 { return nil }
+
+// ServiceProblem: nothing the system needs is switched off ("").
+func ServiceProblem() string { return "" }
