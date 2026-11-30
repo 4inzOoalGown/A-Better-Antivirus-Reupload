@@ -1,0 +1,90 @@
+package netshield
+
+import (
+	"net/netip"
+	"slices"
+	"testing"
+)
+
+func aps(s ...string) []netip.AddrPort {
+	var out []netip.AddrPort
+	for _, x := range s {
+		out = append(out, netip.AddrPortFrom(netip.MustParseAddr(x), 53))
+	}
+	return out
+}
+
+// A full-tunnel VPN on Linux (wg-quick sets "~." on its tunnel, as
+// NetworkManager does on a full-tunnel VPN): resolved asks only the tunnel's
+// server, so NetShield must too. Found in the lab: NetShield also asked the
+// LAN's server whenever the VPN's took 400 ms, a leak past the tunnel.
+func TestResolvedUpstreamsFullTunnel(t *testing.T) {
+	lan := &resolvedLink{name: "enp0s1", defaultRoute: true, servers: aps("10.0.2.3")}
+	wg := &resolvedLink{name: "wg0", defaultRoute: true, servers: aps("10.66.0.1"), domains: []string{"corp.test", "."}, routeAll: true}
+	u := resolvedUpstreams(aps("9.9.9.9"), nil, []*resolvedLink{lan, wg})
+	if !slices.Equal(u.Default, aps("10.66.0.1")) {
+		t.Fatalf("default = %v, want only the tunnel's server", u.Default)
+	}
+	if got := u.For("host1.corp.test"); !slices.Equal(got, aps("10.66.0.1", "10.66.0.1")) && !slices.Equal(got, aps("10.66.0.1")) {
+		t.Fatalf("corp.test -> %v", got)
+	}
+	// Two networks claiming every name: resolved asks both, so may NetShield.
+	lan.routeAll, lan.domains = true, []string{"."}
+	u = resolvedUpstreams(nil, nil, []*resolvedLink{lan, wg})
+	if len(u.Default) != 2 {
+		t.Fatalf("default = %v", u.Default)
+	}
+	// "~." on a network without servers claims nothing.
+	u = resolvedUpstreams(nil, nil, []*resolvedLink{{name: "x", routeAll: true, domains: []string{"."}}, {name: "eth", defaultRoute: true, servers: aps("192.168.1.1")}})
+	if !slices.Equal(u.Default, aps("192.168.1.1")) {
+		t.Fatalf("default = %v", u.Default)
+	}
+}
+
+// Without a network that claims every name: the whole system's servers,
+// then every default-route network's; a split VPN (no default route, its own
+// domain only) is asked only about its domain.
+func TestResolvedUpstreamsSplit(t *testing.T) {
+	lan := &resolvedLink{name: "eth0", defaultRoute: true, servers: aps("192.168.1.1"), domains: []string{"lan"}}
+	vpn := &resolvedLink{name: "tun0", defaultRoute: false, servers: aps("10.68.0.1"), domains: []string{"corp.test"}}
+	u := resolvedUpstreams(aps("9.9.9.9"), aps("1.1.1.1", Addr), []*resolvedLink{lan, vpn})
+	if !slices.Equal(u.Default, aps("9.9.9.9", "1.1.1.1", "192.168.1.1")) {
+		t.Fatalf("default = %v", u.Default)
+	}
+	if got := u.For("wiki.corp.test"); got[0] != aps("10.68.0.1")[0] {
+		t.Fatalf("corp.test -> %v", got)
+	}
+	if got := u.For("router.lan"); got[0] != aps("192.168.1.1")[0] {
+		t.Fatalf("lan -> %v", got)
+	}
+}
+
+// Windows: a full-tunnel VPN asked first (lowest metric) and carrying the
+// internet: only its servers. A split one (asked first, the internet through
+// the Wi-Fi): Windows' order, both. Unknown route: as before.
+func TestWindowsUpstreams(t *testing.T) {
+	wifi := winAdapter{index: 7, metric: 35, gateway: true, servers: aps("192.168.1.1", "fe80::1"), suffixes: []string{"lan"}}
+	wg := winAdapter{index: 12, metric: 5, servers: aps("10.66.0.1"), suffixes: []string{"corp.test"}}
+	u := windowsUpstreams([]winAdapter{wifi, wg}, 12)
+	if !slices.Equal(u.Default, aps("10.66.0.1")) {
+		t.Fatalf("full tunnel: default = %v", u.Default)
+	}
+	if got := u.For("router.lan"); got[0] != aps("192.168.1.1")[0] {
+		t.Fatalf("the Wi-Fi's own suffix still goes to its server: %v", got)
+	}
+	u = windowsUpstreams([]winAdapter{wifi, wg}, 7)
+	if !slices.Equal(u.Default, aps("10.66.0.1", "192.168.1.1", "fe80::1")) {
+		t.Fatalf("split tunnel: default = %v", u.Default)
+	}
+	u = windowsUpstreams([]winAdapter{wifi, wg}, 0)
+	if len(u.Default) != 3 {
+		t.Fatalf("unknown route: default = %v", u.Default)
+	}
+	// One network: its servers, link-local IPv6 last.
+	w := wifi
+	w.servers = aps("fe80::1", "192.168.1.1")
+	u = windowsUpstreams([]winAdapter{w}, 7)
+	if !slices.Equal(u.Default, aps("192.168.1.1", "fe80::1")) {
+		t.Fatalf("one network: default = %v", u.Default)
+	}
+}

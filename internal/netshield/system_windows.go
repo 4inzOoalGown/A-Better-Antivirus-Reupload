@@ -27,7 +27,6 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
-	"sort"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -222,18 +221,12 @@ func Discover() (Upstreams, error) {
 			return Upstreams{}, fmt.Errorf("reading the network adapters: %w", err)
 		}
 	}
-	type adapter struct {
-		metric   uint32
-		gateway  bool
-		servers  []netip.AddrPort
-		suffixes []string
-	}
-	var ads []adapter
+	var ads []winAdapter
 	for a := (*windows.IpAdapterAddresses)(unsafe.Pointer(&buf[0])); a != nil; a = a.Next {
 		if a.OperStatus != windows.IfOperStatusUp || a.IfType == windows.IF_TYPE_SOFTWARE_LOOPBACK {
 			continue
 		}
-		ad := adapter{metric: a.Ipv4Metric, gateway: a.FirstGatewayAddress != nil}
+		ad := winAdapter{index: a.IfIndex, metric: a.Ipv4Metric, gateway: a.FirstGatewayAddress != nil}
 		if a.Ipv4Metric == 0 || (a.Ipv6Metric != 0 && a.Ipv6Metric < a.Ipv4Metric) {
 			ad.metric = a.Ipv6Metric
 		}
@@ -265,33 +258,13 @@ func Discover() (Upstreams, error) {
 		}
 		ads = append(ads, ad)
 	}
-	// Lowest interface metric first, as Windows asks them: a VPN's tunnel
-	// (metric 5 as a rule, and often no gateway address at all: WireGuard's
-	// routes have no next hop) before Wi-Fi or Ethernet. Same metric: the one
-	// with a gateway first.
-	sort.SliceStable(ads, func(i, j int) bool {
-		if ads[i].metric != ads[j].metric {
-			return ads[i].metric < ads[j].metric
-		}
-		return ads[i].gateway && !ads[j].gateway
-	})
-	var u Upstreams
-	for _, ad := range ads {
-		// An adapter's link-local IPv6 servers last (a router's or a VM
-		// host's that often never answers): Windows asks IPv4 ones first too.
-		sort.SliceStable(ad.servers, func(i, j int) bool {
-			return !ad.servers[i].Addr().IsLinkLocalUnicast() && ad.servers[j].Addr().IsLinkLocalUnicast()
-		})
-		for _, sv := range ad.servers {
-			if !slices.Contains(u.Default, sv) {
-				u.Default = append(u.Default, sv)
-			}
-		}
-		for _, s := range ad.suffixes {
-			u.ByDomain = append(u.ByDomain, DomainServers{Suffix: s, Servers: ad.servers})
-		}
+	// The adapter Windows sends internet traffic through (a full-tunnel
+	// VPN's while one is connected). Only a route lookup: nothing is sent.
+	var best uint32
+	if windows.GetBestInterfaceEx(&windows.SockaddrInet4{Addr: [4]byte{8, 8, 8, 8}}, &best) != nil {
+		best = 0
 	}
-	return u, nil
+	return windowsUpstreams(ads, best), nil
 }
 
 // FailOpenGuard is what keeps lookups working if ABA's service dies: on

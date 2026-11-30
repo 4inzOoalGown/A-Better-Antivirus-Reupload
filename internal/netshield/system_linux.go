@@ -93,15 +93,6 @@ type resolved struct {
 	links       []*resolvedLink
 }
 
-type resolvedLink struct {
-	index        int32
-	name         string
-	defaultRoute bool
-	dot          string
-	servers      []netip.AddrPort
-	domains      []string // routing and search domains ("." for ~.)
-}
-
 func resolvedState() (*resolved, error) {
 	conn, err := dbus.SystemBus()
 	if err != nil {
@@ -187,6 +178,9 @@ func resolvedState() (*resolved, error) {
 		}
 		l := link(d.Index)
 		l.domains = append(l.domains, name)
+		if name == "." && d.Route {
+			l.routeAll = true
+		}
 	}
 	return st, nil
 }
@@ -272,13 +266,12 @@ func Engaged() (bool, string) {
 	return true, Addr
 }
 
-// Discover reads where lookups went before NetShield: the servers set for
-// the whole system (in resolved.conf, which NetShield's drop-in sets aside,
-// and resolved's own global ones), then the servers of every network that's
-// a default route for names (resolved's DefaultRoute). A network's own
-// domains go to that network's servers first (a VPN's company names); a
-// network that only serves its own domains (a split VPN) is never asked
-// about anything else. Without resolved's D-Bus interface: its uplinks file.
+// Discover reads where lookups went before NetShield, the way resolved
+// itself picks (resolvedUpstreams): the servers set for the whole system
+// (in resolved.conf, which NetShield's drop-in sets aside, and resolved's
+// own global ones) and those of every network that's a default route for
+// names; or, when a network claims every name ("~.": a full-tunnel VPN),
+// only that network's. Without resolved's D-Bus interface: its uplinks file.
 func Discover() (Upstreams, error) {
 	var u Upstreams
 	add := func(l *[]netip.AddrPort, a netip.AddrPort) {
@@ -300,25 +293,7 @@ func Discover() (Upstreams, error) {
 		}
 	}
 	if st, err := resolvedState(); err == nil {
-		for _, a := range st.global {
-			add(&u.Default, a)
-		}
-		for _, l := range st.links {
-			if len(l.servers) == 0 {
-				continue
-			}
-			if l.defaultRoute {
-				for _, a := range l.servers {
-					add(&u.Default, a)
-				}
-			}
-			for _, d := range l.domains {
-				if d != "." {
-					u.ByDomain = append(u.ByDomain, DomainServers{Suffix: d, Servers: l.servers})
-				}
-			}
-		}
-		return u, nil
+		return resolvedUpstreams(u.Default, st.global, st.links), nil
 	}
 	f, err := os.Open(resolvedUplinks)
 	if err != nil {

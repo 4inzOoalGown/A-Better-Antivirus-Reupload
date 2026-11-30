@@ -56,6 +56,7 @@ var shield struct {
 	fails    int
 	backoff  time.Time // after the check failed: don't switch in again before
 	checking bool      // a check is under way
+	conflict bool      // standing back for another program (Conflict)
 	fetching atomic.Bool
 	watching bool
 	cancel   context.CancelFunc
@@ -199,6 +200,7 @@ func (s *server) engageLocked(at string) {
 	res := shield.res
 	why := ""
 	up := res.CurrentUpstreams()
+	shield.conflict = false
 	switch {
 	case at == "":
 		dns.Lock()
@@ -213,6 +215,7 @@ func (s *server) engageLocked(at string) {
 		why = "lookups through the system didn't reach it; it tries again at " + shield.backoff.Local().Format("15:04")
 	default:
 		why = netshield.Conflict()
+		shield.conflict = why != ""
 	}
 	if why != "" {
 		s.disengageLocked(why)
@@ -327,6 +330,11 @@ func (s *server) watchUpstreams(ctx context.Context) {
 				// connecting): step back now, not at the next minute.
 				s.engageLocked(s.dnsAt())
 			}
+		} else if shield.res != nil && ctx.Err() == nil && shield.conflict && netshield.Conflict() == "" && shieldWanted() {
+			// The program it stood back for is gone (the VPN disconnected):
+			// back in now, not at the next minute.
+			s.log.Printf("netshield: the other program's DNS setting is gone; switching back in")
+			s.engageLocked(s.dnsAt())
 		}
 		if shield.res != nil && ctx.Err() == nil {
 			cur := shield.res.CurrentUpstreams()

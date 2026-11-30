@@ -1,0 +1,139 @@
+package netshield
+
+// Which of the computer's own DNS servers NetShield passes questions to, as
+// plain logic (so it's tested on every system). The rule everywhere: ask the
+// servers the system itself would have asked, and no others. A VPN that
+// takes every name for its own DNS server (a full tunnel) must not see
+// NetShield ask the home network's server as well: that's a DNS leak, past
+// the tunnel, that the VPN alone wouldn't have.
+
+import (
+	"net/netip"
+	"slices"
+	"sort"
+)
+
+// resolvedLink is one network as systemd-resolved sees it (Linux).
+type resolvedLink struct {
+	index        int32
+	name         string
+	defaultRoute bool
+	dot          string
+	servers      []netip.AddrPort
+	domains      []string // routing and search domains ("." for ~.)
+	routeAll     bool     // it has the routing-only domain "~.": every name is its
+}
+
+// resolvedUpstreams is where systemd-resolved sends a name that's under no
+// network's own domain, and so where NetShield passes it on. conf: the
+// servers set for the whole system in resolved.conf (which NetShield's
+// drop-in sets aside); global: resolved's own global servers.
+//
+// resolved asks only the networks with the longest matching domain. "~."
+// matches every name, so a network that has it (wg-quick sets it on its
+// tunnel; NetworkManager on a full-tunnel VPN) takes every name, and the
+// networks that are merely a default route (the Wi-Fi's or the LAN's DHCP
+// servers) aren't asked at all. Without one, resolved asks every network
+// that's a default route, and the global servers.
+//
+// A network's own domains go to its servers first, whatever happens to the
+// rest (a VPN's company names, a router's ".lan").
+func resolvedUpstreams(conf, global []netip.AddrPort, links []*resolvedLink) Upstreams {
+	var u Upstreams
+	add := func(a netip.AddrPort) {
+		if a.Addr().String() != Addr && !slices.Contains(u.Default, a) {
+			u.Default = append(u.Default, a)
+		}
+	}
+	claimed := false
+	for _, l := range links {
+		if l.routeAll && len(l.servers) > 0 {
+			claimed = true
+			for _, a := range l.servers {
+				add(a)
+			}
+		}
+	}
+	if !claimed {
+		for _, a := range conf {
+			add(a)
+		}
+		for _, a := range global {
+			add(a)
+		}
+		for _, l := range links {
+			if l.defaultRoute {
+				for _, a := range l.servers {
+					add(a)
+				}
+			}
+		}
+	}
+	for _, l := range links {
+		if len(l.servers) == 0 {
+			continue
+		}
+		for _, d := range l.domains {
+			if d != "." {
+				u.ByDomain = append(u.ByDomain, DomainServers{Suffix: d, Servers: l.servers})
+			}
+		}
+	}
+	return u
+}
+
+// winAdapter is one network adapter that's up and has DNS servers (Windows).
+type winAdapter struct {
+	index    uint32
+	metric   uint32
+	gateway  bool
+	servers  []netip.AddrPort
+	suffixes []string
+}
+
+// windowsUpstreams is where Windows' DNS Client sends a name, and so where
+// NetShield passes it on: the adapters' servers, lowest interface metric
+// first, as Windows asks them (a VPN's tunnel, metric 5 as a rule and often
+// without a gateway address, WireGuard's routes have no next hop, before
+// Wi-Fi or Ethernet; same metric: the one with a gateway first). best is the
+// adapter Windows sends internet traffic through (0: unknown).
+//
+// When the adapter Windows asks first is also the one the internet goes
+// through (a full-tunnel VPN while it's connected, or a PC on one network),
+// only its servers are asked: the others are another network's, past the
+// tunnel (a DNS leak the VPN alone wouldn't have; its kill switch, where it
+// has one, blocks them anyway). They still answer for their own DNS
+// suffixes. A split-tunnel VPN (asked first, the internet through the
+// Wi-Fi) keeps Windows' order: the VPN's servers, then the Wi-Fi's.
+func windowsUpstreams(ads []winAdapter, best uint32) Upstreams {
+	ads = slices.Clone(ads)
+	sort.SliceStable(ads, func(i, j int) bool {
+		if ads[i].metric != ads[j].metric {
+			return ads[i].metric < ads[j].metric
+		}
+		return ads[i].gateway && !ads[j].gateway
+	})
+	var u Upstreams
+	for n, ad := range ads {
+		if n > 0 && best != 0 && ads[0].index == best {
+			break
+		}
+		// An adapter's link-local IPv6 servers last (a router's or a VM
+		// host's that often never answers): Windows asks IPv4 ones first too.
+		sv := slices.Clone(ad.servers)
+		sort.SliceStable(sv, func(i, j int) bool {
+			return !sv[i].Addr().IsLinkLocalUnicast() && sv[j].Addr().IsLinkLocalUnicast()
+		})
+		for _, s := range sv {
+			if !slices.Contains(u.Default, s) {
+				u.Default = append(u.Default, s)
+			}
+		}
+	}
+	for _, ad := range ads {
+		for _, s := range ad.suffixes {
+			u.ByDomain = append(u.ByDomain, DomainServers{Suffix: s, Servers: ad.servers})
+		}
+	}
+	return u
+}
