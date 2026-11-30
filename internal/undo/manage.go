@@ -529,7 +529,11 @@ func Off(sys System) []string {
 	n := len(ownCopies())
 	lines := PutLimitsBack(sys)
 	if n > 0 {
-		lines = append([]string{fmt.Sprintf("ABA's %d cop%s stay until they age out", n, plural(n, "y", "ies"))}, lines...)
+		left := fmt.Sprintf("ABA's %d copies stay until they age out", n)
+		if n == 1 {
+			left = "ABA's copy stays until it ages out"
+		}
+		lines = append([]string{left}, lines...)
 	}
 	return lines
 }
