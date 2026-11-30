@@ -30,7 +30,7 @@ On a Mac or Linux? See [Linux and macOS](#linux-and-macos-early).
 
 ### Installer (Windows 10/11, 64-bit)
 
-Download **[ABA-Setup.exe](https://github.com/vulnix0x4/a-better-antivirus/releases/latest/download/ABA-Setup.exe)** and double-click it. It carries both the x64 and Arm64 builds of `aba.exe`, asks a few questions (phone alerts, whether to catch clippers and hidden crypto miners, automatic updates), sets up the recommended baits with Balanced protection, and offers a **safe test** at the end. Running it again on an existing install updates or repairs ABA without changing your settings.
+Download **[ABA-Setup.exe](https://github.com/vulnix0x4/a-better-antivirus/releases/latest/download/ABA-Setup.exe)** and double-click it. It carries both the x64 and Arm64 builds of `aba.exe`, asks no questions, and protects the PC right away with the recommended baits, Balanced protection and automatic updates. Then the ABA app opens: its short welcome tour offers phone alerts, the [clipper](#clipboard-bait-windows) and [miner](#miner-trap-windows) traps and [NetShield](#netshield-windows-linux-macos) (off until you turn them on; the recommended ones are ready, so it's one click each) and ends with a **safe test**. Skip it and Home says "Finish setting up" until you do. Running Setup again on an existing install updates or repairs ABA without changing your settings.
 
 > Releases aren't code-signed, so Windows SmartScreen warns that the publisher is unknown. Check the file's SHA-256 against `SHA256SUMS.txt` on [Releases](https://github.com/vulnix0x4/a-better-antivirus/releases/latest) first:
 > ```powershell
@@ -46,19 +46,14 @@ Prefer the terminal (or want to pick every bait and response yourself)? In Power
 irm https://raw.githubusercontent.com/vulnix0x4/a-better-antivirus/main/install.ps1 | iex
 ```
 
-It downloads the latest release for your PC, checks that its checksum list carries a valid signature from ABA's release key, checks the download against it, and starts the guided setup ([read the script first](install.ps1) if you like). Setup takes about a minute:
-
-- **Recommended** asks just a few things (phone alerts, whether to detect [clippers](#clipboard-bait-windows) and [hidden crypto miners](#miner-trap-windows), automatic updates) and uses sensible defaults for the rest. **Customize** lets you pick every bait and response.
-- If you set up phone alerts, it sends a test notification so you know they work.
-- It ends by offering a **safe test**: a harmless fake stealer reads a bait and you watch ABA freeze it.
-- Afterwards `aba` works in the same PowerShell window.
+It downloads the latest release for your PC, checks that its checksum list carries a valid signature from ABA's release key, checks the download against it, and installs the same way as ABA-Setup.exe ([read the script first](install.ps1) if you like): no questions, about a minute, then the ABA app opens with its welcome tour and the **safe test** (a harmless fake stealer reads a bait and you watch ABA freeze it). Afterwards `aba` works in the same PowerShell window. To pick every bait and response in the terminal instead, set `$env:ABA_ARGS = 'install'` first (or run `aba configure` later).
 
 <p align="center"><img src="docs/setup.png" alt="The end of setup: every step ticked, then a summary card saying you're protected" width="720"></p>
 
 <details>
 <summary><b>Other ways to install (silent flags, test VMs, by hand)</b></summary>
 
-**Silent installer** (same defaults as clicking Next all the way — recommended baits, Balanced response, no phone alerts, automatic updates on — except that the clipper and miner traps stay off unless you ask for them):
+**Silent installer** (the same as double-clicking it: recommended baits, Balanced response, automatic updates on, and the extras off unless you ask for them; a flag you give is also not asked again in the app's welcome tour):
 
 ```powershell
 .\ABA-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
@@ -270,7 +265,7 @@ How the recorder watches: on **Windows**, an audit rule on the folders those fil
 
 Clippers are malware that swap a crypto wallet address you copy for the attacker's, so a payment you paste goes to them. While nobody is using the PC, ABA puts a wallet address on the clipboard, and a program that swaps it is frozen like any stealer, and your clipboard put back. The addresses are real ones ABA made and holds the keys to (`aba clipboard key <address>`), so a clipper that checks addresses can't tell them apart and nothing sent to one is lost. `aba clipboard test` lets a harmless fake clipper try it.
 
-Setup asks whether to turn it on (recommended). Change it any time with `aba clipboard on` or `aba clipboard off`.
+The app's welcome tour offers it (recommended); Setup alone leaves it off. Change it any time in the app (Settings › Traps) or with `aba clipboard on` or `aba clipboard off`.
 
 ## Miner trap (Windows)
 
@@ -281,7 +276,7 @@ With the miner trap on, those pools' names lead to a fake pool on this PC. A pro
 - **How:** a Windows name-resolution rule (the Name Resolution Policy Table, the same mechanism VPNs use) sends lookups of the pools' names, and only those, to a small name server ABA's service runs on the loopback address `127.97.98.97`. It answers with that same address, where the fake pool listens on the ports pools use (443, 3333, 5555, 7777, 10128, 14444 and more), with or without TLS. The list of pools is [internal/minertrap/miner-pools.txt](internal/minertrap/miner-pools.txt), a plain file installed next to `aba.exe` and covered by the signed `SHA256SUMS.txt` (it isn't built into the program: antivirus engines take a program that holds mining pools' names for a miner).
 - **If you mine on purpose,** turn it off: `aba miners off`. With it on, your miner is caught like any other, and the alert says so. While it's on, the pools' websites don't open either.
 - **What it can't catch:** a miner that connects to a pool by its IP address, to a private pool or proxy, or through its own encrypted DNS. Those still need Defender. While the service isn't running, the pools' names lead nowhere.
-- `aba miners test` lets a harmless fake miner try it: it looks up a real pool's name and logs in, and connects only once the name has led to the fake pool. Setup asks whether to turn the trap on (recommended, unless you mine yourself). `aba miners on|off` changes it; turning it off or uninstalling removes the rule at once.
+- `aba miners test` lets a harmless fake miner try it: it looks up a real pool's name and logs in, and connects only once the name has led to the fake pool. The app's welcome tour offers the trap (recommended, unless you mine yourself); Setup alone leaves it off. `aba miners on|off` changes it; turning it off or uninstalling removes the rule at once.
 
 ## NetShield (Windows, Linux, macOS)
 
@@ -289,7 +284,7 @@ NetShield blocks harmful sites for every program on the PC, not only browsers: m
 
 - **How:** every name lookup goes through a small resolver in ABA's service, which answers names on the lists you picked with "nowhere" (`0.0.0.0`) and passes every other question to the DNS servers you already use. The lists are [HaGeZi's DNS blocklists](https://github.com/hagezi/dns-blocklists) (GPL-3.0), downloaded by each PC once a day over HTTPS and checked before use (a list that shrinks or grows wildly, or would block Windows Update or GitHub, is refused and the last good copy stays). Windows Update, activation, sign-in, Defender, "am I online?" checks, ABA's updates and your phone alerts' servers are never blocked.
 - **Your internet never depends on ABA running.** On Windows the name rule lists your own DNS servers after ABA's, Windows forgets it at every restart, and ABA takes it out before it stops; on Linux, systemd takes ABA's resolved setting out whenever the service stops, however it stopped; on macOS the setting is a temporary one that macOS removes the moment ABA's guard process ends, and the guard ends when the service stops, dies or hangs.
-- **Change it** in the app (Settings › NetShield: a switch per list, unblock a site with one click, pause for an hour) or with `aba netshield on|off|lists|allow <site>|unallow <site>|pause`. Setup asks (malware and ads ticked).
+- **Change it** in the app (Settings › NetShield: a switch per list, unblock a site with one click, pause for an hour) or with `aba netshield on|off|lists|allow <site>|unallow <site>|pause`. The app's welcome tour offers it on Windows (malware and ads ticked); Setup alone leaves it off. The terminal setup (Linux, macOS) asks.
 - **What it can't see:** a browser set to its own encrypted DNS by hand, and programs that use a fixed DNS server or connect by address. Details, mechanism and measurements: [docs/netshield.md](docs/netshield.md).
 
 ## Phone alerts
@@ -300,7 +295,7 @@ Your phone gets what your PC shows you, from the level you choose (suspicious an
 
 ## Updates
 
-Setup asks whether to keep ABA up to date automatically (change it any time with `aba configure`, or run `aba update` yourself).
+On Windows ABA keeps itself up to date automatically from the start (turn it off in the app's welcome tour or Settings, with `aba update auto off`, or with Setup's `/AUTOUPDATE=0`); the terminal setup (Linux, macOS) asks. Run `aba update` yourself any time.
 
 When it's on, the service checks GitHub about once a day. A new version is only installed if:
 

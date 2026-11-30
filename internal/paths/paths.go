@@ -67,6 +67,11 @@ func AppShownFile(session uint32, id string) string {
 // person can make the tour come back, or keep it away.
 func AppWelcomedFile() string { return filepath.Join(AppDir(), "welcomed") }
 
+// TourFile lists what a first install left for the app's welcome tour to
+// ask (phone alerts, the traps, NetShield, updates: package tour). In the
+// admin-only data folder, like the settings it stands for.
+func TourFile() string { return filepath.Join(DataDir(), "welcome-tour.json") }
+
 // AppOpenRequestFile is where a second start of the app in a session leaves
 // its alert for the copy already open there.
 func AppOpenRequestFile(session uint32) string {

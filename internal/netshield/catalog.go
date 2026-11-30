@@ -51,8 +51,8 @@ type Category struct {
 	Label  string
 	Says   string // one sentence: what it blocks
 	Caveat string // what to know before switching it on ("" if nothing)
-	// Warn: a few words next to its switch in the terminal setup and
-	// ABA-Setup.exe, where the caveat isn't shown ("" if nothing).
+	// Warn: a few words next to its switch in the terminal setup and the
+	// app's welcome tour, where the caveat isn't shown ("" if nothing).
 	Warn        string
 	Default     bool // on for a new install (setup's Recommended)
 	Recommended bool

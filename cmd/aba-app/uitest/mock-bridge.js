@@ -19,7 +19,13 @@
   if (Q.has('httpntfy')) { settings.phone = { on: true, via: 'ntfy', describe: 'ntfy (http://ntfy.example.com/********cd)', minTier: 'warn', ntfy: { server: 'http://ntfy.example.com', topic: '********cd', hasToken: false }, problem: "alerts aren't sent: the ntfy server has to start with https:// (http:// only works for a server on your own network: localhost, an address like 192.168.x.x or 10.x.x.x, or a name like nas.local)" }; }
   if (Q.has('nolearn')) { settings.learningMatters = false; trusted.learning = { on: false, matters: false }; }
   if (Q.has('nosuggest')) trusted.suggestions = [];
-  let welcomed = !Q.has('welcome'), uninstalled = false;
+  // The welcome tour after a first install (package tour): ?welcome=1 is a fresh Setup (everything
+  // left to ask, the extras off, the tour not seen yet); ?tour=phone,netshield names what's left;
+  // ?welcomed=1 says the tour was seen (skipped) but not finished: Home's "Finish setting up" only.
+  const ALL_LEFT = ['phone', 'clipboard', 'miners', 'netshield', 'updates'];
+  let tourLeft = Q.get('tour') ? Q.get('tour').split(',').filter(x => ALL_LEFT.includes(x)) : Q.has('welcome') ? ALL_LEFT.slice() : [];
+  if (!tourLeft.some(it => it !== 'updates')) tourLeft = []; // (updates alone: on already, no tour: internal/tour Asks)
+  let welcomed = Q.has('welcomed') || !tourLeft.length, uninstalled = false;
   // strings a caught program (or a planted file name) could choose: they must stay text
   if (Q.has('hostile')) {
     const H = '<img src=x onerror=alert(1)>';
@@ -37,6 +43,10 @@
   if (Q.has('empty')) { snap.baits.tags = []; snap.baits.total = snap.baits.healthy = 0; snap.traps.baits = 0; snap.recentQuiet = []; history.items = []; history.counts = { total: 0, caught: 0, frozen: 0, killed: 0, trusted: 0, quiet: 0, tests: 0 }; baits.items = []; baits.total = baits.healthy = 0; }
   if (Q.has('nosupport')) { for (const o of [snap.traps, settings]) { o.clipboard.supported = false; o.miners.supported = false; } settings.netshield.supported = snap.traps.netshield.supported = false; }
   const NS = settings.netshield;
+  // what a first install leaves off until the tour turns it on
+  if (tourLeft.includes('phone')) settings.phone = { on: false, via: '', describe: '', minTier: 'warn' };
+  for (const k of ['clipboard', 'miners']) if (tourLeft.includes(k)) settings[k].on = snap.traps[k].on = false;
+  if (tourLeft.includes('netshield')) { NS.on = false; NS.filtering = false; for (const l of NS.lists) { l.on = false; l.blockedToday = 0; } NS.today.blocked = 0; NS.recent = []; }
   if (Q.has('nsoff')) { NS.on = false; NS.filtering = false; }
   if (Q.has('nsempty')) { NS.recent = []; NS.allow = []; NS.today = { blocked: 0, answered: 0, avgMs: 0 }; for (const l of NS.lists) l.blockedToday = 0; }
   if (Q.has('nspaused')) NS.pausedUntil = new Date(Date.parse(snap.now) + 3600000).toISOString();
@@ -165,7 +175,7 @@
 
   const full = fn => (...a) => mode === 'full' ? fn(...a) : Promise.reject(new Error('this needs administrator rights: use Open ABA'));
   const API = {
-    Info: async () => ({ mode, elevated: mode === 'full', version: snap.version, alert: Q.has('open') ? (pick ? pick.id : snap.waiting[0] ? snap.waiting[0].id : '') : '', runtime: 'mock', guard: { ok: true }, selftest: false, probe: Q.has('probe'), welcome: mode === 'full' && !welcomed }),
+    Info: async () => ({ mode, elevated: mode === 'full', version: snap.version, alert: Q.has('open') ? (pick ? pick.id : snap.waiting[0] ? snap.waiting[0].id : '') : '', runtime: 'mock', guard: { ok: true }, selftest: false, probe: Q.has('probe'), welcome: mode === 'full' && tourLeft.length > 0 && !welcomed, tour: mode === 'full' ? tourLeft.slice() : [] }),
     Snapshot: full(async () => { if (Q.has('nodata')) throw new Error('open C:\\ProgramData\\FileAccessMonitor\\config.json: Access is denied.'); return clone(snap); }),
     Alert: full(async id => { calls.push(['Alert', id]); if (!alerts[id]) throw new Error('no alert ' + id); return clone(alerts[id]); }),
     History: full(async () => clone(history)),
@@ -175,6 +185,7 @@
     Catalog: full(async () => { calls.push(['Catalog']); return clone(catalog); }),
     Trusted: full(async () => clone(trusted)),
     WelcomeDone: async () => { calls.push(['WelcomeDone']); welcomed = true; return mode === 'full'; },
+    SetupLeft: async left => { calls.push(['SetupLeft', (left || []).join(',')]); welcomed = true; tourLeft = tourLeft.filter(it => (left || []).includes(it)); if (!tourLeft.some(it => it !== 'updates')) tourLeft = []; return mode === 'full'; },
     Act: (kind, id, arg) => mode === 'full' ? act(kind, id, arg) : Promise.resolve({ ok: false, message: 'this needs administrator rights: use Open ABA' }),
     Progress: async () => clone(progress),
     OpenElevated: async () => { calls.push(['OpenElevated']); await wait(300); return Q.has('uac') ? '' : "Windows didn't start ABA as administrator (mock)."; },
@@ -189,7 +200,7 @@
     screen: Q.get('screen') || '', stageH: Number(Q.get('stageh')) || 0, alert: pick && !Q.has('open') ? pick.id : '', fixedNow: !Q.has('realnow'), calls,
     // a catch while the app is open: the alert goes into the snapshot and the open request
     catchNow(name = 'frozen-sent') { const a = clone(F['alert-' + name]); alerts[a.id] = a; const fz = clone(F['home-frozen']); fz.preset = snap.preset; snap = fz; pending.push(a.id); },
-    state: () => ({ snap, settings, alerts, catalog, trusted, baits, uninstalled }),
+    state: () => ({ snap, settings, alerts, catalog, trusted, baits, uninstalled, tourLeft }),
     secretsSent,
   };
 })();

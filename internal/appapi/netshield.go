@@ -37,6 +37,7 @@ type NetShieldList struct {
 	Label        string     `json:"label"`
 	Says         string     `json:"says"`
 	Caveat       string     `json:"caveat,omitempty"`
+	Warn         string     `json:"warn,omitempty"` // a few words for next to its switch (the welcome tour)
 	On           bool       `json:"on"`
 	Recommended  bool       `json:"recommended"`
 	Names        int        `json:"names"`             // in the copies on this PC (0: not downloaded)
@@ -145,7 +146,7 @@ func (s *Source) NetShield() NetShieldView {
 	st := s.statsToday()
 	out.Today = NetShieldToday{Blocked: st.BlockedTotal, Answered: st.Answered, AvgMs: st.UpstreamAvgMs}
 	for _, c := range netshield.Categories {
-		l := NetShieldList{ID: c.ID, Label: c.Label, Says: c.Says, Caveat: c.Caveat, Recommended: c.Recommended,
+		l := NetShieldList{ID: c.ID, Label: c.Label, Says: c.Says, Caveat: c.Caveat, Warn: c.Warn, Recommended: c.Recommended,
 			On: slices.Contains(ns.Categories, c.ID), BlockedToday: st.Blocked[c.ID]}
 		var oldest time.Time
 		for _, src := range c.Sources {

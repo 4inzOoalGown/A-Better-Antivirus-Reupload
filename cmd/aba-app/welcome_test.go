@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -36,5 +37,15 @@ func TestWelcomeMarker(t *testing.T) {
 	gone := filepath.Join(dir, "missing", "welcomed")
 	if welcomedAt(gone) || markWelcomed(gone, time.Now()) == nil {
 		t.Error("no folder, but a marker")
+	}
+}
+
+func TestStillOwed(t *testing.T) {
+	owed := []string{"phone", "clipboard", "netshield"}
+	if got := stillOwed(owed, []string{"clipboard", "miners", "bogus"}); !slices.Equal(got, []string{"clipboard"}) {
+		t.Fatalf("got %v: only what the install left counts", got)
+	}
+	if got := stillOwed(owed, nil); len(got) != 0 {
+		t.Fatalf("got %v", got)
 	}
 }

@@ -108,7 +108,11 @@ Some features don't depend on `cfg.User` and already work for everyone:
   and program details. A standard user at the screen therefore sees the path
   of the other person's bait and the program that read it.
 - The welcome tour is shown once **per machine** (`paths.AppWelcomedFile()`),
-  so a second admin never sees it.
+  so a second admin never sees it. Since Setup stopped asking questions, the
+  tour is also where the machine's optional extras are chosen (what the
+  install left: `paths.TourFile()`, per machine as well): whichever admin
+  opens the app first chooses them, and Home's "Finish setting up" shows to
+  every admin until one goes through the tour.
 - macOS: popups go only to the person at the screen (`session_darwin.go`).
   Linux: to every account with a session bus under `/run/user`
   (`session_linux.go`).

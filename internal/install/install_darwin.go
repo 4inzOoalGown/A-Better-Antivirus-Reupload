@@ -178,3 +178,6 @@ func labelSteps() []Step { return nil }
 // LabelProgramFiles runs after an update put new program files in place:
 // nothing to label here.
 func LabelProgramFiles() (string, error) { return "", nil }
+
+// appAsks: no ABA app here yet, so no welcome tour to leave anything to.
+func appAsks() bool { return false }

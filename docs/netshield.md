@@ -446,8 +446,8 @@ it steps out of the way (see "fail open").
 
 **The DNS bypass list and VPN apps.** That list (off by default) blocks VPN
 providers' and proxies' sites, so a VPN app can't sign in, pick a server or
-connect while it's on; the app, `aba netshield lists`, the terminal setup and
-ABA-Setup.exe say so next to its switch. NetShield doesn't unblock the
+connect while it's on; the app (NetShield tab and welcome tour),
+`aba netshield lists` and the terminal setup say so next to its switch. NetShield doesn't unblock the
 domains of a VPN that's connected: the lookups that break a VPN app happen
 before its tunnel exists (signing in, finding a server), nothing in a
 lookup says which app asked (on Windows every lookup comes from the DNS
