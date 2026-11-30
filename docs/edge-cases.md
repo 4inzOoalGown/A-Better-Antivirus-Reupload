@@ -63,6 +63,7 @@ The account items below (A01–A12) are the edge-case view of it.
 ## A. Accounts and who is protected
 
 ### A01: standard user installs with an administrator's password
+- **Status**: **Fixed in stage 1** (multiuser-stage1): the session's / login person is protected; VM-verified on Windows (real UAC prompt), Ubuntu and macOS.
 - **Today**: `install.CurrentUser()` (Windows) uses the elevated process's
   token (`winsec.CurrentUserSID`), which is the **administrator** whose
   password was typed. The baits go into the admin's profile. The person
@@ -80,6 +81,7 @@ The account items below (A01–A12) are the edge-case view of it.
   ABA-Setup, then `aba doctor` "for <name>".
 
 ### A02: Setup or `aba configure` run again from another admin account
+- **Status**: **Fixed in stage 1**: the protected person is kept, baits record their owner; VM-verified on all three.
 - **Today**: "Saving your settings" sets `cfg.User = u` on every run
   (`internal/install/install.go:127`), including Setup's
   `--keep-settings` upgrade. Old baits stay on record with paths in the first
@@ -275,6 +277,7 @@ The account items below (A01–A12) are the edge-case view of it.
 ## D. Defences, policies and other security products
 
 ### D01: Smart App Control / S mode
+- **Status**: **Done in stage 1**: Setup, install.ps1, doctor and the service-start error say so (registry state simulated in the VM).
 - **Today**: releases are unsigned since #54. Smart App Control (on by
   default on many clean Windows 11 installs that passed its evaluation)
   blocks unsigned programs without good reputation: ABA-Setup.exe, aba.exe,
@@ -303,6 +306,7 @@ The account items below (A01–A12) are the edge-case view of it.
 - **Test**: none.
 
 ### D03: an AV quarantines ABA itself
+- **Status**: **Done in stage 1 (PC warning)**: package watchdog; phone alert later (owner).
 - **Today**: VirusTotal flagged v0.10.0 (memory: av-false-positives). If
   `famsvc.exe` is quarantined, the service stops. A dead service sends no
   alert. The app and CLI only notice when someone opens them. **Untested**
@@ -530,6 +534,7 @@ The account items below (A01–A12) are the edge-case view of it.
 - **Test**: none.
 
 ### B02: the person deletes a bait
+- **Status**: **Done in stage 1** for Explorer (VM-verified), Finder and Linux file managers (not verified by hand).
 - **Today**: as B01: put back, alert.
 - **Severity**: Low.
 - **Fix**: deletion by Explorer as the bait's owner: quiet re-plant with a
