@@ -8,7 +8,9 @@ import (
 var files = map[string]bool{}
 
 // links are paths ABA can't tell about: a link is in the way.
-var links = map[string]bool{strings.ToLower(`C:\Users\bob\Downloads\linked.dll`): true}
+var links = map[string]bool{strings.ToLower(`C:\Users\bob\Downloads\linked.dll`): true,
+	// A PATH folder that's a junction (Oracle Java's javapath).
+	strings.ToLower(`C:\ProgramData\Oracle\Java\javapath\path.dll`): true, strings.ToLower(`C:\ProgramData\Oracle\Java\javapath\nowhere.dll`): true}
 
 func init() {
 	for _, f := range []string{
@@ -27,7 +29,7 @@ func init() {
 
 func env() Env {
 	return Env{
-		WinDir: `C:\Windows`, HostDir: `C:\Windows\System32`, Cwd: `C:\Users\bob\Downloads`, Path: []string{`C:\Tools`},
+		WinDir: `C:\Windows`, HostDir: `C:\Windows\System32`, Cwd: `C:\Users\bob\Downloads`, Path: []string{`C:\ProgramData\Oracle\Java\javapath`, `C:\Tools`},
 		IsFile: func(p string) (bool, string) {
 			if links[strings.ToLower(p)] {
 				return false, "it's reached through a link"
@@ -78,6 +80,10 @@ func TestFind(t *testing.T) {
 			&Target{Kind: KindDLL, Path: `C:\Users\bob\Downloads\linked.dll`, Entry: "Go", Skip: "it's reached through a link"}},
 		{"a link in the way: absolute path", r32, `rundll32 C:\Users\bob\Downloads\linked.dll,Go`,
 			&Target{Kind: KindDLL, Path: `C:\Users\bob\Downloads\linked.dll`, Entry: "Go", Skip: "it's reached through a link"}},
+		{"a link in PATH is passed over", r32, `rundll32 path.dll,Go`,
+			&Target{Kind: KindDLL, Path: `C:\Tools\path.dll`, Entry: "Go"}},
+		{"a link in PATH, found nowhere else: said", r32, `rundll32 nowhere.dll,Go`,
+			&Target{Kind: KindDLL, Path: `C:\ProgramData\Oracle\Java\javapath\nowhere.dll`, Entry: "Go", Skip: "it's reached through a link"}},
 		{"bare name from PATH", r32, `rundll32 path.dll,Go`,
 			&Target{Kind: KindDLL, Path: `C:\Tools\path.dll`, Entry: "Go"}},
 		{"root of the current drive", r32, `rundll32 \Users\bob\Downloads\x.dll,S`,

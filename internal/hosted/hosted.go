@@ -577,9 +577,11 @@ func library(name string, env Env) place {
 	// A bare name: Windows' search order.
 	sys := join(env.WinDir, "System32")
 	dirs := []string{env.HostDir, sys, join(env.WinDir, "System"), env.WinDir, env.Cwd}
+	first := len(dirs) // where PATH's folders start
 	dirs = append(dirs, env.Path...)
 	seen := map[string]bool{}
-	for _, d := range dirs {
+	var pathSkip place // a PATH folder ABA couldn't look in
+	for i, d := range dirs {
 		if d == "" || seen[strings.ToLower(d)] {
 			continue
 		}
@@ -591,9 +593,19 @@ func library(name string, env Env) place {
 		switch found, skip := env.IsFile(p); {
 		case found:
 			return place{path: p}
+		case skip != "" && i >= first:
+			// A PATH folder that's a link (Oracle Java's javapath is a
+			// junction): hardly the DLL's place; the search goes on, and
+			// it's said only if the DLL turns up nowhere else.
+			if pathSkip.skip == "" {
+				pathSkip = place{path: p, skip: skip}
+			}
 		case skip != "":
 			return place{path: p, skip: skip}
 		}
+	}
+	if pathSkip.skip != "" {
+		return pathSkip
 	}
 	return place{path: name, missing: env.IsFile != nil}
 }
