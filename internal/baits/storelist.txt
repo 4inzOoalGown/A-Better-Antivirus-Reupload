@@ -1,14 +1,16 @@
 # The real stores' files the flight recorder watches (see stores.go).
 #
-# macOS builds don't carry this file as it is but storelist.bin, the same text
-# scrambled (storelist.go): a plain list of browser, keychain and wallet files
-# in a program is what password stealers carry, and Kaspersky called ABA for
-# macOS a stealer for it. Windows and Linux builds carry it as it is. After
-# editing this file, run:
+# macOS builds read these lists from storelist.bin, the same text scrambled
+# (storelist.go): a plain list of browser, keychain and wallet files in a
+# program is what password stealers carry, and Kaspersky called ABA for macOS
+# a stealer for it. Windows and Linux builds keep them written out in Go
+# (stores_plain.go, stores_windows.go, stores_linux.go): change them there
+# too. After editing this file, run:
 #
 #     go test ./internal/baits -run TestStoreList -update-storelist
 #
-# and commit both files. The test fails while they differ.
+# and commit both files. Tests fail while storelist.bin, or the lists a
+# build carries, differ from this file.
 #
 # Lines are tab-separated. Files and folders use "/"; "*" is any one folder or
 # part of a name.
