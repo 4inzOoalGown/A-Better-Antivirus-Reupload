@@ -52,6 +52,7 @@ export function createHome(app) {
     if (left.includes('phone') && !app.phoneOn()) w.push('phone alerts');
     const traps = ['clipboard', 'miners'].filter(it => left.includes(it) && t[it].supported && !t[it].on);
     if (traps.length) w.push(traps.length === 2 ? 'two more traps' : traps[0] === 'clipboard' ? 'the clipboard bait' : 'the miner trap');
+    if (left.includes('undo') && t.undo && t.undo.supported && !t.undo.on) w.push('ransomware undo');
     if (left.includes('netshield') && t.netshield.supported && !t.netshield.on) w.push('NetShield');
     if (!w.length) return null;
     const list = w.length === 1 ? w[0] : w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1];

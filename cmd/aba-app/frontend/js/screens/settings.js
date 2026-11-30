@@ -1,8 +1,9 @@
 // Settings: everything `aba configure` and the CLI's switches do, one thing
-// at a time, in five tabs: Protection (the knob, your own response, learning
+// at a time, in tabs: Protection (the knob, your own response, learning
 // mode, the safe test), Traps (each trap with its own test, canary tokens,
-// Recent files, a bait wallet's key), Phone alerts, Updates, and Upkeep (the
-// health check, letting go of everything, the tour, removing ABA).
+// Recent files, a bait wallet's key), NetShield, Undo (ransomware undo: its
+// copies and settings), Phone alerts, Updates, and Upkeep (the health check,
+// letting go of everything, the tour, removing ABA).
 //
 // Secrets typed here (phone tokens, the SMTP password) go only to Act
 // 'phone-set', are never shown or put back, and the fields are cleared once
@@ -12,7 +13,7 @@ import { h, $, fill, ago, dayTime, plural, now } from '../dom.js';
 import { tile, line, COLORS } from '../icons.js';
 import { enter, knob, toggle, button, toast, spinner, confirmDialog, field, segmented, tick, said } from '../ui.js';
 import { createShield } from './netshield.js';
-import { PC, ex } from '../os.js';
+import { PC, ex, host } from '../os.js';
 
 const DOES = { alert: ['bell', COLORS.amber], freeze: ['snow', COLORS.ice], cut: ['netoff', COLORS.red], offline: ['pc', COLORS.red] };
 const VIA = { ntfy: 'ntfy', pushover: 'Pushover', discord: 'Discord', email: 'email' };
@@ -33,7 +34,7 @@ const CHANNELS = [
   { id: 'pushover', label: 'Pushover', icon: 'phone', color: COLORS.amber, sub: 'The Pushover app' },
   { id: 'email', label: 'Email', icon: 'mail', color: COLORS.teal, sub: 'From your own mail account' },
 ];
-const TABS = [['protection', 'Protection', 'shield'], ['traps', 'Traps', 'hook'], ['netshield', 'NetShield', 'netshield'], ['phone', 'Phone alerts', 'phone'], ['updates', 'Updates', 'update'], ['upkeep', 'Upkeep', 'wrench']];
+const TABS = [['protection', 'Protection', 'shield'], ['traps', 'Traps', 'hook'], ['netshield', 'NetShield', 'netshield'], ['undo', 'Undo', 'history'], ['phone', 'Phone alerts', 'phone'], ['updates', 'Updates', 'update'], ['upkeep', 'Upkeep', 'wrench']];
 
 // The page's own checks, for a quick answer (ABA checks everything again).
 const isEmail = v => /^[^\s@<>()",;:]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(v);
@@ -206,6 +207,73 @@ export function createSettings(app) {
 
   /* ================ NetShield (netshield.js) ================ */
   const shield = createShield(app, panes.netshield);
+
+  /* ================ Ransomware undo ================ */
+  const undoHero = enter(h('div.panel.s-undo'), 'up', .2), undoHow = enter(h('div.panel.s-udhow'), 'right', .3);
+  panes.undo.append(undoHero, undoHow);
+  const mac = () => host.os === 'darwin';
+  function drawUndoHow() {
+    fill(undoHow, h('div.ph', h('h3', 'How it works')), h('ul.ud-list',
+      [['history', COLORS.ice, 'A copy every few hours', mac() ? 'macOS’s own snapshots of your disk (the kind Time Machine keeps). Each costs only what changes after it.'
+        : 'Windows’ own copies of your disk (the kind System Restore makes). Each costs only what changes after it.'],
+      ['shield', COLORS.green, 'After a catch', 'ABA shows which of your files the program changed and puts them back as they were before it started. The damaged ones are kept, renamed.'],
+      ['lock', COLORS.green, 'Only ABA’s own', mac() ? 'ABA never deletes snapshots it didn’t make. macOS deletes every local snapshot after a day.' : 'ABA never deletes copies it didn’t make: System Restore points and other backups stay as they are.'],
+      ['warn', COLORS.amber, 'What it can’t stop', 'Ransomware running as administrator can delete the copies. ABA tells you at once if its copies go.']]
+        .map(([ic, c, b, p]) => h('li', tile(ic, c, 't-lg', { live: true }), h('div', h('b', b), h('p', p))))));
+  }
+  const EVERY = [2, 4, 8, 24].map(n => ({ id: String(n), label: n === 24 ? 'Once a day' : `${n} hours` }));
+  const KEEP = [1, 3, 7].map(n => ({ id: String(n), label: n === 1 ? '1 day' : `${n} days` }));
+  const CAP = [5, 10, 15, 20].map(n => ({ id: String(n), label: `${n}%` }));
+  const undoSet = (kind, words) => async v => {
+    const r = await app.bridge.act(kind, '', v);
+    if (!said(r, words, "Couldn't change it.")) drawUndo(); else app.reload('settings', true);
+  };
+  const uEvery = segmented('A copy every', EVERY, '4', undoSet('undo-every', 'Changed how often a copy is taken.'), { cls: 'sm' });
+  const uKeep = segmented('Keep copies for', KEEP, '3', undoSet('undo-keep', 'Changed how long copies are kept.'), { cls: 'sm' });
+  const uCap = segmented('Disk space at most', CAP, '10', undoSet('undo-cap', 'Changed how much room the copies may take.'), { cls: 'sm' });
+  let undoBusy = false;
+  const size = n => n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + ' GB' : n >= 1 << 20 ? Math.round(n / (1 << 20)) + ' MB' : Math.max(0, Math.round(n / 1024)) + ' KB';
+  async function undoSwitch(on) {
+    if (on) {
+      undoBusy = true; drawUndo();
+      const r = await app.bridge.act('undo', '', 'on');
+      undoBusy = false; said(r, 'Ransomware undo is on: the first copy is taken.', "Couldn't turn it on."); app.reload('settings'); return r.ok;
+    }
+    const r = await confirmDialog('Turn ransomware undo off?', ['ABA stops taking copies. The ones it has are left to age out, so files can still be put back from them meanwhile.',
+      mac() ? 'Snapshots ABA didn’t make stay as they are.' : 'System Restore points and other programs’ copies stay as they are.'], { yes: 'Turn it off', icon: 'history', color: COLORS.amber,
+      doIt: async () => { const r2 = await app.bridge.act('undo', '', 'off'); if (r2.ok) toast(r2.message || 'Ransomware undo is off.', 'ok'); return r2; } });
+    app.reload('settings'); return !!r;
+  }
+  async function undoNow() {
+    undoBusy = true; drawUndo();
+    const r = await app.bridge.act('undo-now');
+    undoBusy = false; said(r, 'Copy taken.', "Couldn't take a copy."); app.reload('settings');
+  }
+  function drawUndo() {
+    const u = S.undo;
+    const disk = (u.disks || [])[0];
+    const when = t => t ? dayTime(t) : '';
+    const n = u.on ? u.copies : 0;
+    let line1 = u.copies > 0 ? `Off. ABA’s ${plural(u.copies, 'copy is', 'copies are')} left to age out.` : 'Off. Turn it on to keep copies of your disk, so ABA can put your files back after ransomware.';
+    if (u.on && u.copies === 0) line1 = 'On. The first copy is being taken.';
+    else if (u.on) line1 = `The newest copy is from ${when(u.newest)}${u.copies > 1 ? `, the oldest from ${when(u.oldest)}` : ''}.` + (u.held ? ` ${plural(u.held, 'copy is', 'copies are')} kept longer for a catch.` : '');
+    let line2 = '';
+    if (disk && disk.total) line2 = disk.known ? `All shadow copies take ${size(disk.used)}${disk.max > 0 ? ' of at most ' + size(disk.max) : ''}; ${size(disk.free)} of ${size(disk.total)} free.` : `${size(disk.free)} of ${size(disk.total)} free on this disk.`;
+    uEvery.set(String(u.everyHours)); uKeep.set(String(u.keepDays)); uCap.set(String(u.capPercent));
+    fill(undoHero,
+      h('div.ud-top2', tile('history', u.on ? COLORS.ice : COLORS.dim, 't-xl', { live: true }), h('div', h('h3', 'Ransomware undo'),
+        h('b.ud-big', u.on ? String(n) : 'Off'), h('span.state', { data: { on: u.on && !u.problem ? '1' : '0' } }, !u.on ? 'Off' : u.problem ? 'Needs a look' : plural(n, 'copy', 'copies')))),
+      h('p.ud-line', line1), line2 ? h('p.ud-disk', line2) : null,
+      u.on && u.notes ? u.notes.map(n => h('p.ud-disk', n + '.')) : null,
+      u.on && u.problem ? h('p.sp-problem', { role: 'alert' }, u.problem.replace(/^./, c => c.toUpperCase()).replace(/([^.])$/, '$1.')) : u.on && u.warn ? h('p.sp-problem', u.warn.replace(/^./, c => c.toUpperCase()).replace(/([^.])$/, '$1.')) : null,
+      u.on ? h('div.ud-sets', h('div.ud-set', h('h4', 'A copy every'), uEvery.el),
+        mac() ? h('div.ud-set', h('h4', 'Keep copies for'), h('p.fine', 'A day: macOS deletes local snapshots after that.')) : h('div.ud-set', h('h4', 'Keep copies for'), uKeep.el),
+        mac() ? null : h('div.ud-set', h('h4', 'Disk space at most'), uCap.el)) : null,
+      undoBusy ? h('div.ud-prog', spinner(), h('span', 'Taking a copy of your disk…')) : u.on ? h('div.ud-acts', button('Take a copy now', { icon: 'history', cls: 'sm', onClick: undoNow })) : null,
+      h('div.ud-auto', toggle(u.on, 'Ransomware undo', undoSwitch), h('div', h('b', 'Keep copies of my files'), h('p', u.on ? (mac() ? 'Snapshots every few hours; macOS keeps each for a day.' : `Every ${u.everyHours} hours, kept ${u.keepDays === 1 ? 'a day' : u.keepDays + ' days'}, at most ${u.capPercent}% of the disk.`)
+        : 'Uses some disk space. Off until you turn it on.'))));
+  }
+  drawUndoHow();
 
   /* ================ Phone alerts ================ */
   let via = '';
@@ -448,6 +516,10 @@ export function createSettings(app) {
     const nsTab = tabBtns.find(b => b.dataset.tab === 'netshield');
     nsTab.hidden = !(ns && ns.supported);
     if (ns && ns.supported) shield.update(ns); else if (tab === 'netshield') show('protection');
+    // ransomware undo (its tab only where it works)
+    const uTab = tabBtns.find(b => b.dataset.tab === 'undo');
+    uTab.hidden = !(st.undo && st.undo.supported);
+    if (st.undo && st.undo.supported) { drawUndoHow(); drawUndo(); } else if (tab === 'undo') show('protection');
     // phone
     const ph = st.phone;
     if (!via || (ph.on && !document.activeElement.closest('.s-pform'))) { via = ph.on ? ph.via : via; chan.set(via); }
@@ -467,7 +539,7 @@ export function createSettings(app) {
   function drawTour() {
     const left = app.tourLeft().length > 0;
     fill(tourPanel, h('div.ph', h('h3', left ? 'Finish setting up' : 'Welcome tour')), h('div.rl-top', tile('star', COLORS.green, 't-lg', { live: true }),
-      h('p', left ? 'Setup left phone alerts, the extra traps and NetShield for you to choose. The welcome tour asks, with the recommended choices ready, and ends with the safe test.'
+      h('p', left ? 'Setup left phone alerts, the extra traps, ransomware undo and NetShield for you to choose. The welcome tour asks, with the recommended choices ready, and ends with the safe test.'
         : 'The short tour from the first time ABA opened: what it does, phone alerts, the traps, updates and the safe test.')),
     h('div.rl-btns', button(left ? 'Finish setting up' : 'Show it again', { icon: 'play', cls: 'sm', onClick: () => app.openWelcome() })));
   }

@@ -435,6 +435,12 @@
       }
     ]
   },
+  "undo": {
+    "ransomware": false,
+    "supported": true,
+    "on": false,
+    "copies": 0
+  },
   "absent": [
     "blockedSends",
     "programSize"

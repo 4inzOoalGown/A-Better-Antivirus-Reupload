@@ -8,10 +8,10 @@
 ;
 ; which protects the PC with the recommended baits, the Balanced response and
 ; automatic updates. The optional extras (phone alerts, the clipboard and
-; miner traps, NetShield) stay off: the ABA app's welcome tour offers them
+; miner traps, ransomware undo, NetShield) stay off: the ABA app's welcome tour offers them
 ; the first time it opens, which is what Setup's last page does (aba install
 ; leaves it what to ask: internal/tour). Options on Setup's command line
-; (/NTFYTOPIC=, /MINERS=, ...: for IT) are passed on, and the tour doesn't
+; (/NTFYTOPIC=, /MINERS=, /UNDO=, ...: for IT) are passed on, and the tour doesn't
 ; ask those again.
 ;
 ; from the copy it carries. ABA does everything itself: it copies itself to
@@ -599,6 +599,7 @@ begin
   if Param('NTFYTOPIC', '') <> '' then
     Result := Result + ' --ntfy-topic ' + Param('NTFYTOPIC', '');
   Result := Result + OnOffArgument('clippers', 'CLIPPERS') + OnOffArgument('miners', 'MINERS');
+  Result := Result + OnOffArgument('undo', 'UNDO');
   if ShieldParam <> '' then
     Result := Result + ' --netshield=' + ShieldParam;
   if Param('CANARYEMAIL', '') <> '' then
@@ -633,6 +634,9 @@ begin
   P := Param('MINERS', '');
   if (P <> '') and (P <> '0') and (P <> '1') then
     Result := '/MINERS must be 1 (detect hidden miners) or 0 (don''t).';
+  P := Param('UNDO', '');
+  if (P <> '') and (P <> '0') and (P <> '1') then
+    Result := '/UNDO must be 1 (keep copies to undo ransomware) or 0 (don''t).';
   P := ShieldParam;
   if (P <> '') and not OnlyChars(P, 'abcdefghijklmnopqrstuvwxyz,', 200) then
     Result := '/NETSHIELD must be lists separated by commas (malware,ads,telemetry,adult,gambling,social,piracy,bypass), default, all or off.';

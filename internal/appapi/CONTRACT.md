@@ -74,7 +74,8 @@ report fills in as `report.pending` turns false).
 - `preset`: {id `alert|balanced|strict|custom`, name "Balanced", says "On a
   catch: freeze it, cut its internet"}.
 - `traps`: {baits (count), instant, recorder, clipboard {on, supported},
-  miners {on, supported}, netshield (below)}. Hide an unsupported trap.
+  miners {on, supported}, netshield (below), undo {on, supported}
+  (ransomware undo)}. Hide an unsupported trap.
   `netshield`: {supported, on, filtering, paused, blockedToday, byCategory[]
   {id, label, count} most first, lists (how many on)}: Home's capsule.
 - `update`: see UpdateView below.
@@ -135,6 +136,12 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
   (where the browser said it was downloaded from: a lead, not proof).
 - `baits[]`: {id, label, icon, name, path, access (`read|delete|write|swap|mine`), time}.
 - `reasons[]`: why ABA rated it so.
+- `undo` (`alert-ransomware.json`; absent unless it's a critical catch of a
+  program that went at files): {ransomware (it went to overwrite or delete
+  baits: "Undo the damage"; else it read one: "Did it change your files?"),
+  supported (hide the section when false), on, copies (ABA's from before the
+  catch), restored? (when a restore was done)}. The plan comes from the
+  `undo-preview` action, the restore from `undo-restore`.
 - `did[]`: {action, ok, words ("Froze it", "Cut its internet", "Couldn't
   kill it: …"), time}.
 - `buttons[]`: the answers it takes, in order: `kill` ("Kill it",
@@ -231,6 +238,16 @@ copy in use stays), blockedToday}, `allow[]` (sites unblocked), `maxAllow`,
 `today` {blocked, answered, avgMs}, `recent[]` {time, name, listed, category,
 count} newest first (names come from lookups programs made: text only),
 `source` (who makes the lists, and their license).
+
+`undo` (`settings-undo.json`; docs/ransomware-undo.md): `supported` (`why`
+when not: hide the tab), `on`, `everyHours`, `keepDays`, `capPercent`
+(`choices` {everyHours, keepDays, capPercent} lists the values each takes; on
+a Mac "keep" is a day whatever it says: macOS's limit, and there's no cap),
+`copies` (ABA's), `held` (kept longer for a catch), `newest`, `oldest`,
+`disks[]` {volume, total, free, known, used, max (-1 unlimited, 0 none),
+at} (`known`: Windows' shadow storage figures), `lastTry`, `lastError`,
+`lastSkip`, `vanished[]` (ABA's copies deleted by something else), `problem`
+and `warn` (sentences, or absent).
 
 The rest of `aba configure` (PARITY.md has every step):
 
@@ -341,6 +358,11 @@ string holding a JSON object (unknown fields are refused, 8 KB at most).
 | `netshield-pause` | | `1`–`1440` (minutes) or `off` | block nothing until then | |
 | `netshield-update` | | | fetch the lists now (up to ~10 min) | |
 | `netshield-forget` | | | clear the recent blocks | |
+| `undo` | | `on`/`off` | ransomware undo on (takes the first copy, a few seconds) or off (deletes ABA's copies) | |
+| `undo-now` | | | take a copy now | |
+| `undo-every` `undo-keep` `undo-cap` | | hours `2`/`4`/`8`/`24`; days `1`/`3`/`7`; percent `5`/`10`/`15`/`20` | how often, how long, how much of the disk | |
+| `undo-preview` | alert | | the dry run: what a restore would put back (up to a minute or two) | the plan: `{alert, program, from, to, stopped, manual?, copies: [{id, volume, created, ours, kind}], roots: [{path, id, moved?}], digest, restore, unsure, kept, new, skipped: [{path, kind, size?, was?, now?, nowSize?, copy, why}], counts: {restore, bytes, unsure, kept, new, skipped}, notes: [sentences], truncated?, incomplete?, scanned}` (each list at most 2000; counts complete) |
+| `undo-restore` | alert | the preview's `digest`, then `,unsure` to also restore the files that changed without looking encrypted | restore, only if a fresh look finds exactly what the preview did (else it says to look again); progress via `Progress()` | `{alert, at, restored: [{path, as?, kept?}], failed: [{path, error}], bytes, record}` |
 | `webhook-delete` | alert | the address's number (`n`, 1–999) | delete that Discord webhook (`aba ioc webhook-delete`): one DELETE to the webhook's own address, nothing of yours in it; refused while the PC is cut off; what came of it is kept in the alert (`takedown`). `ok` false when it wasn't deleted (the message says why) | `{"n", "takedown"}` |
 | `bot-report` | alert | the address's number | write the report for Telegram's abuse desk about that bot (`aba ioc bot-report`); ABA sends nothing and never uses the bot's token | `{"n", "report": {to, subject, body, botId, notes[]}}` |
 | `step-done` `step-undo` | alert | a step's `id` (12 hex) | tick a step of "Do these now" off, or not (`aba alerts done [--undo]`) | `{"step", "done", "doneCount", "total"}` |

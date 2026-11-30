@@ -13,7 +13,7 @@
   const pick = Q.get('alert') && F['alert-' + Q.get('alert')] ? clone(F['alert-' + Q.get('alert')]) : null;
   if (pick) alerts[pick.id] = pick;
   let snap = clone(F['home-' + (Q.get('home') === 'frozen' ? 'frozen' : 'protected')]);
-  const settings = clone(Q.get('settings') === 'custom' ? F['settings-custom'] : F.settings), history = clone(F.history), baits = clone(F.baits);
+  const settings = clone(Q.get('settings') === 'custom' ? F['settings-custom'] : Q.get('settings') === 'undo' ? F['settings-undo'] : F.settings), history = clone(F.history), baits = clone(F.baits);
   const catalog = clone(F.catalog), trusted = clone(F.trusted);
   if (Q.has('nophone')) settings.phone = { on: false, via: '', describe: '', minTier: 'warn' };
   if (Q.has('httpntfy')) { settings.phone = { on: true, via: 'ntfy', describe: 'ntfy (http://ntfy.example.com/********cd)', minTier: 'warn', ntfy: { server: 'http://ntfy.example.com', topic: '********cd', hasToken: false }, problem: "alerts aren't sent: the ntfy server has to start with https:// (http:// only works for a server on your own network: localhost, an address like 192.168.x.x or 10.x.x.x, or a name like nas.local)" }; }
@@ -23,7 +23,7 @@
   // left to ask, the extras off, the tour not seen yet); ?tour=phone,netshield names what's left;
   // ?welcomed=1 says the tour was seen (skipped) but not finished: Home's "Finish setting up" only.
   const ALL_LEFT = ['phone', 'clipboard', 'miners', 'netshield', 'updates'];
-  let tourLeft = Q.get('tour') ? Q.get('tour').split(',').filter(x => ALL_LEFT.includes(x)) : Q.has('welcome') ? ALL_LEFT.slice() : [];
+  let tourLeft = Q.get('tour') ? Q.get('tour').split(',').filter(x => ALL_LEFT.includes(x) || x === 'undo') : Q.has('welcome') ? ALL_LEFT.slice() : [];
   if (!tourLeft.some(it => it !== 'updates')) tourLeft = []; // (updates alone: on already, no tour: internal/tour Asks)
   let welcomed = Q.has('welcomed') || !tourLeft.length, uninstalled = false;
   // strings a caught program (or a planted file name) could choose: they must stay text
@@ -43,6 +43,8 @@
   if (Q.has('empty')) { snap.baits.tags = []; snap.baits.total = snap.baits.healthy = 0; snap.traps.baits = 0; snap.recentQuiet = []; history.items = []; history.counts = { total: 0, caught: 0, frozen: 0, killed: 0, trusted: 0, quiet: 0, tests: 0 }; baits.items = []; baits.total = baits.healthy = 0; if (snap.touches) { snap.touches.days.forEach(d => { d.quiet = d.alerts = 0; }); snap.touches.catches = []; snap.touches.total = snap.touches.quiet = 0; snap.touches.from = snap.touches.days[27].date; } }
   // macOS and Linux have neither trap (yet)
   if (Q.get('os') === 'darwin' || Q.get('os') === 'linux') for (const o of [snap.traps, settings]) { o.clipboard.supported = false; o.miners.supported = false; }
+  snap.traps.undo = { on: settings.undo.on, supported: settings.undo.supported };
+  if (Q.has('noundo')) { settings.undo.supported = snap.traps.undo.supported = false; settings.undo.why = "ransomware undo isn't available on Linux"; }
   if (Q.has('nosupport')) { for (const o of [snap.traps, settings]) { o.clipboard.supported = false; o.miners.supported = false; } settings.netshield.supported = snap.traps.netshield.supported = false; }
   const NS = settings.netshield;
   // what a first install leaves off until the tour turns it on
@@ -79,7 +81,7 @@
     const p = clone(F['home-protected']); p.preset = snap.preset; p.traps = snap.traps; p.quietDays = 0; snap = p;
     const row = history.items.find(i => i.id === a.id); if (row) row.outcome = outcome;
   }
-  const exported = {}; let fixedOnce = false;
+  const exported = {}, undoPlans = {}; let fixedOnce = false;
   function plant(c, path, custom) {
     c.planted = true; c.health = 'ok';
     const now = new Date(Date.parse(snap.now)).toISOString();
@@ -181,6 +183,21 @@
       case 'netshield-forget': await wait(300); NS.recent = []; return { ok: true, message: 'The list of recently blocked sites is cleared.' };
       case 'miners-test': await wait(2500); return { ok: true, message: 'ABA caught the fake miner at its fake pool.' };
       case 'clipboard-key': await wait(300); if (!/^(bc1|[13]|0x|T)[A-Za-z0-9]{20,}$/.test(id)) return { ok: false, message: `${id} isn't an address ABA put out as a bait.` }; return { ok: true, message: 'Shown in a window of its own.' };
+      // ransomware undo: the plan is a real `aba undo preview --json` (testdata/undo-plan.json)
+      case 'undo': { await wait(600); if (arg !== 'on' && arg !== 'off') break; const u = settings.undo; u.on = arg === 'on'; snap.traps.undo.on = u.on;
+        if (u.on) { u.copies = Math.max(1, u.copies); u.newest = u.newest || snap.now; u.oldest = u.oldest || snap.now; }
+        return { ok: true, message: u.on ? 'Ransomware undo on. Copy taken.' : "Ransomware undo off: no new copies; ABA's copies stay until they age out" }; }
+      case 'undo-now': await wait(800); settings.undo.copies++; settings.undo.newest = snap.now; return { ok: true, message: 'Copy taken.' };
+      case 'undo-every': case 'undo-keep': case 'undo-cap': { await wait(300); const f = { 'undo-every': 'everyHours', 'undo-keep': 'keepDays', 'undo-cap': 'capPercent' }[kind];
+        if (!settings.undo.choices[f].includes(+arg) || String(+arg) !== arg) break; settings.undo[f] = +arg; return { ok: true, message: '' }; }
+      case 'undo-preview': { await wait(900); if (!a || !a.undo) break; const p = clone(F['undo-plan']);
+        if (Q.has('hostile')) p.restore[0].path = 'C:\\Users\\sam\\Desktop\\<img src=x onerror=alert(7)>.docx';
+        if (Q.has('nothing')) { p.restore = []; p.unsure = []; p.new = []; p.counts = { restore: 0, bytes: 0, unsure: 0, kept: 0, new: 0, skipped: 0 }; }
+        undoPlans[id] = p; return { ok: true, message: '', details: p }; }
+      case 'undo-restore': { const p = undoPlans[id]; if (!a || !p) break; const [dg, extra] = String(arg).split(',');
+        if (dg !== p.digest) return { ok: false, message: 'Your files changed since the preview, so nothing was restored: look again.' }; arg = extra || ''; progress = { running: true, kind, events: [] }; step('Restored 0 of ' + p.counts.restore + ' files'); await wait(900);
+        progress.running = false; const items = arg === 'unsure' ? p.restore.concat(p.unsure) : p.restore;
+        a.undo.restored = snap.now; return { ok: true, message: `Restored ${items.length} file(s).`, details: { alert: id, at: snap.now, restored: items.map(i => ({ path: i.path, kept: i.kind === 'damaged' ? i.path.replace(/(\.[^.\\]+)?$/, ' (damaged copy)$1') : undefined })), failed: [], bytes: p.counts.bytes, record: 'C:\\ProgramData\\FileAccessMonitor\\undo\\restore-' + id + '.json' } }; }
       // ---- the extras: shut a webhook down, report a bot, ticks, replant, weekly summary ----
       // ?takedown=deleted|already-gone|failed|rate-limited picks what Discord says (default: deleted).
       case 'webhook-delete': case 'bot-report': {

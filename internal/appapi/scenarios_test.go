@@ -135,7 +135,45 @@ func baseState() *config.State {
 func source(st *config.State, list ...*alerts.Alert) *Source {
 	return &Source{Version: "v0.10.2", Now: now, Config: baseConfig(), State: st, Alerts: list, ServiceRunning: true,
 		PhoneVia: "ntfy", ClipboardSupported: true, MinersSupported: true, Updatable: true, Shield: shieldData(),
-		Newer: func(cur, tag string) bool { return tag > cur }, Activity: activityLog(list)}
+		Newer: func(cur, tag string) bool { return tag > cur }, UndoSupported: func() error { return nil }, Activity: activityLog(list)}
+}
+
+// ransomware: invoice-viewer.exe overwrote documents on the Desktop and in
+// Documents; frozen at once. Ransomware undo is on, with copies from before.
+func ransomware() *alerts.Alert {
+	t := at("2026-11-27T13:41:09Z")
+	exe := user + `\Downloads\invoice-viewer.exe`
+	return &alerts.Alert{ID: "20261127-134109-5e21", Time: t, Kind: alerts.KindWrite, Tier: config.TierCritical, Status: "open", Instant: true,
+		Title:   "Possible ransomware: invoice-viewer.exe went to overwrite your bait",
+		Summary: "Caught the moment it opened the bait (instant freeze). it went to overwrite files of yours in 2 different folders within 2 minutes (Desktop, Documents)",
+		Baits: []alerts.BaitHit{{ID: "passwords", Name: "Passwords file", Path: user + `\Desktop\passwords.txt`, Access: "write", Time: t},
+			{ID: "recovery", Name: "Recovery codes", Path: user + `\Documents\recovery-codes.txt`, Access: "write", Time: t.Add(-400 * time.Millisecond)}},
+		Process: &alerts.Process{PID: 7720, Image: exe, Signature: unsigned(), SHA256: "9d1c6a0e27b84f53c1e8a9d2f07b6c3e5a14d8f92b0c7e6d3a51f4b8c29e0d71"},
+		Actions: []alerts.ActionResult{{Action: config.ActionFreeze, OK: true, Detail: "1", Time: t}},
+		Verdict: classify.Verdict{Tier: config.TierCritical, Reasons: []string{"it went to overwrite files of yours in 2 different folders within 2 minutes (Desktop, Documents): ransomware and wipers rewrite everything they find, real programs only change what you open in them"}},
+		Autopsy: &alerts.Autopsy{Started: t, Finished: t.Add(8 * time.Second), Answer: alerts.AnswerNoSign, Headline: "No sign it took anything", ProcessStart: t.Add(-38 * time.Second), BaitAt: t},
+	}
+}
+
+// undoVolume is the disk in the undo scenario.
+const undoVolume = `\\?\Volume{0e6c1a9b-77d2-4b0f-8a44-3f1e2d5c6b7a}\`
+
+// undoSource: ransomware undo on, three copies (two held for the catch).
+func undoSource() *Source {
+	a := ransomware()
+	s := source(baseState(), append([]*alerts.Alert{a}, quietOnes()...)...)
+	s.Config.Undo = config.Undo{On: true, OnSince: at("2026-11-20T10:00:00Z")}
+	held := at("2026-12-11T13:41:09Z")
+	s.State.Undo = &config.UndoState{
+		Copies: []config.UndoCopy{
+			{ID: "{6f0c1d2e-0000-4b5a-9c3e-1a2b3c4d5e6f}", Volume: undoVolume, Created: at("2026-11-27T05:40:00Z")},
+			{ID: "{6f0c1d2e-0001-4b5a-9c3e-1a2b3c4d5e6f}", Volume: undoVolume, Created: at("2026-11-27T09:40:00Z"), Held: held, HeldFor: []string{a.ID}},
+			{ID: "{6f0c1d2e-0002-4b5a-9c3e-1a2b3c4d5e6f}", Volume: undoVolume, Created: at("2026-11-27T13:40:00Z"), Held: held, HeldFor: []string{a.ID}},
+		},
+		LastTry: at("2026-11-27T13:40:00Z"),
+		Disks:   []config.UndoDisk{{Volume: undoVolume, Total: 511_101_440_000, Free: 301_000_000_000, Known: true, Used: 4_300_000_000, Max: 51_110_144_000, At: at("2026-11-27T13:40:00Z")}},
+	}
+	return s
 }
 
 // activityLog is the service's day-by-day counts for these alerts: theirs

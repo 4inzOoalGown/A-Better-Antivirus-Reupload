@@ -1,0 +1,214 @@
+{
+  "schema": 1,
+  "id": "20261127-134109-5e21",
+  "shortId": "5e21",
+  "time": "2026-11-27T13:41:09Z",
+  "category": "stealer",
+  "tier": "critical",
+  "outcome": "stopped",
+  "status": "open",
+  "title": "Possible ransomware: invoice-viewer.exe went to overwrite your bait",
+  "summary": "Caught the moment it opened the bait (instant freeze). it went to overwrite files of yours in 2 different folders within 2 minutes (Desktop, Documents)",
+  "test": false,
+  "learning": false,
+  "frozenNow": false,
+  "cutOff": false,
+  "isolated": false,
+  "instant": true,
+  "latencyMs": 0,
+  "program": {
+    "name": "invoice-viewer.exe",
+    "path": "C:\\Users\\sam\\Downloads\\invoice-viewer.exe",
+    "pid": 7720,
+    "signed": false,
+    "signature": "None. Nobody vouches for this file.",
+    "sha256": "9d1c6a0e27b84f53c1e8a9d2f07b6c3e5a14d8f92b0c7e6d3a51f4b8c29e0d71",
+    "folder": "your Downloads folder",
+    "exited": false
+  },
+  "baits": [
+    {
+      "id": "passwords",
+      "label": "Passwords file",
+      "icon": "doc",
+      "name": "Passwords file",
+      "path": "C:\\Users\\sam\\Desktop\\passwords.txt",
+      "access": "write",
+      "time": "2026-11-27T13:41:09Z"
+    },
+    {
+      "id": "recovery",
+      "label": "Recovery codes",
+      "icon": "doc",
+      "name": "Recovery codes",
+      "path": "C:\\Users\\sam\\Documents\\recovery-codes.txt",
+      "access": "write",
+      "time": "2026-11-27T13:41:08.6Z"
+    }
+  ],
+  "reasons": [
+    "it went to overwrite files of yours in 2 different folders within 2 minutes (Desktop, Documents): ransomware and wipers rewrite everything they find, real programs only change what you open in them"
+  ],
+  "did": [
+    {
+      "action": "freeze",
+      "ok": true,
+      "words": "Froze it",
+      "time": "2026-11-27T13:41:09Z"
+    }
+  ],
+  "buttons": [
+    "trust"
+  ],
+  "trustForGood": true,
+  "checklist": [
+    "Keep this PC offline. Don't log in to anything from it until it's cleaned.",
+    "From another device (your phone), change your passwords: email first (it resets everything else), then banking, then anything saved in this PC's browsers.",
+    "Log out everywhere: stolen browser cookies keep sessions alive after a password change. Use 'Sign out of all devices' for Google, Microsoft, Discord, Steam, Telegram (Settings \u003e Devices \u003e Terminate all), social media.",
+    "Crypto: move funds to a NEW wallet created on a clean device. Treat every seed phrase this PC has ever seen as burned.",
+    "Turn on 2FA with an authenticator app (not SMS) for important accounts.",
+    "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.",
+    "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/9d1c6a0e27b84f53c1e8a9d2f07b6c3e5a14d8f92b0c7e6d3a51f4b8c29e0d71"
+  ],
+  "todo": {
+    "urgent": true,
+    "steps": [
+      {
+        "id": "c40987a191e4",
+        "text": "Keep this PC offline. Don't log in to anything from it until it's cleaned.",
+        "done": false
+      },
+      {
+        "id": "08316fe31a8b",
+        "text": "From another device (your phone), change your passwords: email first (it resets everything else), then banking, then anything saved in this PC's browsers.",
+        "done": false
+      },
+      {
+        "id": "adc21ecf90a4",
+        "text": "Log out everywhere: stolen browser cookies keep sessions alive after a password change. Use 'Sign out of all devices' for Google, Microsoft, Discord, Steam, Telegram (Settings \u003e Devices \u003e Terminate all), social media.",
+        "done": false
+      },
+      {
+        "id": "3a9780dba099",
+        "text": "Crypto: move funds to a NEW wallet created on a clean device. Treat every seed phrase this PC has ever seen as burned.",
+        "done": false
+      },
+      {
+        "id": "87fb67fcb463",
+        "text": "Turn on 2FA with an authenticator app (not SMS) for important accounts.",
+        "done": false
+      },
+      {
+        "id": "86b40bf45f38",
+        "text": "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.",
+        "done": false
+      },
+      {
+        "id": "dc53326070f6",
+        "text": "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/9d1c6a0e27b84f53c1e8a9d2f07b6c3e5a14d8f92b0c7e6d3a51f4b8c29e0d71",
+        "done": false
+      }
+    ],
+    "done": 0
+  },
+  "report": {
+    "pending": false,
+    "started": "2026-11-27T13:41:09Z",
+    "finished": "2026-11-27T13:41:17Z",
+    "answer": "no-sign",
+    "tone": "good",
+    "headline": "No sign it took anything",
+    "summary": [],
+    "steps": [],
+    "stepsUrgent": false,
+    "unsure": [],
+    "leads": [],
+    "dataLeft": "",
+    "dataLeftWhy": [],
+    "baitAt": "2026-11-27T13:41:09Z",
+    "processStart": "2026-11-27T13:40:31Z",
+    "frozenAt": "2026-11-27T13:41:09Z",
+    "timeline": [
+      {
+        "at": "2026-11-27T13:40:31Z",
+        "offsetMs": -38000,
+        "kind": "start",
+        "label": "It started",
+        "detail": "invoice-viewer.exe",
+        "bad": false
+      },
+      {
+        "at": "2026-11-27T13:41:09Z",
+        "offsetMs": 0,
+        "kind": "bait",
+        "label": "Opened the Passwords file bait",
+        "bad": false
+      },
+      {
+        "at": "2026-11-27T13:41:09Z",
+        "offsetMs": 0,
+        "kind": "frozen",
+        "label": "Frozen",
+        "bad": false
+      }
+    ],
+    "reads": [],
+    "sends": [],
+    "addresses": [],
+    "staged": [],
+    "unpacked": [],
+    "watched": [],
+    "openFiles": [],
+    "left": [],
+    "evidence": {
+      "saved": false,
+      "memoryImage": false,
+      "memoryScanned": 0
+    },
+    "notes": [],
+    "sections": [
+      {
+        "key": "answer",
+        "title": "Answer",
+        "lines": [
+          "No sign it took anything"
+        ]
+      },
+      {
+        "key": "watched",
+        "title": "What ABA was watching while it ran",
+        "lines": [
+          "It started at 13:40:31; it opened the bait at 13:41:09."
+        ]
+      },
+      {
+        "key": "program",
+        "title": "The program",
+        "lines": [
+          "Name: invoice-viewer.exe (pid 7720)",
+          "File: C:\\Users\\sam\\Downloads\\invoice-viewer.exe",
+          "Signature: unsigned",
+          "Fingerprint (SHA-256): 9d1c6a0e27b84f53c1e8a9d2f07b6c3e5a14d8f92b0c7e6d3a51f4b8c29e0d71"
+        ]
+      },
+      {
+        "key": "did",
+        "title": "What ABA did",
+        "lines": [
+          "Caught on Fri Nov 27 2026 at 13:41:09, the moment it opened the bait.",
+          "Done: Froze it"
+        ]
+      }
+    ]
+  },
+  "undo": {
+    "ransomware": true,
+    "supported": true,
+    "on": true,
+    "copies": 3
+  },
+  "absent": [
+    "blockedSends",
+    "programSize"
+  ]
+}
