@@ -11,8 +11,9 @@ import (
 	"time"
 )
 
-// TestLabShadowCopies makes, reads and deletes a real shadow copy. Only in a
-// throwaway VM, as an administrator: ABA_UNDO_LAB=1.
+// TestLabShadowCopies makes, reads and deletes a real shadow copy, and
+// checks every other copy is left as it was. Only in a throwaway VM or on
+// CI's runner, as an administrator: ABA_UNDO_LAB=1.
 func TestLabShadowCopies(t *testing.T) {
 	if os.Getenv("ABA_UNDO_LAB") != "1" {
 		t.Skip("ABA_UNDO_LAB=1 only (a throwaway VM, as administrator)")
@@ -21,8 +22,9 @@ func TestLabShadowCopies(t *testing.T) {
 	if err := sys.Supported(); err != nil {
 		t.Fatal(err)
 	}
-	dir := `C:\lab\rutest`
+	dir := filepath.Join(os.TempDir(), "aba-undo-lab")
 	os.MkdirAll(dir, 0o755)
+	defer os.RemoveAll(dir)
 	f := filepath.Join(dir, "x.txt")
 	os.WriteFile(f, []byte("before the copy"), 0o644)
 	vol, err := sys.VolumeOf(dir)
