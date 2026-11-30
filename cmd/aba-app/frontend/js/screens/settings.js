@@ -67,7 +67,19 @@ export function createSettings(app) {
   });
   const panes = {};
   for (const [id] of TABS) panes[id] = h('div.s-pane', { id: 'sp-' + id, role: 'tabpanel', 'aria-labelledby': 'st-' + id, data: { pane: id } });
-  el.append(enter(h('div.hd', h('h1', t('nav.settings'))), 'left', .1), enter(tabs, 'left', .16), ...Object.values(panes));
+  const title = h('h1', t('nav.settings'));
+  el.append(enter(h('div.hd', title), 'left', .1), enter(tabs, 'left', .16), ...Object.values(panes));
+  // The tabs sit after the heading, however long it is in this language; when they'd run out of
+  // the window they lose their icons, then their padding (s-tabs.tight / .tighter).
+  function fitTabs() {
+    if (!title.offsetWidth) return;
+    tabs.style.left = Math.max(330, 48 + title.offsetWidth + 28) + 'px';
+    tabs.classList.remove('tight', 'tighter');
+    const room = () => el.clientWidth - tabs.offsetLeft - 20 - tabs.offsetWidth;
+    if (room() < 0) tabs.classList.add('tight');
+    if (room() < 0) tabs.classList.add('tighter');
+  }
+  new ResizeObserver(fitTabs).observe(el);
   function show(id, replay) {
     if (!panes[id]) id = 'protection';
     const changed = id !== tab; tab = id;
@@ -75,6 +87,7 @@ export function createSettings(app) {
     for (const [k, p] of Object.entries(panes)) { p.hidden = k !== id; p.inert = k !== id; }
     if (changed && replay) app.replay('settings');
     if (id === 'upkeep' && !doc.ran && S) runDoctor(false);
+    fitTabs();
   }
 
   /* ================ Protection ================ */

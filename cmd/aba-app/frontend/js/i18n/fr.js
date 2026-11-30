@@ -685,7 +685,7 @@ export default {
  "tab.protection": "Protection",
  "tab.traps": "Pièges",
  "tab.netshield": "NetShield",
- "tab.phone": "Alertes téléphone",
+ "tab.phone": "Téléphone",
  "tab.updates": "Mises à jour",
  "tab.upkeep": "Entretien",
  "tab.display": "Affichage",
@@ -1176,5 +1176,8 @@ export default {
  "go:Turn on 2FA with an authenticator app (not SMS) for important accounts.": "Activez la 2FA avec une appli d’authentification (pas par SMS) pour les comptes importants.",
  "go:Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.": "Lancez une analyse Microsoft Defender hors ligne, puis envisagez sérieusement de réinitialiser Windows : les voleurs de données déposent souvent d’autres logiciels malveillants.",
  "go:Strongly consider erasing the Mac and reinstalling macOS (back up your documents, not your apps): stealers often drop more malware. At the least, remove anything you don't recognise from System Settings > General > Login Items.": "Envisagez sérieusement d’effacer le Mac et de réinstaller macOS (sauvegardez vos documents, pas vos applis) : les voleurs de données déposent souvent d’autres logiciels malveillants. Au minimum, retirez ce que vous ne reconnaissez pas dans Réglages Système > Général > Ouverture.",
- "go:Strongly consider reinstalling the system: stealers often drop more malware. At the least, look for anything you don't recognise in your crontab (crontab -l), ~/.config/autostart and your systemd user units (systemctl --user list-unit-files).": "Envisagez sérieusement de réinstaller le système : les voleurs de données déposent souvent d’autres logiciels malveillants. Au minimum, cherchez ce que vous ne reconnaissez pas dans votre crontab (crontab -l), ~/.config/autostart et vos unités systemd utilisateur (systemctl --user list-unit-files)."
+ "go:Strongly consider reinstalling the system: stealers often drop more malware. At the least, look for anything you don't recognise in your crontab (crontab -l), ~/.config/autostart and your systemd user units (systemctl --user list-unit-files).": "Envisagez sérieusement de réinstaller le système : les voleurs de données déposent souvent d’autres logiciels malveillants. Au minimum, cherchez ce que vous ne reconnaissez pas dans votre crontab (crontab -l), ~/.config/autostart et vos unités systemd utilisateur (systemctl --user list-unit-files).",
+ "a11y.scene": "La toile d’appâts : {n, plural, one {# appât} other {# appâts}}, {healthy} en place.{frozen, select, yes { {program} y est pris dans la glace.} other {}}",
+ "a11y.caughtFrozen": "ABA a attrapé {program} et l’a gelé. Il attend votre réponse.",
+ "a11y.caught": "ABA a attrapé {program}."
 };

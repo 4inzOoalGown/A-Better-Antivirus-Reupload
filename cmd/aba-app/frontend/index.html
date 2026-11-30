@@ -25,6 +25,7 @@
 
   <main class="stage full-only" id="stage">
     <canvas id="gl" aria-hidden="true"></canvas>
+    <p class="sr" id="sceneSum"></p>
     <div class="atmo"></div>
     <div id="tags"><div class="btag lone" id="loneTag"><span class="tile"></span><span class="bt-l"></span><u></u></div></div>
 
@@ -56,6 +57,7 @@
   </div>
   <div class="flash" id="flash"></div>
   <div id="toasts"></div>
+  <div class="sr" id="announce" role="alert" aria-atomic="true"></div>
   <div id="overlay"></div>
 </div>
 <script type="module" src="app.js"></script>

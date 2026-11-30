@@ -113,7 +113,7 @@ export function createCaught(app) {
     const key = JSON.stringify(a); if (key === last || working) return; last = key;
     if (!A || A.id !== a.id) { fill(result); delete result.dataset.kind; }
     A = a;
-    const [word, tone] = headWord(a); h1.textContent = word; el.dataset.tone = tone;
+    const [word, tone] = headWord(a); h1.textContent = word; h1.classList.toggle('long', word.length > 9); el.dataset.tone = tone;
     const p = a.program;
 
     // what happened, in two sentences

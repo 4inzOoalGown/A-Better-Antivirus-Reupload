@@ -12,7 +12,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { buildVirus } from './icons3d.js';
 import { tile, baitColor, tickIcons } from './icons.js';
 import { h, clamp, lerp } from './dom.js';
-import { t } from './i18n.js';
+import { t, goT } from './i18n.js';
 
 const ease = k => { k = clamp(k); return k * k * k * (k * (k * 6 - 15) + 10); };
 const easeOut = k => 1 - Math.pow(1 - clamp(k), 3);
@@ -130,7 +130,7 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: GREEN.clone(), blending: blend(), depthWrite: false, transparent: true, opacity: .3 })); sp.scale.setScalar(1.3); sp.position.y = NODE_Y; g.add(sp);
       nodes.add(g);
       // The label: a button (text only), projected onto its gem every frame.
-      const el = h('button.btag', { type: 'button', tabindex: '-1', data: { bait: t.id, health: t.health || 'ok' }, on: { click: () => onTag && onTag(t.id) } }, tile(t.icon, baitColor(t.icon)), h('span.bt-l', t.label), h('u'));
+      const el = h('button.btag', { type: 'button', tabindex: '-1', data: { bait: t.id, health: t.health || 'ok' }, on: { click: () => onTag && onTag(t.id) } }, tile(t.icon, baitColor(t.icon)), h('span.bt-l', goT(t.label)), h('u'));
       els.tags.append(el);
       return Object.assign(b, { g, gem, mat, hm, halo, halo2, sp, stem, el, shown: false });
     });
@@ -386,7 +386,7 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
     // a caught "bait" that isn't a gem (the miner trap, the clipboard): its own label
     const lone = els.lone; const loneOn = !!C && !C.bait && fr && mk === 0 && !!C.label && (scr === 'caught' ? fk > 1.6 : scr === 'home');
     lone.classList.toggle('show', loneOn);
-    if (loneOn) { v3.set(CP.x, CUBE_Y + 1.0, CP.z); project(v3, pp); lone.style.transform = `translate(${pp.x.toFixed(1)}px,${pp.y.toFixed(1)}px) translate(-50%,-100%)`; if (lone.dataset.l !== C.label) { lone.dataset.l = C.label; lone.querySelector('.bt-l').textContent = C.label; } }
+    if (loneOn) { v3.set(CP.x, CUBE_Y + 1.0, CP.z); project(v3, pp); lone.style.transform = `translate(${pp.x.toFixed(1)}px,${pp.y.toFixed(1)}px) translate(-50%,-100%)`; if (lone.dataset.l !== C.label) { lone.dataset.l = C.label; lone.querySelector('.bt-l').textContent = goT(C.label); } }
     // "Held in ice for 0:50", under the cube
     const heldOn = scr === 'caught' && cube.visible && fk > 1.6 && mk === 0 && els.held.dataset.on === '1';
     els.held.classList.toggle('show', heldOn);

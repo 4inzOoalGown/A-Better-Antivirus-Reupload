@@ -685,7 +685,7 @@ export default {
  "tab.protection": "Proteção",
  "tab.traps": "Armadilhas",
  "tab.netshield": "NetShield",
- "tab.phone": "Alertas no celular",
+ "tab.phone": "Celular",
  "tab.updates": "Atualizações",
  "tab.upkeep": "Manutenção",
  "tab.display": "Exibição",
@@ -1176,5 +1176,8 @@ export default {
  "go:Turn on 2FA with an authenticator app (not SMS) for important accounts.": "Ative a 2FA com um app autenticador (não SMS) nas contas importantes.",
  "go:Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.": "Rode uma verificação offline do Microsoft Defender e considere seriamente restaurar o Windows: ladrões de dados costumam deixar mais malware.",
  "go:Strongly consider erasing the Mac and reinstalling macOS (back up your documents, not your apps): stealers often drop more malware. At the least, remove anything you don't recognise from System Settings > General > Login Items.": "Considere seriamente apagar o Mac e reinstalar o macOS (faça backup dos documentos, não dos apps): ladrões de dados costumam deixar mais malware. No mínimo, remova o que você não reconhece em Ajustes do Sistema > Geral > Itens de Início.",
- "go:Strongly consider reinstalling the system: stealers often drop more malware. At the least, look for anything you don't recognise in your crontab (crontab -l), ~/.config/autostart and your systemd user units (systemctl --user list-unit-files).": "Considere seriamente reinstalar o sistema: ladrões de dados costumam deixar mais malware. No mínimo, procure o que você não reconhece no seu crontab (crontab -l), em ~/.config/autostart e nas suas unidades de usuário do systemd (systemctl --user list-unit-files)."
+ "go:Strongly consider reinstalling the system: stealers often drop more malware. At the least, look for anything you don't recognise in your crontab (crontab -l), ~/.config/autostart and your systemd user units (systemctl --user list-unit-files).": "Considere seriamente reinstalar o sistema: ladrões de dados costumam deixar mais malware. No mínimo, procure o que você não reconhece no seu crontab (crontab -l), em ~/.config/autostart e nas suas unidades de usuário do systemd (systemctl --user list-unit-files).",
+ "a11y.scene": "A teia de iscas: {n, plural, one {# isca} other {# iscas}}, {healthy} no lugar.{frozen, select, yes { {program} está congelado no gelo.} other {}}",
+ "a11y.caughtFrozen": "O ABA pegou {program} e o congelou. Ele espera sua resposta.",
+ "a11y.caught": "O ABA pegou {program}."
 };

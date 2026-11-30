@@ -123,6 +123,18 @@ function localizeFrame() {
   for (const el of $$('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
   fill($('#heldW'), tx('held.for', { time: h('b#heldT', '0:00') }));
 }
+// Said to screen readers at once (a catch, the safe test's result): the live region, emptied first
+// so the same words are announced again.
+function announce(text) {
+  const a = $('#announce'); a.textContent = '';
+  setTimeout(() => { a.textContent = text; }, 60);
+}
+// What the 3D scene shows, in words (the canvas itself is hidden from screen readers).
+function sceneSummary(sn) {
+  const el = $('#sceneSum'); if (!el || !sn) return;
+  const fz = sn.frozen && sn.frozen.length;
+  el.textContent = t('a11y.scene', { n: sn.baits.total, healthy: sn.baits.healthy, frozen: fz ? 'yes' : 'no', program: fz ? sn.frozen[0].program : '' });
+}
 function notice(text) { const n = $('#notice'); n.hidden = !text; n.textContent = text || ''; }
 
 /* ---------------- data ---------------- */
@@ -131,6 +143,7 @@ async function loadSnap() {
     const sn = await bridge.snapshot(); S.snap = sn; notice('');
     if (dev && dev.fixedNow) setNow(sn.now);
     if (scene) scene.setBaits(sn.baits.tags);
+    sceneSummary(sn);
     if (!S.holdHome) { screens.home.update(sn); paintFrame(); } // (while a catch is being shown happening, Home doesn't say it's frozen yet)
     syncCatch();
     return sn;
@@ -160,6 +173,8 @@ function watchProgress(cb) {
 }
 
 /* ---------------- what's in ice on the scene ---------------- */
+// A catch in one sentence for screen readers: what, and that it's waiting for an answer.
+const catchWords = a => t(a.frozenNow ? 'a11y.caughtFrozen' : 'a11y.caught', { program: a.program ? a.program.name : t('scene.aProgram') });
 const catchInfo = a => ({ baitId: a.baits[0] ? a.baits[0].id : '', label: a.baits[0] ? a.baits[0].label : '', program: a.program ? a.program.name : '' });
 const rowInfo = r => { const t = S.snap && S.snap.baits.tags.find(x => x.label === r.bait); return { baitId: t ? t.id : '', label: r.bait || '', program: r.program || '' }; };
 // Whatever is frozen now sits in its ice cube; nothing else does.
@@ -254,6 +269,7 @@ async function present(id) {
   if (!id || S.presented.has(id)) return; S.presented.add(id);
   if (S.testing) return; // the safe test shows its own
   const a = await bridge.alert(id).catch(() => null); if (!a) return;
+  announce(catchWords(a));
   const live = a.frozenNow && scene && !gfx.reduced;
   if (live) {
     toast(t('frame.justCaught'), 'info');
@@ -286,7 +302,7 @@ async function runTest() {
   if (id) {
     S.presented.add(id);
     const a = await bridge.alert(id).catch(() => null);
-    testCard.dataset.state = 'ok'; msg.textContent = t('test.caught');
+    testCard.dataset.state = 'ok'; msg.textContent = t('test.caught'); announce(t('test.caught'));
     // (the fake stealer is let go once caught, so the ice lets go as the result comes up)
     if (scene && a) { S.sceneCatch = id; await Promise.race([scene.strike(catchInfo(a)), sleep(6000)]); }
     S.testing = false; testCard.hidden = true; document.body.classList.remove('testing');
@@ -365,6 +381,7 @@ async function startFull(info) {
     S.presented.add(a.id); for (const w of (sn ? sn.waiting : [])) S.presented.add(w.id);
     // Opened on a catch: the last scuttle onto the bait, the ice, then the words.
     const intro = a.frozenNow && scene && !gfx.reduced && !want;
+    if (a.frozenNow) announce(catchWords(a));
     if (intro) {
       // The words come in when the ice shuts: by the scene's clock, however slow the machine.
       await go('caught', { id: a.id, keepScene: true, hold: true }); S.sceneCatch = a.id;
