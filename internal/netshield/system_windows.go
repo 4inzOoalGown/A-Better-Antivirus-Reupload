@@ -28,6 +28,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 
@@ -114,6 +115,9 @@ func createVolatile(parent registry.Key, name string) (registry.Key, error) {
 	return registry.Key(h), nil
 }
 
+// refreshed: Engage told the DNS Client to read its rules again in this run.
+var refreshed atomic.Bool
+
 // Engage puts the rule in place (or repairs it), with fallback as the PC's
 // own servers after ABA's. Idempotent; it tells Windows only when something
 // changed.
@@ -166,8 +170,14 @@ func Engage(fallback []netip.Addr) (changed bool, err error) {
 		str("Comment", ruleComment),
 		str("DisplayName", "A Better Antivirus NetShield"),
 	)
-	if changed {
+	if changed || !refreshed.Load() {
+		// Also the first time in this run when the rule was already there
+		// (the service was killed and came back: Windows keeps the volatile
+		// rule): the DNS Client, which went on to the fallback servers while
+		// ABA's didn't answer, keeps asking them first until it reads its
+		// rules again. Found in the lab: no block for minutes after a restart.
 		dnsclient.Refresh(false)
+		refreshed.Store(true)
 	}
 	return changed, errors.Join(errs...)
 }
