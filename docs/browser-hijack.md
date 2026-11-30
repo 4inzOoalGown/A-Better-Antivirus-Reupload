@@ -15,7 +15,7 @@ The policy (`internal/engine/host.go`, since #34) decides by which browser it is
 | the browser that opened the fake profile | ABA does |
 |---|---|
 | created suspended and never ran as a browser, started hidden, with no window on your screen, started with windowless switches, or started by a program ABA would stop itself | **critical, frozen whole** (main process and everything it started) inside the open, with what started it; the starter's internet is cut |
-| the browser window you're using (a window on screen, or visibility unknown, started normally) | **critical, kept running**: every window of that browser loses its internet until you say so (popup: Yes gives it back). Freezing it would lose your tabs and unsaved work, and it isn't where a stealer keeps what it took |
+| the browser window you're using (a window on screen, or visibility unknown, started normally) | **critical, kept running**: every window of that browser loses its internet until you say so. Freezing it would lose your tabs and unsaved work, and it isn't where a stealer keeps what it took. **The program that put its code in is frozen and cut off** (new on this branch, see below) |
 | already exited when ABA looked | critical, reported; nothing to freeze |
 
 This document is the evidence that it does what it says on real tools, and
@@ -63,6 +63,7 @@ desktop user from Downloads, the way a stealer runs. Evidence:
 
 | lab | browser | result |
 |---|---|---|
+| Arm (VMware) | Chrome 158.0.8127.89, Edge 158.0.4370.33, Brave 1.100.59 (158) | **9 of 9 runs caught**: each browser 3 times (twice with nothing open, once with the person's own window of that browser already open, which was left alone). Every run: App-Bound key decrypted, real `Default` read, then the fake profile → **instant freeze 132–235 ms after the open** of the whole browser copy it started, `chromelevator_arm64.exe` and `cmd.exe`; `aba kill` ended all of them each time |
 | x64 (QEMU) | Edge 158.0.4370.45 | the tool **still works** on Edge 158: App-Bound key and Copilot key decrypted, the real `Default` profile's cookies read, then `Profile 23` → **instant freeze** (inside the open) of the whole Edge it started, `chromelevator_x64.exe` and its `cmd.exe`; starter's internet cut. Alert: "an Edge started suspended by chromelevator_x64.exe". `aba kill` ended all of them. |
 
 ### The same technique, every way in (hijacktest, lab tool)
@@ -76,10 +77,58 @@ fake-profile database.
 | x64, Edge 158 | created suspended (`spawn`) | instant freeze, browser + starter, "started suspended by hijacktest.exe" |
 | x64, Edge 158 | started hidden (`SW_HIDE`), resumed, then injected | instant freeze of 5 processes incl. the starter, "started hidden by hijacktest.exe" |
 | x64, Edge 158 | injected into the Edge the person is using | critical "Something inside your Edge read a bait: its internet is cut"; left running; every Edge window's internet cut |
+| Arm, Chrome / Edge / Brave | created suspended | instant freeze with the starter (187 ms) |
+| Arm, Brave | started hidden | instant freeze with the starter (125 ms) |
+| Arm, Chrome / Edge / Brave | injected into the window the person is using | critical, "it has a window on your screen", left running, its internet cut (main: the injector kept running) |
+| Arm, Chrome / Edge / Brave, **this branch** | the same, the injector waiting for its code's data (as a real one does) | critical, left running, internet cut, **and `hijacktest.exe` frozen and cut off**: "holds a handle that can write into this Chrome's memory and start threads in it, so it's what put its code there". `aba kill` ended only the injector (Chrome kept its 8 processes, still cut off, alert still open); `aba resume` gave Chrome its internet back |
 
 A first version that used `LoadLibraryW(<database>)` as the remote call raised
 nothing: that open asks to *execute* the file, not read it, and isn't a read of
 the bait. No stealer reads a database that way; noted so nobody repeats it.
+
+## The browser you're using: stopping what put the code there
+
+On `main`, the browser you're using is left running with its internet cut,
+and that's all. But code put into a running browser doesn't upload from the
+browser: it hands what it reads back to the program that put it there (a
+pipe), and that program sends it on. Cutting the browser's internet doesn't
+stop that program, and nothing else was looking for it.
+
+What the lab showed: while ABA decides, the injector still holds the process
+handle it injected with (full access) and waits for its data. Nothing else
+outside Windows' core processes and the browser's own processes holds a
+handle to a browser that can write into its memory or start a thread in it.
+Measured with three browsers open: only System, `csrss`, `lsass`, two
+`svchost` (all session 0 or protected) and the browser itself.
+
+So on this branch, when the browser you're using opens its fake profile, ABA
+reads the system handle table (`procinfo.HandleHolders`, the same list the
+autopsy already reads) for processes holding such a handle to the process
+that opened the profile or to the browser's main process. It leaves out the
+browser's own processes, ABA, what ABA never touches, and anything outside a
+person's session. A holder ABA's trust rules would stop for reading a bait
+(unsigned in your folders, a script host) is frozen with its children and
+cut off, as part of the alert. A signed one is only named. Nothing is done in
+Alert only.
+
+- The popup: "ABA froze X: it holds a way into Chrome's memory, so it's the
+  program that put its code there. Kill it? Yes = Kill it (recommended), then
+  close Chrome and open it again; No = unfreeze it and give Chrome its
+  internet back".
+- `aba kill` ends only that program. The alert stays open while the browser
+  is still cut off, so its internet can be given back later.
+- `aba resume` lets it go and gives the browser its internet back.
+
+Found and fixed on the way: `aba kill` ran the CLI's evidence-saving autopsy
+for this alert, whose program is the browser. That autopsy checksums baits to
+recognise staged copies, and from the CLI that read raised a critical alert
+against ABA's own `aba.exe` (alert 6499 in the Arm run). Now the CLI doesn't
+run an autopsy for the browser you're using, and an autopsy run by the CLI
+(the fallback when the service didn't run one) never opens a bait.
+
+What it still can't do: take the injected code out of the browser (close and
+reopen it), or stop an injector that has already exited (its code inside the
+browser is then cut off with the browser).
 
 ## Normal use: no false alarms
 
