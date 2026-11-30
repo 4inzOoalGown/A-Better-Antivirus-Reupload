@@ -67,6 +67,7 @@ Optional flags (first install only; an existing install keeps its settings):
 | `/AUTOUPDATE=0` | Don't update automatically (`1`, the default, does) |
 | `/CLIPPERS=1` | Detect clippers with the clipboard bait (`0` or not given: off) |
 | `/MINERS=1` | Detect hidden crypto miners with the miner trap (`0` or not given: off) |
+| `/UNDO=1` | Ransomware undo: keep shadow copies of the disk to restore files after a catch (`0` or not given: off) |
 | `/NETSHIELD=malware,ads` | Block sites with NetShield: lists separated by commas (`malware`, `ads`, `telemetry`, `adult`, `gambling`, `social`, `piracy`, `bypass`), or `default`, `all`, `off` (not given: off) |
 | `/PRESET=alert\|balanced\|strict` | Response preset (default `balanced`) |
 | `/LEARNING=3` | Days of learning mode; only changes something with `strict` (default `0`) |
@@ -289,6 +290,23 @@ NetShield blocks harmful sites for every program on the PC, not only browsers: m
 - **Change it** in the app (Settings › NetShield: a switch per list, unblock a site with one click, pause for an hour) or with `aba netshield on|off|lists|allow <site>|unallow <site>|pause`. The app's welcome tour offers it on Windows (malware and ads ticked); Setup alone leaves it off. The terminal setup (Linux, macOS) asks.
 - **What it can't see:** a browser set to its own encrypted DNS by hand, and programs that use a fixed DNS server or connect by address. Details, mechanism and measurements: [docs/netshield.md](docs/netshield.md).
 
+## Ransomware undo (Windows, macOS)
+
+ABA stops ransomware when it reaches a bait; what it scrambled before that can come back. With **ransomware undo** on, the system keeps a point-in-time copy of your disk every few hours (Windows: Volume Shadow Copies, the kind System Restore makes; Mac: APFS local snapshots). After a catch, the report's **Undo the damage** shows which of your files changed while the program ran, and **Restore these files** puts them back as they were before it started.
+
+- **Off until you turn it on**, because it uses disk space: the app's welcome tour, the "What's new" card after an update, Settings › Undo, `aba undo on`, Setup's `/UNDO=1`, or the terminal setup.
+- **Defaults:** a copy every 4 hours, kept 3 days (a Mac: a day, macOS's own limit), at most 10% of the disk (Windows), and none while less than 10% of the disk is free. Each can be changed (`aba undo set --every 8h --keep 7d --cap 15`).
+- **Nothing is overwritten.** A damaged file is kept next to its restored one as `name (damaged copy).ext`; a file you saved since stays, and the restored one comes back next to it. Files you changed before it started, or after it was stopped, are left as they are. New files that appeared while it ran (the encrypted copies, the ransom note) are listed for you to delete.
+- **Only ABA's own copies are ever deleted** (System Restore points, Time Machine and backup programs' copies are left alone). Turned off, its copies age out by themselves (so whatever turns it off can't take them along, and ABA warns you that it went off); uninstalling deletes them. Windows' shadow storage limit is only raised to the cap, never lowered below what you had, left alone once an administrator changes it, and put back afterwards.
+- **What it can't do:** ransomware running as administrator can delete the copies (ABA alerts you if its copies vanish); files only in the cloud (OneDrive, iCloud) have their own restore; Linux isn't supported (ABA's ransomware rule doesn't work there, and most Linux disks keep no snapshots). Details: [docs/ransomware-undo.md](docs/ransomware-undo.md).
+
+```
+aba undo                       on or off, the copies, the room they take
+aba undo preview <alert-id>    what a restore would put back (changes nothing)
+aba undo restore <alert-id>    put the files back (--path for part of it, --from for another copy)
+aba undo list                  every copy on this computer, ABA's and the system's
+```
+
 ## Phone alerts
 
 ntfy (free, no account), Discord webhook, Pushover or email (SMTP with TLS). Secrets are stored DPAPI-encrypted in a file only SYSTEM and Administrators can read. ABA remembers the alert server's IP addresses, so alerts still get out when the PC is isolated and DNS is blocked.
@@ -313,7 +331,7 @@ Want new versions a few days early? Turn on **Get new versions early (beta)** in
 ## Honest limitations
 
 - **It's a tripwire, not a shield.** It catches infostealers that go looking for files. A stealer that only grabs your real browser data and never touches a bait won't trip it. ABA is open source, so a stealer can be written to know it: what it can't do cheaply any more is tell which files are baits (their names differ per install, ABA's own records are closed to it, the fake apps hold up to a look, and checking that a browser is really installed doesn't help against a fake profile inside it). One that reads each browser's own list of profiles and takes only those, and nothing else on the PC, still stays under the wire.
-- **Against ransomware it's a tripwire too, and a late one.** ABA stops ransomware when it reaches a bait, not before: whatever it encrypted on the way there, and in the tenth of a second before the freeze, is gone, and ABA doesn't yet bring files back. Baits sit where stealers look, not at the start of every folder ransomware walks. Ransomware that reads a file before rewriting it is caught as a reader; inside a program you trust it's only caught by the two-folder rule, and only where the system says an open was for writing (Windows and macOS, not Linux).
+- **Against ransomware it's a tripwire too, and a late one.** ABA stops ransomware when it reaches a bait, not before: whatever it encrypted on the way there, and in the tenth of a second before the freeze, is gone, unless [ransomware undo](#ransomware-undo-windows-macos) is on (then it comes back from the copy taken before the program started, as long as nothing deleted that copy: ransomware running as administrator can). Baits sit where stealers look, not at the start of every folder ransomware walks. Ransomware that reads a file before rewriting it is caught as a reader; inside a program you trust it's only caught by the two-folder rule, and only where the system says an open was for writing (Windows and macOS, not Linux).
 - **Speed.** With instant freeze a stealer is frozen about 0.1 s after it opens a bait (it gets the fake bait contents, not your real data). Without it, ABA waits for the event log: a few ms to about 1 s. A stealer that uploads each item the moment it reads it may get something out first; freezing stops whatever it hasn't sent yet.
 - **A reader that's already gone can't lead to its parent.** ABA freezes the program that started a critical reader by looking at it while it's alive (instant freeze does). A reader that exits before its event arrives, on a PC where instant freeze couldn't single it out, is reported and cut off, but whatever started it isn't known. Its file's internet stays cut either way.
 - **Instant freeze is deliberately cautious.** It skips programs running as administrator and anything it can't pinpoint with certainty; those are still caught by the event-log path, just a little later.
@@ -341,6 +359,7 @@ Want new versions a few days early? Turn on **Get new versions early (beta)** in
 | Baits | your folders + fake app folders | ✓ (files you made yourself are kept) |
 | Firewall filters | WFP provider "A Better Antivirus" (only while responding) | ✓ |
 | Name rules (miner trap on) | Name Resolution Policy Table rules `{ABA0A0A0-…}` under `HKLM\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig`, for mining pools' names only | ✓ (and by `aba miners off`) |
+| Shadow copies (ransomware undo on) | Volume Shadow Copies of the disk holding your folders, ABA's own (listed in its state and its journal `undo\copies.log`); Windows' shadow storage limit raised to ABA's cap if it was lower | ✓ ABA's copies deleted; the limit put back unless copies now use the room (then it says so) |
 | Installed apps & Start menu | **A Better Antivirus** entry in Windows' Installed apps and Start menu | ✓ |
 | PATH | adds the program folder | ✓ |
 

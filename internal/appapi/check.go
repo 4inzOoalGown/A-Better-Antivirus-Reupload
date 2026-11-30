@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -228,6 +229,9 @@ func actionsFlag(what string, acts []string) (string, error) {
 }
 
 // prepareMore checks and builds the actions of PARITY.md.
+// digestRe: a plan digest (undo.Plan.Digest).
+var digestRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
 func prepareMore(kind, id, arg string, ex Exists) (args []string, stdin []byte, err error) {
 	alert := func() error {
 		if !ValidAlertID(id) {
@@ -484,6 +488,55 @@ func prepareMore(kind, id, arg string, ex Exists) (args []string, stdin []byte, 
 		return []string{"netshield", "update"}, nil, none()
 	case ActNetShieldForget:
 		return []string{"netshield", "forget"}, nil, none()
+	case ActUndo:
+		if err := onlyArg(); err != nil {
+			return nil, nil, err
+		}
+		if arg != "on" && arg != "off" {
+			return nil, nil, fmt.Errorf("undo takes on or off, not %q", arg)
+		}
+		return []string{"undo", arg}, nil, nil
+	case ActUndoNow:
+		return []string{"undo", "now"}, nil, none()
+	case ActUndoEvery, ActUndoKeep, ActUndoCap:
+		if err := onlyArg(); err != nil {
+			return nil, nil, err
+		}
+		choices, flag, unit := config.UndoEvery, "--every", "h"
+		switch kind {
+		case ActUndoKeep:
+			choices, flag, unit = config.UndoKeep, "--keep", "d"
+		case ActUndoCap:
+			choices, flag, unit = config.UndoCap, "--cap", ""
+		}
+		n, err := strconv.Atoi(arg)
+		if err != nil || strconv.Itoa(n) != arg || !slices.Contains(choices, n) {
+			return nil, nil, fmt.Errorf("%s takes one of %v, not %q", kind, choices, arg)
+		}
+		return []string{"undo", "set", flag + "=" + arg + unit}, nil, nil
+	case ActUndoPreview, ActUndoRestore:
+		if !ValidAlertID(id) {
+			return nil, nil, fmt.Errorf("not an alert: %q", id)
+		}
+		if ex.Alert == nil || !ex.Alert(id) {
+			return nil, nil, fmt.Errorf("no alert %s", id)
+		}
+		if kind == ActUndoPreview {
+			if arg != "" {
+				return nil, nil, errors.New("undo-preview takes no argument")
+			}
+			return []string{"undo", "preview", "--", id}, nil, nil
+		}
+		// arg: the preview's digest, and ",unsure" to also restore those.
+		digest, extra, _ := strings.Cut(arg, ",")
+		if !digestRe.MatchString(digest) || (extra != "" && extra != "unsure") {
+			return nil, nil, fmt.Errorf("undo-restore takes the preview's digest (and ,unsure), not %q", arg)
+		}
+		args := []string{"undo", "restore", "--plan=" + digest}
+		if extra == "unsure" {
+			args = append(args, "--unsure")
+		}
+		return append(args, "--", id), nil, nil
 
 	// The app's extras (CONTRACT.md).
 	case ActWebhookDelete, ActBotReport:

@@ -187,6 +187,10 @@
         }
       ],
       "lists": 2
+    },
+    "undo": {
+      "on": false,
+      "supported": true
     }
   },
   "update": {

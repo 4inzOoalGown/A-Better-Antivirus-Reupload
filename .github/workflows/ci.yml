@@ -52,6 +52,13 @@ jobs:
           ABA_CLIPBAIT_SYSTEM: "1"
         run: go test -count=1 -v -run TestSystemGuard ./internal/clipbait/
 
+      # Ransomware undo against Windows' real Volume Shadow Copy service: a
+      # copy made, read and deleted through vssapi, nobody else's touched.
+      - name: Ransomware undo (admin)
+        env:
+          ABA_UNDO_LAB: "1"
+        run: go test -count=1 -v -run TestLabShadowCopies ./internal/undo/
+
       - name: Build
         run: |
           go run ./scripts/winres # file properties, as a release has them

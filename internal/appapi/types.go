@@ -13,7 +13,11 @@
 // page shows it as text, never as HTML.
 package appapi
 
-import "time"
+import (
+	"time"
+
+	"github.com/vulnix0x4/a-better-antivirus/internal/undo"
+)
 
 // Schema is the version of the shapes below. It changes when a field is
 // removed or changes meaning (adding a field doesn't change it).
@@ -164,6 +168,8 @@ type Traps struct {
 	Clipboard Switchable       `json:"clipboard"`
 	Miners    Switchable       `json:"miners"`
 	NetShield NetShieldSummary `json:"netshield"`
+	// Undo is ransomware undo (Settings has the rest).
+	Undo Switchable `json:"undo"`
 }
 
 // Switchable is a trap that may not exist on this system.
@@ -311,8 +317,26 @@ type Alert struct {
 
 	// Report is the full report: nil when ABA didn't (or couldn't) look into
 	// the program (an alert about ABA itself, an old alert, Alert only).
-	Report *Report  `json:"report,omitempty"`
-	Absent []string `json:"absent"`
+	Report *Report `json:"report,omitempty"`
+	// Undo: a critical catch of a program that went at files (ransomware
+	// mostly reads before it rewrites, so it's often caught as a reader):
+	// "Undo the damage", or for a reader "Did it change your files?" (the
+	// plan itself is the undo-preview action's details).
+	Undo   *AlertUndo `json:"undo,omitempty"`
+	Absent []string   `json:"absent"`
+}
+
+// AlertUndo is what ransomware undo can do about a catch.
+type AlertUndo struct {
+	// Ransomware: it went to overwrite or delete baits (else it read one).
+	// Supported: this system has it; On: it's on; Copies: ABA's copies from
+	// before the catch (the system may hold more: the preview looks).
+	Ransomware bool `json:"ransomware"`
+	Supported  bool `json:"supported"`
+	On         bool `json:"on"`
+	Copies     int  `json:"copies"`
+	// Restored: a restore was done for this catch (when).
+	Restored *time.Time `json:"restored,omitempty"`
 }
 
 // Todo is "Do these now".
@@ -681,6 +705,9 @@ type Settings struct {
 	// CleanRecent: ABA takes baits out of Windows' Recent files.
 	CleanRecent bool   `json:"cleanRecent"`
 	Canary      Canary `json:"canary"`
+	// Undo is ransomware undo (docs/ransomware-undo.md): its settings, its
+	// copies and any problem, from ABA's files (undo.Status).
+	Undo undo.Status `json:"undo"`
 }
 
 // Responses are the actions per tier (each a config action ID:

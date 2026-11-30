@@ -4,7 +4,7 @@
 // text only.
 import { h, s, $, fill, bytes, offset, span, clock, dayTime, baseName, cap, clamp, plural, now } from '../dom.js';
 import { tile, line, COLORS, alertIcon } from '../icons.js';
-import { button, spinner, copyButton, toast, dialog, confirmDialog } from '../ui.js';
+import { button, spinner, copyButton, toast, dialog, confirmDialog, tick } from '../ui.js';
 import { reduced } from '../gfx.js';
 import { didWhat } from './caught.js';
 import { PC } from '../os.js';
@@ -306,6 +306,78 @@ export function createReport(app) {
     return panel('r-full', 'The whole report, as text', tog, body);
   }
 
+  /* ---- undo the damage (ransomware undo: docs/ransomware-undo.md) ---- */
+  // The plan (the dry run) and what a restore did, per alert, kept while
+  // the report is redrawn. Every path is shown as text.
+  const U = { id: '', busy: '', plan: null, out: null, err: '', step: '' };
+  const SHOW = 40;
+  const pathList = (items, cls = '') => h('ul.r-list.ud-files', { class: cls }, items.slice(0, SHOW).map(it => h('li', h('span.mono.sel', it.path), it.why ? h('small', ' ' + it.why) : null)));
+  const more = (n, shown) => n > shown ? h('p.fine', `…and ${plural(n - shown, 'more file')}. ${PC('The full list: aba undo preview')}`) : null;
+  async function undoPreview(a) {
+    U.busy = 'preview'; U.err = ''; U.out = null; update(A, true);
+    const r = await app.bridge.act('undo-preview', a.id);
+    U.busy = ''; U.plan = r.ok && r.details && Array.isArray(r.details.restore) ? r.details : null;
+    if (!U.plan) U.err = r.message || "ABA couldn't compare your files with a copy.";
+    update(A, true);
+  }
+  async function undoRestore(a, unsure) {
+    const p = U.plan; const n = p.counts.restore + (unsure ? p.counts.unsure : 0);
+    const ok = await confirmDialog(`Restore ${plural(n, 'file')}?`, ['Each one comes back as it was in the copy from ' + dayTime(p.copies[0].created) + '.',
+      'A damaged file is kept next to it, renamed “(damaged copy)”. Nothing is overwritten: something new in a file’s place stays, and the restored one comes back next to it.'],
+    { yes: 'Restore them', icon: 'history', color: COLORS.ice });
+    if (!ok) return;
+    U.busy = 'restore'; U.step = ''; update(A, true);
+    const stop = app.watchProgress(evs => { const st = evs.filter(e => e.event === 'step'); U.step = st.length ? st[st.length - 1].text : ''; update(A, true); });
+    // (the preview's digest: ABA restores only if a fresh look finds the same)
+    const r = await app.bridge.act('undo-restore', a.id, p.digest + (unsure ? ',unsure' : ''));
+    stop(); U.busy = '';
+    U.out = r.details && Array.isArray(r.details.restored) ? r.details : null;
+    toast(U.out ? (U.out.failed.length ? `Restored ${plural(U.out.restored.length, 'file')}; ${U.out.failed.length} couldn’t be.` : `Restored ${plural(U.out.restored.length, 'file')}.`)
+      : r.message || "The restore didn't finish.", r.ok ? 'ok' : 'bad');
+    U.plan = null; await app.refreshAlert(a.id); update(A, true);
+  }
+  function undoPanel(a) {
+    const u = a.undo; if (!u || !u.supported) return null;
+    if (U.id !== a.id) Object.assign(U, { id: a.id, busy: '', plan: null, out: null, err: '' });
+    const title = u.ransomware ? 'Undo the damage' : 'Did it change your files?';
+    const kids = [];
+    const intro = u.ransomware ? 'Ransomware rewrites files before it reaches a bait. ABA compares your files with a copy of your disk from before it started, and puts back what it changed.'
+      : 'Ransomware often reads a file before it rewrites it, so it’s caught as a reader. ABA can compare your files with a copy of your disk from before it started.';
+    kids.push(h('div.ud-top', tile('history', COLORS.ice, 't-lg', { live: true }), h('div', h('p', intro),
+      !u.on ? h('p.fine', 'Ransomware undo is off, so ABA kept no copies of its own. Copies Windows or macOS kept (System Restore, Time Machine) may still help.') : null,
+      u.restored ? h('p.ud-done', line('check'), 'Restored ' + dayTime(u.restored) + '.') : null)));
+    if (U.busy === 'preview') kids.push(h('div.s-prog', spinner(), h('span', 'Comparing your files with the copy from before (this can take a minute)…')));
+    else if (U.busy === 'restore') kids.push(h('div.s-prog', spinner(), h('span', U.step || 'Restoring…')));
+    else if (U.out) {
+      const o = U.out;
+      kids.push(h('p.ud-sum', line(o.failed.length ? 'warn' : 'check'), `Restored ${plural(o.restored.length, 'file')}.`, o.failed.length ? ` ${plural(o.failed.length, 'file')} couldn’t be:` : ''));
+      if (o.failed.length) kids.push(h('ul.r-list.ud-files.bad', o.failed.slice(0, SHOW).map(d => h('li', h('span.mono.sel', d.path), h('small', ' ' + d.error)))), more(o.failed.length, SHOW));
+      const moved = o.restored.filter(d => d.as);
+      if (moved.length) kids.push(h('h4', 'Put back next to something new in its place'), h('ul.r-list.ud-files', moved.slice(0, SHOW).map(d => h('li', h('span.mono.sel', d.as)))));
+      if (o.record) kids.push(h('p.fine', 'A record of what was done: ', h('span.mono.sel', o.record)));
+    } else if (U.plan) {
+      const p = U.plan, c = p.counts;
+      for (const n of p.notes) kids.push(h('p.ud-note', line('warn'), n));
+      const from = p.copies.length ? 'from the copy of ' + dayTime(p.copies[0].created) : '';
+      const un = c.unsure ? tick(false, 'Also restore these') : null;
+      if (!c.restore && !c.unsure) kids.push(h('p.ud-sum', line('check'), `Nothing of yours needs restoring: no file changed while it ran${from ? ' (compared with the copy of ' + dayTime(p.copies[0].created) + ')' : ''}.`));
+      else kids.push(h('p.ud-sum', `${plural(c.restore, 'file')} to restore (${bytes(c.bytes)}), ${from}.`),
+        // (the button first: the lists can be long)
+        h('div.ud-btns', button('Restore these files', { icon: 'history', cls: 'primary sm', onClick: () => undoRestore(a, un && un.getAttribute('aria-checked') === 'true') }),
+          button('Look again', { icon: 'refresh', cls: 'sm ghost', onClick: () => undoPreview(a) }),
+          h('span.fine', 'Damaged files are kept, renamed. Nothing is overwritten.')));
+      if (c.restore) kids.push(pathList(p.restore), more(c.restore, Math.min(SHOW, p.restore.length)));
+      if (c.unsure) kids.push(h('h4', `Changed while it ran, but not scrambled (${c.unsure})`), pathList(p.unsure), more(c.unsure, Math.min(SHOW, p.unsure.length)), h('label.ud-un', un, h('span', `Also restore these ${c.unsure}`)));
+      if (c.new) kids.push(h('h4', `New files that appeared while it ran (${c.new}): left where they are. Check them, then delete them.`), pathList(p.new), more(c.new, Math.min(SHOW, p.new.length)));
+      if (c.kept) kids.push(h('p.fine', `${plural(c.kept, 'other file')} changed, but not while it ran: left as they are.`));
+    } else {
+      if (U.err) kids.push(h('p.ud-note', line('warn'), U.err));
+      kids.push(h('div.ud-btns', button(u.ransomware ? 'See what can be restored' : 'See what it changed', { icon: 'history', cls: 'sm' + (u.ransomware ? ' primary' : ''), onClick: () => undoPreview(a) })),
+        h('p.fine', 'Nothing changes until you choose to restore.'));
+    }
+    return panel('r-undo', title, null, kids);
+  }
+
   /* ---- share it, copy it raw, look again ---- */
   function tools(a) {
     const exp = button('Save a shareable file', { icon: 'save', cls: 'sm', onClick: () => exportIoc(a) });
@@ -333,9 +405,9 @@ export function createReport(app) {
     ], { wide: true });
   }
 
-  function update(a) {
+  function update(a, force) {
     if (!a) return;
-    const key = JSON.stringify(a); if (key === last) return; last = key;
+    const key = JSON.stringify(a); if (key === last && !force) return; last = key;
     const fresh = !A || A.id !== a.id; A = a; const keep = el.scrollTop;
     const r = a.report, p = a.program, ready = r && !r.pending;
     const title = p ? `What ${p.name} did` : a.title;
@@ -349,12 +421,14 @@ export function createReport(app) {
     const two = (cls, ...kids) => { kids = kids.filter(Boolean); return kids.length ? h('div.r-two', { class: cls + (kids.length === 1 ? ' one' : '') }, kids) : null; };
     flowBox = null; flowData = null;
     fill(wrap, head,
+      a.undo && a.undo.ransomware ? undoPanel(a) : null,
       ready ? unsure(r) : null,
       ready ? timeline(a, r) : null,
       two('', todo(a, ready ? r : null), sending(a, ready ? r : null)),
       ready ? flow(a, r) : null,
       two('b', ready ? files(r) : null, program(a)),
       two('c', evidence(a, ready ? r : null), ready ? seen(r) : null),
+      a.undo && !a.undo.ransomware ? undoPanel(a) : null,
       ready && r.steps.length && a.checklist.length ? panel('r-after', 'After a catch like this', null, h('ol.r-check', a.checklist.map(t => h('li', t)))) : null,
       ready ? fullText(r) : null);
     for (const pn of wrap.querySelectorAll('[data-reveal]')) { if (fresh && !reduced) io.observe(pn); else pn.classList.add('in'); }

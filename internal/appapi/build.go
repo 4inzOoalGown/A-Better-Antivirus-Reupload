@@ -2,6 +2,7 @@ package appapi
 
 import (
 	"fmt"
+	"github.com/vulnix0x4/a-better-antivirus/internal/undo"
 	"runtime"
 	"sort"
 	"strings"
@@ -44,6 +45,23 @@ type Source struct {
 	Newer     func(current, tag string) bool
 	// Activity is the day-by-day counts (package activity; nil: none yet).
 	Activity *activity.Log
+	// UndoSupported: whether ransomware undo works here (nil: this system's
+	// answer, undo.Sys().Supported).
+	UndoSupported func() error
+}
+
+type undoSupport struct{ f func() error }
+
+func (u undoSupport) Supported() error {
+	if u.f == nil {
+		return undo.Sys().Supported()
+	}
+	return u.f()
+}
+
+// undoStatus is ransomware undo as ABA's files say.
+func (s *Source) undoStatus() undo.Status {
+	return undo.StatusFrom(undoSupport{s.UndoSupported}, s.cfg(), s.state(), s.Now)
 }
 
 // staleAfter: a service that hasn't checked in for this long isn't running
@@ -89,7 +107,8 @@ func (s *Source) Snapshot() *Snapshot {
 	out.Preset = presetView(cfg)
 	out.Traps = Traps{Baits: out.Baits.Total, Instant: cfg.InstantFreeze, Recorder: !cfg.NoRecorder,
 		Clipboard: Switchable{On: cfg.ClipboardBait, Supported: s.ClipboardSupported},
-		Miners:    Switchable{On: cfg.MinerTrap, Supported: s.MinersSupported}, NetShield: s.netShieldSummary()}
+		Miners:    Switchable{On: cfg.MinerTrap, Supported: s.MinersSupported}, NetShield: s.netShieldSummary(),
+		Undo: Switchable{On: cfg.Undo.On, Supported: undoSupport{s.UndoSupported}.Supported() == nil}}
 	out.Update = s.updateView()
 	out.Waiting, out.RecentQuiet, out.Frozen = []AlertRow{}, []AlertRow{}, []FrozenItem{}
 	for _, f := range st.Frozen {
@@ -542,6 +561,21 @@ func (s *Source) Alert(a *alerts.Alert) *Alert {
 		}
 	}
 	out.CutOff = blockedFor(st, a.ID)
+	if undo.Offer(a) {
+		us := s.undoStatus()
+		u := &AlertUndo{Ransomware: undo.Ransomware(a), Supported: us.Supported, On: us.On}
+		if st.Undo != nil {
+			for _, c := range st.Undo.Copies {
+				if c.Created.Before(a.Time) {
+					u.Copies++
+				}
+			}
+		}
+		if !a.Undone.IsZero() {
+			u.Restored = tp(a.Undone)
+		}
+		out.Undo = u
+	}
 	out.Isolated = st.Isolation != nil && st.Isolation.AlertID == a.ID
 	for _, b := range a.Baits {
 		info := baitInfo(b.ID, b.Name)
