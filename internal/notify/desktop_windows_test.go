@@ -68,21 +68,29 @@ func TestToastCommandIsPlain(t *testing.T) {
 			t.Errorf("alert text or an encoded command on the command line: %q", cmd.Args)
 		}
 	}
-	if strings.Contains(toastScript, `"`) {
-		t.Error("the script has a double quote: Windows' command-line quoting would mangle it")
+	for _, app := range []string{powershellAppID, paths.ToastAppID} {
+		for _, snd := range []string{soundAlarm, soundNote} {
+			if sc := toastScript(app, snd); strings.Contains(sc, `"`) || strings.Contains(sc, "$env:ABA_TOAST_APP") {
+				t.Error("the script has a double quote (Windows' quoting would mangle it) or takes its app ID from outside")
+			}
+		}
 	}
 	env := strings.Join(cmd.Env, "\x00")
 	if !strings.Contains(env, "ABA_TOAST_TITLE="+title) || !strings.Contains(env, "ABA_TOAST_BODY=line one line two $(whoami)") {
-		t.Errorf("title or body not passed as data: %q", cmd.Env[len(cmd.Env)-4:])
+		t.Errorf("title or body not passed as data: %q", cmd.Env[len(cmd.Env)-2:])
 	}
-	// Who it's from: ABA's registered app ID, or PowerShell's while there's none.
+	// Who it's from and its sound are literals in the script, each one of a fixed few.
 	if app := toastAppID(); app != paths.ToastAppID && app != powershellAppID {
 		t.Errorf("app ID %q", app)
 	}
-	if !strings.Contains(env, "ABA_TOAST_APP="+toastAppID()) || !strings.Contains(env, "ABA_TOAST_SOUND="+soundAlarm) {
-		t.Errorf("app ID or sound not passed: %q", cmd.Env[len(cmd.Env)-4:])
+	script := cmd.Args[len(cmd.Args)-1]
+	if !strings.Contains(script, "$id = '"+toastAppID()+"'") || !strings.Contains(script, "<audio src=''"+soundAlarm+"''/>") {
+		t.Errorf("app ID or sound missing: %s", script)
 	}
-	if c := toastCmd("a", "b", soundNote); !strings.Contains(strings.Join(c.Env, "\x00"), "ABA_TOAST_SOUND="+soundNote) {
+	if c := toastCmd("a", "b", soundNote); !strings.Contains(c.Args[len(c.Args)-1], soundNote) {
 		t.Error("a note doesn't sound like one")
+	}
+	if c := toastCmd("a", "b", "ms-winsoundevent:Evil'); Remove-Item C:\\"); strings.Contains(c.Args[len(c.Args)-1], "Evil") {
+		t.Error("a sound that isn't one of ABA's reached the script")
 	}
 }
