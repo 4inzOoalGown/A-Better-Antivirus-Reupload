@@ -3,8 +3,12 @@
 #
 #   aba_<tag>_darwin_arm64, aba_<tag>_darwin_amd64
 #       the program, what `aba update` downloads and what install.sh fetches
+#   aba-app_<tag>_darwin_arm64, aba-app_<tag>_darwin_amd64
+#       the desktop app's program (cmd/aba-app, docs/app-unix.md), what
+#       `aba update` downloads with the program
 #   ABA-<tag>.pkg
-#       an installer package: the app put in place, then `aba install --yes`
+#       an installer package: the program's bundle and /Applications/ABA.app
+#       put in place, then `aba install --yes`
 #   SHA256SUMS-macos.txt (+ .sig)
 #       their checksums, signed with the release key (ABA_SIGNING_KEY), the
 #       same way as the Windows list (SHA256SUMS.txt, which holds only the
@@ -114,6 +118,17 @@ for arch in arm64 amd64; do
 done
 "$OUT/aba_${TAG}_darwin_$(uname -m | sed 's/x86_64/amd64/')" --version
 
+# ---- the desktop app (cgo: WKWebView, through Wails) ----
+say "The desktop app"
+for arch in arm64 amd64; do
+  (cd cmd/aba-app && CGO_ENABLED=1 CGO_CFLAGS="-O2 -mmacosx-version-min=14.0" CGO_LDFLAGS="-mmacosx-version-min=14.0" \
+    GOOS=darwin GOARCH=$arch go build -trimpath -tags desktop,production -ldflags "-s -w -X main.version=$TAG" -o "$OUT/aba-app_${TAG}_darwin_$arch" .)
+  otool -l "$OUT/aba-app_${TAG}_darwin_$arch" | grep -A3 LC_BUILD_VERSION | grep -q 'minos 14.0' || { echo "aba-app_${TAG}_darwin_$arch doesn't say macOS 14"; exit 1; }
+  if [ -n "$SIGNED" ]; then # its own identifier, and no exceptions to the hardened runtime
+    codesign --force --options runtime --timestamp --sign "$APP_ID" --identifier com.fileaccessmonitor.aba "$OUT/aba-app_${TAG}_darwin_$arch"
+  fi
+done
+
 # ---- the app, in a package ----
 say "The app and the package"
 ROOT="$WORK/root"
@@ -155,6 +170,17 @@ if [ -n "$SIGNED" ]; then
   codesign --force --options runtime --timestamp --entitlements "$WORK/entitlements.plist" --sign "$APP_ID" --identifier "$BUNDLE_ID" "$APP"
   codesign --verify --strict --verbose=2 "$APP"
 fi
+# The desktop app: ABA.app in /Applications, made the way `aba install`
+# makes it (scripts/appbundle), around both programs in one.
+lipo -create "$OUT/aba-app_${TAG}_darwin_arm64" "$OUT/aba-app_${TAG}_darwin_amd64" -output "$WORK/aba-app"
+mkdir -p "$ROOT/Applications"
+go run ./scripts/appbundle -version "$TAG" -exe "$WORK/aba-app" -out "$ROOT/Applications/ABA.app"
+if [ -n "$SIGNED" ]; then
+  codesign --force --options runtime --timestamp --sign "$APP_ID" --identifier com.fileaccessmonitor.aba "$ROOT/Applications/ABA.app"
+  codesign --verify --strict --verbose=2 "$ROOT/Applications/ABA.app"
+else
+  codesign --force --sign - "$ROOT/Applications/ABA.app"
+fi
 
 mkdir -p "$WORK/scripts"
 cat > "$WORK/scripts/postinstall" <<'EOF'
@@ -177,8 +203,14 @@ chmod 755 "$WORK/scripts/postinstall"
 # app with the same identifier: it goes where ABA expects it.
 xattr -cr "$ROOT" "$WORK/scripts"
 pkgbuild --analyze --root "$ROOT" "$WORK/components.plist" >/dev/null
-plutil -replace 0.BundleIsRelocatable -bool NO "$WORK/components.plist"
-plutil -replace 0.BundleOverwriteAction -string upgrade "$WORK/components.plist"
+# (Two bundles: the program's and the desktop app's.)
+i=0
+while plutil -extract "$i" xml1 -o /dev/null "$WORK/components.plist" 2>/dev/null; do
+  plutil -replace "$i.BundleIsRelocatable" -bool NO "$WORK/components.plist"
+  plutil -replace "$i.BundleOverwriteAction" -string upgrade "$WORK/components.plist"
+  i=$((i + 1))
+done
+[ "$i" -ge 2 ] || { echo "the package should hold two bundles (found $i)"; exit 1; }
 COPYFILE_DISABLE=1 pkgbuild --root "$ROOT" --component-plist "$WORK/components.plist" --identifier "$BUNDLE_ID.pkg" --version "$VERSION" \
   --install-location / --scripts "$WORK/scripts" --ownership recommended "$WORK/component.pkg"
 if pkgutil --payload-files "$WORK/component.pkg" | grep -q '/\._'; then
@@ -209,7 +241,7 @@ if [ -n "$SIGNED" ] && [ -n "${NOTARY_KEY:-}" ]; then
   xcrun stapler validate "$PKG"
   # The plain programs can't carry a ticket, but Apple's servers know them.
   mkdir -p "$WORK/programs"
-  cp "$OUT"/aba_${TAG}_darwin_* "$WORK/programs/"
+  cp "$OUT"/aba_${TAG}_darwin_* "$OUT"/aba-app_${TAG}_darwin_* "$WORK/programs/"
   ditto -c -k --keepParent "$WORK/programs" "$WORK/programs.zip"
   notarize "$WORK/programs.zip"
   rm -f "$WORK/notary.p8"
@@ -226,7 +258,7 @@ cp "$PKG" "$OUT/ABA-macOS.pkg"
 say "Checksums"
 (
   cd "$OUT"
-  files=(aba_${TAG}_darwin_arm64 aba_${TAG}_darwin_amd64 "ABA-$TAG.pkg" "ABA-macOS.pkg")
+  files=(aba_${TAG}_darwin_arm64 aba_${TAG}_darwin_amd64 aba-app_${TAG}_darwin_arm64 aba-app_${TAG}_darwin_amd64 "ABA-$TAG.pkg" "ABA-macOS.pkg")
   shasum -a 256 "${files[@]}" > SHA256SUMS-macos.txt
   cat SHA256SUMS-macos.txt
 )
@@ -239,6 +271,6 @@ fi
 if [ "$UPLOAD" = --upload ]; then
   say "Uploading to the release $TAG"
   [ -n "${ABA_SIGNING_KEY:-}" ] || { echo "refusing to publish an unsigned checksum list"; exit 1; }
-  files=("$OUT"/aba_${TAG}_darwin_* "$PKG" "$OUT/ABA-macOS.pkg" "$OUT/SHA256SUMS-macos.txt" "$OUT/SHA256SUMS-macos.txt.sig")
+  files=("$OUT"/aba_${TAG}_darwin_* "$OUT"/aba-app_${TAG}_darwin_* "$PKG" "$OUT/ABA-macOS.pkg" "$OUT/SHA256SUMS-macos.txt" "$OUT/SHA256SUMS-macos.txt.sig")
   gh release upload "$TAG" "${files[@]}" --clobber
 fi
