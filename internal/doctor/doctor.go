@@ -55,6 +55,9 @@ func Run() []Result {
 
 	// Binary version vs installed.
 	self, _ := os.Executable()
+	if real, err := filepath.EvalSymlinks(self); err == nil {
+		self = real // `aba` on the PATH is a link to the installed one (macOS, Linux)
+	}
 	_, svcErr := os.Stat(paths.InstalledService())
 	if svcErr != nil {
 		add(Problem, "Program files", "missing "+paths.InstalledService()+": another antivirus may have quarantined it. Run ABA's setup again to repair", "aba install")
