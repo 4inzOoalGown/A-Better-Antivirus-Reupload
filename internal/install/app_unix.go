@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 )
@@ -114,6 +115,14 @@ func closeApps() {
 		return
 	}
 	exec.Command("/usr/bin/pkill", "-TERM", "-x", paths.AppExe).Run()
+	// It closes its window first (a few seconds at most); then it's ended.
+	for i := 0; i < 30; i++ {
+		if exec.Command("/usr/bin/pgrep", "-x", paths.AppExe).Run() != nil {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	exec.Command("/usr/bin/pkill", "-KILL", "-x", paths.AppExe).Run()
 }
 
 var spareApp bool
