@@ -37,6 +37,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/recorder"
 	"github.com/vulnix0x4/a-better-antivirus/internal/session"
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
+	"github.com/vulnix0x4/a-better-antivirus/internal/undo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/watchdog"
 )
 
@@ -144,6 +145,9 @@ func (s *server) reload() error {
 	s.netShield(cfg)
 	s.baitsChanged(st)
 	s.syncRecorder(st)
+	if undo.Sys().Supported() == nil {
+		s.undoNoticeOff(cfg) // (at once: also before the first look after a start)
+	}
 	select { // ransomware undo looks again (settings changed)
 	case s.undoKick <- struct{}{}:
 	default:
