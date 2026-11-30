@@ -245,7 +245,17 @@ func Disengage() (bool, error) {
 			return true, errors.New("configd still has NetShield's resolver")
 		}
 	}
+	if removed {
+		flushCache()
+	}
 	return removed, nil
+}
+
+// flushCache empties the system's DNS cache (blocked names' "nowhere"
+// answers would otherwise stay up to a minute), as Apple says to.
+func flushCache() {
+	exec.Command("/usr/bin/dscacheutil", "-flushcache").Run()
+	exec.Command("/usr/bin/killall", "-HUP", "mDNSResponder").Run()
 }
 
 func scutilRun(script string) (string, error) {
