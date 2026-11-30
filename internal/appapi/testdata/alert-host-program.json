@@ -98,7 +98,7 @@
     "Crypto: move funds to a NEW wallet created on a clean device. Treat every seed phrase this PC has ever seen as burned.",
     "Turn on 2FA with an authenticator app (not SMS) for important accounts.",
     "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.",
-    "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/b7d2a3cbe6e2b6bd8d6fc1e5f1bd5a8b2d4e04ba1a02e7c5b0b7d22d6f3f3a10"
+    "Look the DLL it ran up on VirusTotal from another device: https://www.virustotal.com/gui/file/4f1c0e5b2a9d8c7b6a5f4e3d2c1b0a99887766554433221100ffeeddccbbaa99"
   ],
   "todo": {
     "urgent": true,
@@ -134,8 +134,8 @@
         "done": false
       },
       {
-        "id": "0c5d4644152c",
-        "text": "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/b7d2a3cbe6e2b6bd8d6fc1e5f1bd5a8b2d4e04ba1a02e7c5b0b7d22d6f3f3a10",
+        "id": "1237b4532691",
+        "text": "Look the DLL it ran up on VirusTotal from another device: https://www.virustotal.com/gui/file/4f1c0e5b2a9d8c7b6a5f4e3d2c1b0a99887766554433221100ffeeddccbbaa99",
         "done": false
       }
     ],
