@@ -66,3 +66,13 @@ func TestSoftwareGL(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowSize(t *testing.T) {
+	for _, c := range []struct{ sw, sh, w, h int }{
+		{1920, 1080, 0, 0}, {2560, 1440, 0, 0}, {1440, 900, 1392, 780}, {1024, 768, 976, 648}, {800, 600, 960, 600}, {0, 0, 0, 0},
+	} {
+		if w, h := windowSize(c.sw, c.sh); w != c.w || h != c.h {
+			t.Errorf("%dx%d: %dx%d, want %dx%d", c.sw, c.sh, w, h, c.w, c.h)
+		}
+	}
+}

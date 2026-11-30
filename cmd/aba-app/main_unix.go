@@ -195,8 +195,11 @@ func (a *App) run() int {
 		Title:     "ABA",
 		Width:     1440,
 		Height:    900,
-		MinWidth:  1100,
-		MinHeight: 720,
+		// Smaller than on Windows: a 13-inch Mac at its default resolution
+		// has 1440x900 points, minus the menu bar and the Dock. The page
+		// scales itself to whatever the window is (app.js layout).
+		MinWidth:  960,
+		MinHeight: 600,
 		// Linux: the page draws its own title bar and buttons, as on
 		// Windows. macOS: the usual traffic lights over the page (it leaves
 		// room for them, data-os="darwin").
@@ -279,9 +282,45 @@ func (a *App) startup(ctx context.Context) {
 			a.fatal(err) // fail closed: nothing shown unguarded
 			return
 		}
+		fitScreen(ctx)
 		runtime.WindowShow(ctx)
 		a.markShown()
 	}()
+}
+
+// fitScreen makes the window fit the screen it's on (less room for the
+// menu bar, the Dock or a panel), centred, when 1440x900 doesn't.
+func fitScreen(ctx context.Context) {
+	screens, err := runtime.ScreenGetAll(ctx)
+	if err != nil || len(screens) == 0 {
+		return
+	}
+	s := screens[0]
+	for _, sc := range screens {
+		if sc.IsCurrent {
+			s = sc
+			break
+		}
+	}
+	w, h := windowSize(s.Size.Width, s.Size.Height)
+	trace("screen %dx%d: window %dx%d", s.Size.Width, s.Size.Height, w, h)
+	if w > 0 && h > 0 {
+		runtime.WindowSetSize(ctx, w, h)
+		runtime.WindowCenter(ctx)
+	}
+}
+
+// windowSize is the window for a screen of sw x sh: 1440x900 where that
+// fits, else what does (0, 0: leave it as it is).
+func windowSize(sw, sh int) (int, int) {
+	if sw <= 0 || sh <= 0 {
+		return 0, 0
+	}
+	w, h := min(1440, sw-48), min(900, sh-120)
+	if w == 1440 && h == 900 {
+		return 0, 0
+	}
+	return max(w, 960), max(h, 600)
 }
 
 // markShown tells the service, which opened this app for an alert, that the
