@@ -4,6 +4,9 @@ import (
 	"os"
 	"slices"
 	"time"
+
+	"github.com/vulnix0x4/a-better-antivirus/internal/appapi"
+	"github.com/vulnix0x4/a-better-antivirus/internal/whatsnew"
 )
 
 // The welcome tour comes up by itself once per install: until a marker in
@@ -35,4 +38,27 @@ func stillOwed(owed, page []string) []string {
 		}
 	}
 	return out
+}
+
+// whatsNewFor is what the "What's new" card shows (package whatsnew), and
+// what to count as seen without showing it. Never while the welcome tour is
+// owed: the tour shows the app as it is (and once it's done, everything up
+// to now counts as seen: see seenAll).
+func whatsNewFor(version string, welcome bool, st whatsnew.State, ns *appapi.NetShieldView) (show []whatsnew.Item, pass []string) {
+	if welcome {
+		return []whatsnew.Item{}, nil
+	}
+	return whatsnew.Due(version, st, whatsnew.Facts{NetShield: netShieldFacts(ns)})
+}
+
+// netShieldFacts is NetShield as the Settings screen sees it (nil: unknown).
+func netShieldFacts(v *appapi.NetShieldView) *whatsnew.NetShieldFacts {
+	if v == nil {
+		return nil
+	}
+	f := &whatsnew.NetShieldFacts{Supported: v.Supported, On: v.On}
+	for _, l := range v.Lists {
+		f.Lists = append(f.Lists, whatsnew.Choice{ID: l.ID, Label: l.Label, On: l.On})
+	}
+	return f
 }

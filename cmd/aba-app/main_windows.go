@@ -55,10 +55,12 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"golang.org/x/sys/windows"
 
+	"github.com/vulnix0x4/a-better-antivirus/internal/appapi"
 	"github.com/vulnix0x4/a-better-antivirus/internal/appsec"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/sysenv"
 	"github.com/vulnix0x4/a-better-antivirus/internal/tour"
+	"github.com/vulnix0x4/a-better-antivirus/internal/whatsnew"
 )
 
 var version = "dev"
@@ -395,16 +397,34 @@ type Info struct {
 	// Tour is what the install left for the tour to ask (package tour's
 	// items), until it's finished (SetupDone). Home nudges while there is.
 	Tour []string `json:"tour"`
+	// WhatsNew is the "What's new" card's items (package whatsnew): what
+	// an update brought that this PC hasn't been shown. Never with the
+	// welcome tour. WhatsNewSeen says they were shown.
+	WhatsNew []whatsnew.Item `json:"whatsNew"`
 }
 
 func (p *API) Info() Info {
 	a := p.a
 	a.guard.wait(15 * time.Second)
 	in := Info{Mode: a.mode, Elevated: a.elevated, Version: a.version, Alert: a.alert,
-		Runtime: filepath.Base(a.runtimeDir), Guard: a.guard.status(), Selftest: a.selftest, Probe: a.probe, Tour: []string{}}
+		Runtime: filepath.Base(a.runtimeDir), Guard: a.guard.status(), Selftest: a.selftest, Probe: a.probe, Tour: []string{},
+		WhatsNew: []whatsnew.Item{}}
 	if a.mode == "full" && !a.selftest && !a.probe {
 		if left := tour.Left(); len(left) > 0 {
 			in.Tour, in.Welcome = left, !welcomed()
+		}
+		var ns *appapi.NetShieldView
+		if s, err := p.source(); err == nil {
+			if st := s.Settings(); st != nil {
+				ns = &st.NetShield
+			}
+		}
+		var pass []string
+		in.WhatsNew, pass = whatsNewFor(a.version, in.Welcome, whatsnew.Load(), ns)
+		// (what doesn't apply here, such as NetShield when it's on already,
+		// isn't news later either)
+		if err := whatsnew.MarkSeen(pass); err != nil {
+			trace("what's new: %v", err)
 		}
 	}
 	return in

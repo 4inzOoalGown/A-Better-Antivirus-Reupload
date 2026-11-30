@@ -41,6 +41,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
 	"github.com/vulnix0x4/a-better-antivirus/internal/sysenv"
 	"github.com/vulnix0x4/a-better-antivirus/internal/watchdog"
+	"github.com/vulnix0x4/a-better-antivirus/internal/whatsnew"
 )
 
 // Options chosen in the wizard (or flags).
@@ -308,7 +309,11 @@ func Steps(o Options) []Step {
 	steps = append(steps, appSteps(o.Version)...)
 	if o.Tour != nil {
 		left := *o.Tour
+		version := o.Version
 		steps = append(steps, Step{Name: "Optional extras", Soft: true, Run: func() (string, error) {
+			// A first install: the app's "What's new" card has nothing new
+			// to tell (the welcome tour shows the app as it is).
+			whatsnew.MarkFresh(version)
 			return leaveTour(left)
 		}})
 	}
@@ -879,7 +884,7 @@ func UninstallSteps(purge bool) []Step {
 				return "everything deleted", err
 			}
 			for _, f := range []string{paths.ConfigFile(), paths.StateFile(), paths.SecretsFile(), paths.TestFile(), paths.ClipboardTestFile(), paths.PublicStatusFile(),
-				paths.AppWelcomedFile(), paths.TourFile()} { // (a new install has its welcome tour again)
+				paths.AppWelcomedFile(), paths.TourFile(), paths.WhatsNewFile()} { // (a new install has its welcome tour again)
 				os.Remove(f)
 			}
 			return "kept alert history in " + paths.DataDir(), nil
