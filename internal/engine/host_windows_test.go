@@ -256,9 +256,9 @@ func TestTheBrowserYoureUsingFreezesWhatPutItsCodeIn(t *testing.T) {
 
 // The program that put its code in started the browser too (a launcher keeps
 // a full handle to what it starts), and runs elevated (stealers elevate, so
-// the browser counts as yours): it's frozen with what else it started, but
-// never the browser, any of its processes, or another process running the
-// browser's program.
+// the browser counts as yours): it's frozen with what else it started,
+// never the browser you're using or any process of it. Another copy of the
+// browser's program it started (not part of your browser) is frozen with it.
 func TestInjectorThatStartedTheBrowserNeverFreezesIt(t *testing.T) {
 	e, f, bait, b := browserUser(t, "balanced", 900, ghostExe, nil)
 	f.visible[1000] = true
@@ -272,16 +272,16 @@ func TestInjectorThatStartedTheBrowserNeverFreezesIt(t *testing.T) {
 		t.Fatalf("alert %+v (starter %d)", a, b.Starter)
 	}
 	for _, p := range f.suspended {
-		if p == 1000 || p == 1001 || p == 1002 || p == 1500 {
+		if p == 1000 || p == 1001 || p == 1002 {
 			t.Fatalf("the browser was frozen: %v", f.suspended)
 		}
 	}
-	if !hasP(f.suspended, 900) || !hasP(f.suspended, 905) || alerts.InjectorNames(a) == nil {
+	if !hasP(f.suspended, 900) || !hasP(f.suspended, 905) || !hasP(f.suspended, 1500) || alerts.InjectorNames(a) == nil {
 		t.Fatalf("the elevated injector and its helper weren't frozen: %v, actions %+v", f.suspended, a.Actions)
 	}
 	for _, x := range f.state.Frozen {
-		if x.Image == chromeExe {
-			t.Fatalf("Chrome on the frozen list (kill would end it): %+v", f.state.Frozen)
+		if x.PID == 1000 || x.PID == 1001 || x.PID == 1002 {
+			t.Fatalf("the browser you're using on the frozen list (kill would end it): %+v", f.state.Frozen)
 		}
 	}
 }
@@ -356,7 +356,7 @@ func TestASecondCopyOfTheBrowserIsAnInjector(t *testing.T) {
 	}
 	inj := strings.Join(alerts.InjectorNames(a), "|")
 	why := strings.Join(a.Verdict.Reasons, "\n")
-	if !strings.Contains(inj, "chrome.exe (pid 2000)") || !strings.Contains(inj, "ghost.exe (pid 900), which started it") || !strings.Contains(why, "a second copy of Chrome, not part of the one you're using, started by ghost.exe") {
+	if !strings.Contains(inj, "chrome.exe (pid 2000)") || !strings.Contains(inj, "ghost.exe (pid 900) that started it") || !strings.Contains(why, "a second copy of Chrome, not part of the one you're using, started by ghost.exe") {
 		t.Fatalf("injectors %q\nreasons:\n%s", inj, why)
 	}
 	if got := strings.Join(f.blocked, "|"); got != chromeExe+"|"+ghostExe {
