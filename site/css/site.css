@@ -94,7 +94,7 @@ b, strong { font-weight: 600; color: var(--ink); }
 .lang summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; border-radius: 10px; color: var(--ink-2); font-size: 14px; font-weight: 600; letter-spacing: .02em; cursor: pointer; border: 1px solid var(--line); }
 .lang summary::-webkit-details-marker { display: none; }
 .lang summary:hover, .lang[open] summary { color: var(--ink); border-color: var(--line-2); }
-.lang summary svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.lang summary svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
 .lang ul { position: absolute; right: 0; top: calc(100% + 8px); list-style: none; margin: 0; padding: 6px; min-width: 210px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: 0 18px 40px rgba(0, 0, 0, .55); z-index: 30; }
 .lang ul a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--ink-2); text-decoration: none; font-size: 15px; }
 .lang ul a:hover { background: rgba(238, 241, 236, .06); color: var(--ink); }
@@ -102,6 +102,8 @@ b, strong { font-weight: 600; color: var(--ink); }
 .lang ul a[aria-current]::after { content: ""; width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--green); }
 .top-row .btn { margin-left: 0; }
 @media (max-width: 760px) { .lang { margin-left: auto; } }
+@media (max-width: 480px) { .top-row { gap: 10px; } .brand { gap: 8px; } .brand span { white-space: nowrap; font-size: 15px; } .lang summary { padding: 0 9px; gap: 0; } .lang summary svg { display: none; } .top-row .btn-sm { padding-left: 12px; padding-right: 12px; } }
+@media (max-width: 400px) { .top .brand span { display: none; } } /* (the logo stays; the link says its name) */
 
 /* "This page is also in …": shown by site.js on the English page to a visitor whose browser prefers a language the site has */
 .lang-hint { background: var(--panel-2); border-bottom: 1px solid var(--line); font-size: 15px; }
