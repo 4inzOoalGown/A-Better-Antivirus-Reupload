@@ -12,6 +12,8 @@ import (
 	"net/netip"
 	"slices"
 	"sort"
+	"strings"
+	"sync/atomic"
 )
 
 // resolvedLink is one network as systemd-resolved sees it (Linux).
@@ -176,4 +178,55 @@ func internetInterface() int32 {
 		}
 	}
 	return 0
+}
+
+// MaxRouteTLDs is how many top-level domains NetShield's Linux setting may
+// name (RouteTLDs): systemd-resolved takes at most 256 domains for the
+// whole system (1024 from systemd 258), "~." and any of the system's own
+// included.
+const MaxRouteTLDs = 240
+
+var routeTLDs atomic.Pointer[[]string]
+
+// SetRouteTLDs sets the top-level domains NetShield names as its own while a
+// network claims every name (Linux; RouteTLDs).
+func SetRouteTLDs(t []string) {
+	t = slices.Clone(t)
+	if len(t) > MaxRouteTLDs {
+		t = t[:MaxRouteTLDs]
+	}
+	routeTLDs.Store(&t)
+}
+
+func currentRouteTLDs() []string {
+	if p := routeTLDs.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+// resolvedDropIn is NetShield's resolved.conf drop-in. claimed: a network
+// claims every name ("~."): then NetShield's setting also names the
+// top-level domains of its lists, each a longer match than the network's
+// "~.", so resolved asks only NetShield about names under them (and
+// NetShield asks that network's servers). Without them resolved asks both
+// at once and takes the first answer: the VPN's, from its cache, after the
+// first lookup (systemd 262, Fedora 45, NetworkManager's WireGuard), which
+// undid every block. A network's own domains ("corp.example.com") are
+// longer still, and keep going straight to its servers.
+func resolvedDropIn(claimed bool, tlds []string) string {
+	s := "# A Better Antivirus: NetShield. Sends DNS lookups to ABA's filter on this\n" +
+		"# computer, which asks this computer's own DNS servers. Removed whenever ABA's\n" +
+		"# service stops, by `aba netshield off`, `aba uninstall`, and every restart.\n" +
+		"# The empty DNS= first: a DNS server set for the whole system (resolved.conf)\n" +
+		"# would otherwise come before ABA's. NetShield asks it instead.\n"
+	if claimed && len(tlds) > 0 {
+		s += "# A network (a VPN) claims every name now: the top-level domains of NetShield's\n" +
+			"# lists are named too, so lookups under them come here only (and go on to it).\n"
+	}
+	s += "[Resolve]\nDNS=\nDNS=" + Addr + "\nDomains=~.\n"
+	if claimed && len(tlds) > 0 {
+		s += "Domains=~" + strings.Join(tlds, " ~") + "\n"
+	}
+	return s
 }

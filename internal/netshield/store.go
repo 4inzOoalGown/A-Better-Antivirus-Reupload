@@ -46,7 +46,13 @@ type SourceState struct {
 	SHA256    string    `json:"sha256,omitempty"`  // of the list as downloaded
 	LastTry   time.Time `json:"lastTry,omitempty"`
 	LastError string    `json:"lastError,omitempty"` // why the last try's copy wasn't taken ("" if it was)
+	// TLDs: its most common top-level domains (at most keepTLDs), with how
+	// many names are under each (RouteTLDs).
+	TLDs map[string]int `json:"tlds,omitempty"`
 }
+
+// keepTLDs is how many top-level domains a source's state keeps.
+const keepTLDs = 300
 
 // Index is IndexFile.
 type Index struct {
@@ -289,6 +295,11 @@ func Due(st SourceState, now time.Time) bool {
 		// None yet: try often (every 10 minutes), the PC may be offline.
 		return st.LastTry.IsZero() || now.Sub(st.LastTry) > 10*time.Minute
 	}
+	if st.TLDs == nil && now.Sub(st.LastTry) > time.Hour {
+		// A copy from before ABA kept its top-level domains: fetched again
+		// (once; and not more than every hour while that fails).
+		return true
+	}
 	if now.Sub(st.Fetched) < RefreshEvery {
 		return false
 	}
@@ -331,6 +342,7 @@ func Update(ctx context.Context, ids []string, force bool, logf func(string, ...
 			changed++
 		}
 		st.Count, st.Version, st.Fetched, st.From, st.SHA256, st.LastError = len(f.List.Hashes), f.List.Version, st.LastTry, f.From, f.SHA256, ""
+		st.TLDs = topTLDs(f.List.TLDs, keepTLDs)
 		ix.Sources[src.ID] = st
 		if logf != nil {
 			logf("netshield: %s: %d names from %s (%s)", src.Name, st.Count, f.From, st.Version)
@@ -371,4 +383,61 @@ func LoadSet(ids []string) (*Set, []string) {
 		}
 	}
 	return Build(lists), missing
+}
+
+// topTLDs is the n top-level domains of counts with the most names.
+func topTLDs(counts map[string]int, n int) map[string]int {
+	type tc struct {
+		tld string
+		n   int
+	}
+	var all []tc
+	for t, c := range counts {
+		all = append(all, tc{t, c})
+	}
+	slices.SortFunc(all, func(a, b tc) int {
+		if a.n != b.n {
+			return b.n - a.n
+		}
+		return strings.Compare(a.tld, b.tld)
+	})
+	out := map[string]int{}
+	for i, x := range all {
+		if i >= n {
+			break
+		}
+		out[x.tld] = x.n
+	}
+	return out
+}
+
+// neverRouteTLDs are never routing domains of NetShield's (RouteTLDs):
+// names a system resolves by itself or on the local network.
+var neverRouteTLDs = map[string]bool{"local": true, "arpa": true, "localhost": true, "lan": true, "home": true,
+	"internal": true, "test": true, "invalid": true, "example": true, "onion": true, "localdomain": true, "corp": true}
+
+// RouteTLDs is the n top-level domains with the most blocked names in the
+// lists of the categories ids, sorted. On Linux, while a network (a
+// full-tunnel VPN) claims every name for its own DNS server, NetShield's
+// setting names these as its own: more specific than the VPN's "every
+// name", so systemd-resolved asks only NetShield about names under them,
+// not the VPN's server as well (whose answer, cached, would win over
+// NetShield's block).
+func RouteTLDs(ids []string, n int) []string {
+	ix := LoadIndex()
+	sum := map[string]int{}
+	for _, src := range Sources(ids) {
+		for t, c := range ix.Sources[src.ID].TLDs {
+			if ValidName("x."+t) && !neverRouteTLDs[t] {
+				sum[t] += c
+			}
+		}
+	}
+	top := topTLDs(sum, n)
+	out := make([]string, 0, len(top))
+	for t := range top {
+		out = append(out, t)
+	}
+	slices.Sort(out)
+	return out
 }
