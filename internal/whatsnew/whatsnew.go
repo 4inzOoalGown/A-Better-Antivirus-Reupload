@@ -136,7 +136,7 @@ var Items = []Item{
 		ID: "undo", Since: "v0.10.3", Icon: "history", Color: "ice", When: WhenUndoOff,
 		Kicker: "New: ransomware undo", Title: "Get your files back after ransomware",
 		Text: "Every few hours, ABA has the system keep a copy of your disk. If ABA ever stops ransomware, it shows which of your files the attack changed and puts them back as they were. It uses disk space, so it stays off unless you turn it on.",
-		Note: "At most 10% of the disk, copies kept a few days; change it in Settings › Ransomware undo.",
+		Note: "At most 10% of the disk, copies kept a few days; change it in Settings › Undo.",
 		Action: &Action{Kind: "undo", Arg: "on", Label: "Turn on", Done: "Ransomware undo is on: the first copy is being taken."},
 	},
 }

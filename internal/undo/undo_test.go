@@ -92,6 +92,11 @@ func TestPrune(t *testing.T) {
 	if len(drops) != 3 || drops[0].Copy.ID != "A" {
 		t.Fatalf("over the count: %+v", drops)
 	}
+	// Made while the clock was days ahead: let go.
+	drops = Prune(p, []config.UndoCopy{cp("future", t0.Add(30*time.Hour)), cp("now", t0)}, "C", Space{}, t0)
+	if len(drops) != 1 || drops[0].Copy.ID != "future" {
+		t.Fatalf("future: %+v", drops)
+	}
 }
 
 func TestHold(t *testing.T) {

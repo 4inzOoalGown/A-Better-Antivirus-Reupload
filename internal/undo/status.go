@@ -102,8 +102,9 @@ func StatusFrom(sys Supporter, cfg *config.Config, st *config.State, now time.Ti
 	if s.Problem == "" && s.LastSkip != "" {
 		s.Warn = "the last copy was skipped: " + s.LastSkip
 	}
-	if s.Problem == "" && len(s.Vanished) > 0 && MaxKeep == 0 {
-		s.Problem = "some of ABA's copies were deleted by something else"
+	if s.Problem == "" && s.Warn == "" && len(s.Vanished) > 0 && MaxKeep == 0 {
+		// (the alert said so when it happened)
+		s.Warn = "some of ABA's copies were deleted by something else"
 	}
 	return s
 }
