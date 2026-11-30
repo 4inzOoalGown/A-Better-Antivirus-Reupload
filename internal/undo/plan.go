@@ -47,6 +47,10 @@ func (m Meta) born() time.Time {
 	return m.changed()
 }
 
+// junk: the system's own notes about a folder (Finder's view settings,
+// Explorer's thumbnails and folder settings): never part of a restore.
+var junk = map[string]bool{".ds_store": true, "thumbs.db": true, "desktop.ini": true, "icon\r": true, ".localized": true}
+
 // Kinds of plan item.
 const (
 	KindDamaged = "damaged" // changed while it ran: restored, the damaged one kept renamed
@@ -303,7 +307,7 @@ func (pl *planner) walk(live, copyDir string, liveThere, folderChanged bool) {
 		if inCopy {
 			cpath = filepath.Join(copyDir, c.Name)
 		}
-		if pl.in.Skip(path) || pl.in.Bait(path) || (isLive && l.ID != "" && pl.in.BaitIDs[l.ID]) || (inCopy && c.ID != "" && pl.in.BaitIDs[c.ID]) {
+		if junk[strings.ToLower(name)] || pl.in.Skip(path) || pl.in.Bait(path) || (isLive && l.ID != "" && pl.in.BaitIDs[l.ID]) || (inCopy && c.ID != "" && pl.in.BaitIDs[c.ID]) {
 			continue
 		}
 		switch {

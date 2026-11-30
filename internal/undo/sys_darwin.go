@@ -189,6 +189,7 @@ func (r *macReader) Close() error {
 	}
 	if err == nil {
 		os.Remove(r.dir)
+		os.Remove(filepath.Dir(r.dir)) // (only if empty)
 	}
 	return err
 }
