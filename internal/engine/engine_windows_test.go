@@ -57,8 +57,9 @@ type fakeOps struct {
 	onVisible func()
 	asked     int // window checks
 	// holders: who holds a handle that could put code into each process
-	holders map[uint32][]procinfo.Holder
-	logf    func(format string, a ...any)
+	holders  map[uint32][]procinfo.Holder
+	children map[uint32][]uint32 // pid -> the processes it started (SuspendTreeSparing)
+	logf     func(format string, a ...any)
 }
 
 func newFake() *fakeOps {
@@ -151,7 +152,34 @@ func (f *fakeOps) Browser(pid uint32, image string) (*procinfo.BrowserInstance, 
 	return nil, procinfo.ErrGone
 }
 
-func (f *fakeOps) HandleHolders(pid uint32) []procinfo.Holder { return f.holders[pid] }
+func (f *fakeOps) HandleHolders(pids []uint32) []procinfo.Holder {
+	var out []procinfo.Holder
+	for _, p := range pids {
+		for _, h := range f.holders[p] {
+			h.Target = p
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// SuspendTreeSparing walks the real-looking tree in f.children (root, then
+// what it started, and so on), freezing what spare doesn't keep.
+func (f *fakeOps) SuspendTreeSparing(root uint32, spare func(pid uint32, image string) bool) []uint32 {
+	var out []uint32
+	var walk func(p uint32)
+	walk = func(p uint32) {
+		if !f.gone[p] && !spare(p, f.images[p]) {
+			f.suspended = append(f.suspended, p)
+			out = append(out, p)
+		}
+		for _, c := range f.children[p] {
+			walk(c)
+		}
+	}
+	walk(root)
+	return out
+}
 
 func (f *fakeOps) VisibleWindow(pids []uint32) (bool, bool) {
 	f.asked++

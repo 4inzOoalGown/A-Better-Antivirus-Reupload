@@ -48,11 +48,27 @@ func CaseFrom(a *alerts.Alert, cfg *config.Config, st *config.State) (Case, erro
 		}
 	}
 	planted := map[string]bool{}
+	if a.Verdict.KeepRunning {
+		// The browser you're using is never looked into: what's frozen for
+		// such an alert is the program that put its code in, and that's
+		// what this autopsy is about.
+		c.PID, c.Image, c.Tree, c.Conns, c.Blocked = 0, "", nil, nil, false
+		if len(a.Baits) > 0 {
+			c.Hijacked = a.Baits[0].ID
+		}
+		c.HijackedName = alerts.BrowserName(a.ExeName())
+	}
 	if st != nil {
 		for _, f := range st.Frozen {
 			if f.AlertID == a.ID && procinfo.Alive(f.PID, f.CreateTime) {
 				c.Frozen = append(c.Frozen, f.PID)
+				if c.PID == 0 {
+					c.PID, c.Image = f.PID, f.Image
+				}
 			}
+		}
+		for _, b := range st.Blocked {
+			c.Blocked = c.Blocked || (a.Verdict.KeepRunning && b.AlertID == a.ID && b.Path == c.Image)
 		}
 		for id, bs := range st.Baits {
 			if bs.Status != "retired" {
@@ -62,6 +78,9 @@ func CaseFrom(a *alerts.Alert, cfg *config.Config, st *config.State) (Case, erro
 				c.BaitFiles[f.Path] = bs.Name
 			}
 		}
+	}
+	if c.PID == 0 {
+		return Case{}, errors.New("nothing frozen for this alert is left to look into")
 	}
 	if cfg != nil {
 		c.User = cfg.User

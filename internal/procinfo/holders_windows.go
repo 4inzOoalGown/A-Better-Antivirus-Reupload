@@ -7,59 +7,82 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Access rights to a process that let the holder put code into it and run
-// it: write its memory, or start a thread in it.
-const InjectAccess = windows.PROCESS_VM_WRITE | windows.PROCESS_CREATE_THREAD
+// InjectAccess are the access rights to a process that let the holder put
+// code into it: write its memory, map a section into it or change its
+// memory's protection (VM_OPERATION), or start a thread in it.
+const InjectAccess = windows.PROCESS_VM_WRITE | windows.PROCESS_VM_OPERATION | windows.PROCESS_CREATE_THREAD
 
 // Holder is another process holding a handle to a process.
 type Holder struct {
 	PID    uint32
-	Access uint32 // the rights its handles grant, together
+	Target uint32 // the process it holds the handle to
+	Access uint32 // the rights its handles to Target grant, together
 }
 
-// HandleHolders lists the other processes holding a handle to process pid
-// that grants any of the rights in mask (InjectAccess: the ones that could
-// have put code into it). The process itself isn't listed. Windows keeps one
+// HandleHolders lists the other processes holding a handle to any of the
+// processes targets that grants any of the rights in mask (InjectAccess: the
+// ones that could have put code into it), in one read of the system's handle
+// table. A target holding a handle to itself and ABA aren't listed. Windows keeps one
 // kernel object per process, so ABA finds it by opening a handle of its own
 // and looks for every other handle to the same object.
-func HandleHolders(pid uint32, mask uint32) ([]Holder, error) { return holders(pid, mask, true) }
+//
+// It's best effort: a holder that has already closed its handle, or holds
+// only a handle to one of the target's threads, isn't seen.
+func HandleHolders(targets []uint32, mask uint32) ([]Holder, error) {
+	return holders(targets, mask, true)
+}
 
 // holders is HandleHolders; skipSelf leaves this process's own handles out.
-func holders(pid uint32, mask uint32, skipSelf bool) ([]Holder, error) {
-	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-	if err != nil {
-		return nil, err
-	}
-	defer windows.CloseHandle(h)
+func holders(targets []uint32, mask uint32, skipSelf bool) ([]Holder, error) {
 	self := uint32(os.Getpid())
+	mine := map[uintptr]uint32{} // our handle value -> target
+	isTarget := map[uint32]bool{}
+	for _, t := range targets {
+		if isTarget[t] {
+			continue
+		}
+		h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, t)
+		if err != nil {
+			continue // exited, or not ours to look at
+		}
+		defer windows.CloseHandle(h)
+		mine[uintptr(h)] = t
+		isTarget[t] = true
+	}
+	if len(mine) == 0 {
+		return nil, errors.New("none of the processes could be opened")
+	}
 	all, err := systemHandles(nil)
 	if err != nil {
 		return nil, err
 	}
-	var obj uintptr
+	objs := map[uintptr]uint32{} // kernel object -> target
 	for i := range all {
-		if uint32(all[i].UniqueProcessID) == self && all[i].HandleValue == uintptr(h) { // (only rights to look: never a match below)
-			obj = all[i].Object
-			break
+		if uint32(all[i].UniqueProcessID) == self {
+			if t, ok := mine[all[i].HandleValue]; ok { // (only rights to look: never a match below)
+				objs[all[i].Object] = t
+			}
 		}
 	}
-	if obj == 0 {
-		return nil, errors.New("the process's own entry isn't in the handle list")
+	if len(objs) == 0 {
+		return nil, errors.New("the processes' own entries aren't in the handle list")
 	}
 	var out []Holder
-	at := map[uint32]int{}
+	at := map[[2]uint32]int{}
 	for i := range all {
 		e := &all[i]
+		t, ok := objs[e.Object]
 		holder := uint32(e.UniqueProcessID)
-		if e.Object != obj || (skipSelf && holder == self) || holder == pid || e.GrantedAccess&mask == 0 {
+		if !ok || (skipSelf && holder == self) || holder == t || e.GrantedAccess&mask == 0 {
 			continue
 		}
-		if j, ok := at[holder]; ok {
+		k := [2]uint32{holder, t}
+		if j, ok := at[k]; ok {
 			out[j].Access |= e.GrantedAccess
 			continue
 		}
-		at[holder] = len(out)
-		out = append(out, Holder{PID: holder, Access: e.GrantedAccess})
+		at[k] = len(out)
+		out = append(out, Holder{PID: holder, Target: t, Access: e.GrantedAccess})
 	}
 	return out, nil
 }

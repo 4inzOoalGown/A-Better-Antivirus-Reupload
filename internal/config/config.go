@@ -69,6 +69,11 @@ const StarterBlocked = "what started it: "
 // running).
 const InjectorFrozen = "the program that put its code in: "
 
+// AlsoBlocked starts the detail of a block-program action that cut off other
+// programs besides the one the alert is about (the program that put its code
+// into the browser you're using, the others in a split-up sweep).
+const AlsoBlocked = "also: "
+
 func (a Action) Describe() string {
 	switch a {
 	case ActionFreeze:
@@ -485,6 +490,16 @@ func (a Action) Done(detail string) string {
 				names = append(names, p)
 			}
 			return "Cut the internet of what started it (" + strings.Join(names, ", ") + ")"
+		}
+		if rest, ok := strings.CutPrefix(detail, AlsoBlocked); ok {
+			var names []string
+			for _, p := range strings.Split(rest, ", ") {
+				if i := strings.LastIndexAny(p, `\/`); i >= 0 {
+					p = p[i+1:]
+				}
+				names = append(names, p)
+			}
+			return "Also cut the internet of " + strings.Join(names, ", ")
 		}
 		return "Cut its internet"
 	case ActionKill:
