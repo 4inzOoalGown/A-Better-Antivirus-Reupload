@@ -2,7 +2,7 @@
 // and "Take back"), the programs that touched a bait and could be trusted
 // (tick several, trust them: `aba learn`), learning mode at a glance, and a
 // rule of your own (`aba ignore add`).
-import { h, $, fill, ago, day, baseName } from '../dom.js';
+import { h, $, fill, ago, day, dayKind, baseName } from '../dom.js';
 import { tile, line, COLORS } from '../icons.js';
 import { enter, button, toast, dialog, confirmDialog, field, tick, toggle, said, words } from '../ui.js';
 import { t, tx, goT, goN, language } from '../i18n.js';
@@ -70,7 +70,7 @@ export function createTrusted(app) {
     const until = lm.until ? new Date(lm.until).toLocaleTimeString(language() === 'en' ? [] : language(), { hour: '2-digit', minute: '2-digit' }) : '';
     fill(learnCard, tile('eye', lm.on ? COLORS.ice : COLORS.dim, 't-lg', { live: true }),
       h('div', h('b', lm.on ? t('tr.learnOn') : t('tr.learnOff')),
-        h('p', lm.on ? (lm.until ? t('tr.learnUntil', { day: day(lm.until), time: until }) : t('tr.learnFor')) : t('tr.learnOffSub'))),
+        h('p', lm.on ? (lm.until ? t('tr.learnUntil', { kind: dayKind(lm.until), day: day(lm.until), time: until }) : t('tr.learnFor')) : t('tr.learnOffSub'))),
       h('button.lnk', { type: 'button', on: { click: () => app.go('settings', { tab: 'protection' }) } }, lm.on ? t('tr.change') : t('tr.turnOn'), line('chev')));
 
     // seen at the baits: tick several, trust them

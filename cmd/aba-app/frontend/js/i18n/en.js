@@ -523,7 +523,7 @@ export default {
  "tr.nothingSub": "When a program of yours touches a bait, “It’s mine” trusts it. Or tick it on the right once it shows up there.",
  "tr.learnOn": "Learning mode is on",
  "tr.learnOff": "Learning mode is off",
- "tr.learnUntil": "Until {day}, {time}: suspicious programs are noted here instead of stopped.",
+ "tr.learnUntil": "{kind, select, today {Until {time} today} other {Until {day}, {time}}}: suspicious programs are noted here instead of stopped.",
  "tr.learnFor": "For now, suspicious programs are noted here instead of stopped.",
  "tr.learnOffSub": "Programs that touch baits are stopped as usual.",
  "tr.change": "Change",
