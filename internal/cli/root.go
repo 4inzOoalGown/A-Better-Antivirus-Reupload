@@ -94,6 +94,7 @@ func newRoot() *cobra.Command {
 	root.AddCommand(clipGuardCmds()...)
 	root.AddCommand(minerCmds()...)
 	root.AddCommand(windowCheckCmds()...)
+	root.AddCommand(appCmds()...)
 	return root
 }
 
