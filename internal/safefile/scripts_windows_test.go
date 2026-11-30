@@ -42,10 +42,11 @@ func decoys() map[string]string {
 	}
 }
 
-// Diagnostic (see the log): does checking a file's signature through its
-// handle read the file it's open as, or open it again by name? An
-// unsigned file is opened, renamed away, and a signed one put at its old
-// name: "signed" from the handle means the checker went by the name.
+// Checking a file's signature through its handle reads the file it's open
+// as, never the file at its name now, for scripts too (PowerShell, Windows
+// Script Host: their checkers take the handle). An unsigned file is
+// opened, renamed away, and a signed one put at its old name: "signed"
+// from the handle would mean the checker went by the name.
 func TestVerifyHandleByName(t *testing.T) {
 	dir := t.TempDir()
 	for ext, decoy := range decoys() {
@@ -70,34 +71,8 @@ func TestVerifyHandleByName(t *testing.T) {
 		byName := r.Valid
 		t.Logf("%s: checked through the handle, the result is the %s (valid=%v signer=%q err=%q)", ext,
 			map[bool]string{true: "SIGNED DECOY AT ITS NAME: the checker reads by name", false: "file the handle has"}[byName], r.Valid, r.Signer, r.Error)
-		if byName && !scriptType(p) {
-			t.Errorf("%s is checked by name but isn't in scriptType", ext)
+		if byName {
+			t.Errorf("%s: the signature checker read the file at its name, not the handle", ext)
 		}
-	}
-}
-
-// Scripts are checked from ABA's own copy: a signed one still shows signed,
-// an unsigned one not.
-func TestLookScriptFromCopy(t *testing.T) {
-	scratch := t.TempDir()
-	for ext, decoy := range decoys() {
-		if decoy == "" || !scriptType("x"+ext) {
-			continue
-		}
-		f := Look(decoy, Options{MaxHash: 64 << 20, ScratchDir: scratch})
-		if f.Signature == nil || !f.Signature.Valid {
-			t.Errorf("%s %s: %+v", ext, decoy, f.Signature)
-		}
-		p := filepath.Join(t.TempDir(), "u"+ext)
-		write(t, p, "unsigned\r\n")
-		if f := Look(p, Options{MaxHash: 64 << 20, ScratchDir: scratch}); f.Signature == nil || f.Signature.Valid {
-			t.Errorf("unsigned %s: %+v", ext, f.Signature)
-		}
-		if f := Look(p, Options{MaxHash: 64 << 20}); f.Signature != nil {
-			t.Errorf("%s without a scratch folder was checked by name", ext)
-		}
-	}
-	if left, _ := os.ReadDir(scratch); len(left) != 0 {
-		t.Errorf("copies left behind: %v", left)
 	}
 }
