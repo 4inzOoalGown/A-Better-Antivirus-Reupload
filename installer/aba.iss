@@ -194,6 +194,8 @@ const
   // Where Windows keeps the state of Smart App Control and S mode (see
   // AppControlCheck).
   CIPolicyKey = 'SYSTEM\CurrentControlSet\Control\CI\Policy';
+  // A release's place after its betas (ParseVersion): above any beta number.
+  ReleaseRank = 1000000;
 
 var
   // What's on this PC already (worked out once, in InitializeSetup).
@@ -247,12 +249,15 @@ begin
   Result := OnlyChars(S, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_', 64);
 end;
 
-// ParseVersion reads vX.Y.Z (the only form releases use). Anything else, like
-// a development build, can't be compared.
-function ParseVersion(S: String; var A, B, C: Integer): Boolean;
+// ParseVersion reads vX.Y.Z or vX.Y.Z-beta.N (the only forms releases use),
+// numbers without leading zeros.
+// D is N for a beta and ReleaseRank for the release itself, so a beta comes
+// before its release (docs/beta.md). Anything else, like a development
+// build, can't be compared.
+function ParseVersion(S: String; var A, B, C, D: Integer): Boolean;
 var
   P, I, N: Integer;
-  Part: String;
+  Part, Pre: String;
   V: array[0..2] of Integer;
 begin
   Result := False;
@@ -260,6 +265,22 @@ begin
   if (Length(S) < 2) or (S[1] <> 'v') then
     Exit;
   Delete(S, 1, 1);
+  D := ReleaseRank;
+  P := Pos('-', S);
+  if P > 0 then begin
+    Pre := Copy(S, P + 1, Length(S));
+    S := Copy(S, 1, P - 1);
+    if Copy(Pre, 1, 5) <> 'beta.' then
+      Exit;
+    Delete(Pre, 1, 5);
+    if not OnlyChars(Pre, '0123456789', 6) then
+      Exit;
+    if Copy(Pre, 1, 1) = '0' then
+      Exit;
+    D := StrToIntDef(Pre, 0);
+    if D < 1 then
+      Exit;
+  end;
   for I := 0 to 2 do begin
     P := Pos('.', S);
     if I < 2 then begin
@@ -274,6 +295,8 @@ begin
     end;
     if not OnlyChars(Part, '0123456789', 6) then
       Exit;
+    if (Length(Part) > 1) and (Copy(Part, 1, 1) = '0') then
+      Exit;
     N := StrToIntDef(Part, -1);
     if N < 0 then
       Exit;
@@ -286,13 +309,13 @@ begin
 end;
 
 // CompareVersions: -1 if X is older than Y, 0 if the same, 1 if newer.
-// Comparable is False if either isn't a release version.
+// Comparable is False if either isn't a release or beta version.
 function CompareVersions(const X, Y: String; var Comparable: Boolean): Integer;
 var
-  A1, B1, C1, A2, B2, C2: Integer;
+  A1, B1, C1, D1, A2, B2, C2, D2: Integer;
 begin
   Result := 0;
-  Comparable := ParseVersion(X, A1, B1, C1) and ParseVersion(Y, A2, B2, C2);
+  Comparable := ParseVersion(X, A1, B1, C1, D1) and ParseVersion(Y, A2, B2, C2, D2);
   if not Comparable then
     Exit;
   if A1 <> A2 then begin
@@ -301,6 +324,8 @@ begin
     if B1 < B2 then Result := -1 else Result := 1;
   end else if C1 <> C2 then begin
     if C1 < C2 then Result := -1 else Result := 1;
+  end else if D1 <> D2 then begin
+    if D1 < D2 then Result := -1 else Result := 1;
   end;
 end;
 

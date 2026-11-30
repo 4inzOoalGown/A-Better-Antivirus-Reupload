@@ -106,6 +106,12 @@ func TestVersionGating(t *testing.T) {
 		// (what the pre-release itself had is in its seen list)
 		{"v0.10.3", "v0.10.3-rc1", []string{"app", "netshield"}},
 		{"v0.10.4", "v0.10.4-rc1", []string{}},
+		// betas (docs/beta.md): a beta shows its release's items; the release
+		// after it still shows what came after the first-install beta
+		{"v0.10.3-beta.1", "", []string{"app", "netshield"}},
+		{"v0.10.3-beta.2", "v0.10.3-beta.1", []string{"app", "netshield"}},
+		{"v0.10.3", "v0.10.3-beta.2", []string{"app", "netshield"}},
+		{"v0.11.0-beta.1", "v0.10.3", []string{}},
 	} {
 		show, _ := Due(tc.version, State{Base: tc.base}, nsOff)
 		if got := ids(show); !slices.Equal(got, tc.want) {
@@ -117,6 +123,9 @@ func TestVersionGating(t *testing.T) {
 	}
 	if hadAtStart("v0.10.3-rc1", "v0.10.3") || !hadAtStart("v0.10.3-rc2", "v0.10.3-rc1") || hadAtStart("v0.10.3-rc1", "v0.10.3-rc2") || !hadAtStart("v0.10.3", "v0.10.3-rc1") || !hadAtStart("v0.10.3-rc10", "v0.10.3-rc2") {
 		t.Error("pre-release compare")
+	}
+	if hadAtStart("v0.11.0-beta.1", "v0.11.0") || !hadAtStart("v0.11.0-beta.10", "v0.11.0-beta.2") || hadAtStart("v0.11.0-beta.2", "v0.11.0-beta.10") || !hadAtStart("v0.11.0", "v0.11.0-beta.3") {
+		t.Error("beta compare")
 	}
 	// A pre-release first install keeps its exact version.
 	p := filepath.Join(t.TempDir(), "w.json")

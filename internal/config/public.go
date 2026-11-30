@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
@@ -22,12 +23,16 @@ import (
 // respond: "alerts only" or "still learning" tells a stealer it can read
 // what it likes and will only be reported, not stopped.
 type Public struct {
-	Version       string        `json:"version"`
-	Heartbeat     time.Time     `json:"heartbeat"`
-	Health        []HealthItem  `json:"health,omitempty"`
-	Baits         int           `json:"baits"`        // active
-	BaitsHealthy  int           `json:"baitsHealthy"` // of those, healthy
-	AutoUpdate    bool          `json:"autoUpdate"`
+	Version      string       `json:"version"`
+	Heartbeat    time.Time    `json:"heartbeat"`
+	Health       []HealthItem `json:"health,omitempty"`
+	Baits        int          `json:"baits"`        // active
+	BaitsHealthy int          `json:"baitsHealthy"` // of those, healthy
+	AutoUpdate   bool         `json:"autoUpdate"`
+	// UpdateChannel is "stable" or "beta" (Config.UpdateChannel), so that
+	// `aba update --check` without admin rights checks the right one.
+	// Absent in files from services before the beta channel.
+	UpdateChannel string        `json:"updateChannel,omitempty"`
 	Update        *UpdateStatus `json:"update,omitempty"`
 	IsolatedSince *time.Time    `json:"isolatedSince,omitempty"`
 	Frozen        int           `json:"frozen"`
@@ -44,7 +49,10 @@ type Public struct {
 
 // MakePublic boils config and state down to what's safe to show.
 func MakePublic(cfg *Config, st *State, version string, alerts, open int) *Public {
-	p := &Public{Version: version, AutoUpdate: cfg.AutoUpdate, Alerts: alerts, OpenAlerts: open}
+	p := &Public{Version: version, AutoUpdate: cfg.AutoUpdate, UpdateChannel: "stable", Alerts: alerts, OpenAlerts: open}
+	if strings.EqualFold(strings.TrimSpace(cfg.UpdateChannel), "beta") {
+		p.UpdateChannel = "beta"
+	}
 	if st == nil {
 		return p
 	}
@@ -70,6 +78,9 @@ func MakePublic(cfg *Config, st *State, version string, alerts, open int) *Publi
 // survive; everything that was left out stays out (entries are blank).
 func (p *Public) View() (*Config, *State) {
 	cfg := &Config{AutoUpdate: p.AutoUpdate, Responses: map[Tier][]Action{}}
+	if p.UpdateChannel == "beta" {
+		cfg.UpdateChannel = "beta"
+	}
 	st := NewState()
 	st.Heartbeat, st.Health, st.Update, st.ServiceVersion = p.Heartbeat, p.Health, p.Update, p.Version
 	st.Frozen = make([]FrozenProcess, p.Frozen)

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+**Get new versions early (beta)**
+
+- **Opt in to betas:** the app's Settings → Updates → "Get new versions early (beta)", or `aba update channel beta`.
+  Off by default. A PC on the beta channel gets each new version a few days before everyone else, signed and checked
+  exactly like a release, and moves to the release when it's out. Back on stable (`aba update channel stable`), a PC
+  on a beta keeps it until a release at least as new is out: ABA never installs an older version.
+- Betas are tagged `vX.Y.Z-beta.N` and published by the same Release workflow as a GitHub pre-release, never as
+  "Latest", so the website's download links, `install.ps1` and `install.sh` keep handing out the release. The
+  workflow now refuses any other `v*` tag and checks how GitHub shows the result. Setup, the Windows file properties,
+  the macOS package and the `.deb`/`.rpm` all order a beta before its release. Details: docs/beta.md.
+
+**On GitHub**
+
+- New issue forms (bug, false positive, idea), a pull request template, an [FAQ](docs/FAQ.md) and
+  [How ABA compares](docs/comparison.md) (ABA next to Defender, other security tools and canary tokens).
+
 **Fixes from testing against real malware**
 
 - **"Alert only" now really only alerts.** Read back from its settings file, Alert only (and a custom setup with
