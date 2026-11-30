@@ -32,11 +32,13 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/classify"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/detect"
+	"github.com/vulnix0x4/a-better-antivirus/internal/hosted"
 	"github.com/vulnix0x4/a-better-antivirus/internal/origin"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
+	"github.com/vulnix0x4/a-better-antivirus/internal/safefile"
 )
 
 // Ops are the side effects the engine needs; the service provides real ones.
@@ -68,6 +70,20 @@ type Ops interface {
 	// SideLoaded looks for an unsigned DLL loaded from the program's own folder
 	// (a stealer riding inside a signed program) and returns its path.
 	SideLoaded(pid uint32, image string) (string, bool)
+	// Modules lists the files mapped into pid as its program and DLLs, as
+	// the system names them (nil where it doesn't say); complete is false
+	// when the list couldn't be finished (procinfo.Modules).
+	Modules(pid uint32) (files []string, complete bool)
+	// FileID is the file ID of path, reached without following a link
+	// (safefile.ID).
+	FileID(path string) (string, bool)
+	// Resolve works out, now looking for files (safely: package safefile),
+	// what host program image was told to run (see hosted.Machine).
+	Resolve(image, cmdline, cwd, userSID string) *hosted.Target
+	// Examine fingerprints a file and checks its signature without
+	// following links, waiting on another program or leaving this computer
+	// (safefile.Look). It may still take long: callers bound it.
+	Examine(path string, o safefile.Options) safefile.Facts
 	// Hold locks frozen processes so no other program can un-freeze them.
 	Hold(pids []uint32)
 	// Ancestors are the processes that started pid: parent first.
@@ -145,7 +161,11 @@ type Engine struct {
 	hostLocks map[string]*hostLock // one decision at a time per browser instance
 	roots     map[uint32][]uint32  // what the instant path is to freeze for an opener it decided on (see InstantRoots)
 	adoptWait time.Duration        // how long to give a browser that may be taking a fake profile as its own (see host.go)
-	takeWait  time.Duration        // the same, when it went to delete or overwrite the fake's files
+	// detailsWait bounds looking at what a caught program ran and loaded
+	// (afterAlert), stepWait each file looked at: a file it holds can
+	// only cost that much, never the autopsy or the kill after it.
+	detailsWait, stepWait time.Duration
+	takeWait              time.Duration // the same, when it went to delete or overwrite the fake's files
 }
 
 // mark notes that a process did something only evasion explains.
@@ -239,6 +259,7 @@ func New(ops Ops, selfPID uint32) *Engine {
 		seen: map[string]time.Time{}, touched: map[uint32]*sweep{}, wrecked: map[uint32]*sweep{}, sids: map[uint32]string{},
 		pending: map[uint32]chan struct{}{}, later: map[uint32][]alerts.BaitHit{}, eventFrozen: map[uint32]time.Time{}, marks: map[uint32]mark{},
 		hosts: map[uint32]hostSeen{}, hostLocks: map[string]*hostLock{}, roots: map[uint32][]uint32{}, adoptWait: adoptWait, takeWait: takeWait,
+		detailsWait: detailsWait, stepWait: stepWait,
 		ownDeletes: map[string]ownDel{}}
 }
 
@@ -1553,6 +1574,19 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		} else {
 			go e.autopsy(a, c, kill...)
 		}
+	} else if !test && a.Process != nil && (a.Process.Hosted != nil || droppedScript(a.Process) != "") {
+		// No autopsy (nothing frozen): what a host program ran is on disk
+		// all the same.
+		go func() {
+			defer func() {
+				if r := recover(); r != nil {
+					e.Ops.Logf("PANIC looking at what %s ran: %v", a.ID, r)
+				}
+			}()
+			if e.afterAlert(a, autopsy.Case{AlertID: a.ID, PID: oa.PID, Image: image}) {
+				e.saveCopy(a, "with what it ran")
+			}
+		}()
 	}
 	if test {
 		e.Ops.KillTree(oa.PID)
@@ -1712,8 +1746,20 @@ func (e *Engine) autopsy(a *alerts.Alert, c autopsy.Case, kill ...uint32) {
 			}
 		}
 	}()
+	// What it ran, what it had loaded and who started it, while it's still
+	// frozen (the list can't change then): after the alert is out, never
+	// before.
+	// Bounded (Engine.detailsWait, 10 s, plus a second's grace): a file the
+	// program holds can't hold this up, or the kill. So a kill that waits
+	// for the autopsy comes at most about 11 s later than it used to;
+	// meanwhile the program stays frozen and held (Hold came before the
+	// alert went out).
+	more := !c.Test && e.afterAlert(a, c)
 	res := e.Ops.Autopsy(c)
 	if res == nil {
+		if more {
+			e.saveCopy(a, "with what it ran and loaded")
+		}
 		return
 	}
 	e.mu.Lock()
@@ -2374,6 +2420,16 @@ func ProcessDetails(pid uint32, p *alerts.Process) {
 	}
 	p.CommandLine, _ = procinfo.CommandLine(pid)
 	p.Dir = procinfo.WorkingDir(pid)
+	if p.CommandLine != "" && hosted.Host(p.Image) {
+		sid, _ := procinfo.UserID(pid)
+		// From the command line alone: no file is looked at before the alert
+		// is out (see Engine.afterAlert).
+		cwd := procinfo.CurrentDir(pid)
+		if t := hosted.Machine(p.Image, p.CommandLine, cwd, sid, false); t != nil {
+			p.Hosted = toHosted(t)
+			p.Hosted.Cwd, p.Hosted.UserSID = cwd, sid
+		}
+	}
 	if snap, err := procinfo.Snapshot(); err == nil {
 		p.Parents = procinfo.ParentChain(snap, pid, 4)
 		p.TreePIDs = procinfo.Tree(snap, pid)
@@ -2390,20 +2446,27 @@ func ProcessDetails(pid uint32, p *alerts.Process) {
 }
 
 // originCandidates are the files whose download mark says where this came
-// from: the script a runtime runs, the program itself, then what started it
-// (a downloaded installer that unpacked the stealer into Temp).
+// from, before the alert: the program itself, then what started it (a
+// downloaded installer that unpacked the stealer into Temp), files Windows
+// named. The script a runtime runs comes from its command line, which the
+// program chose: that one's mark is read after the alert, safely (see
+// droppedScript and Engine.look).
 func originCandidates(p *alerts.Process) []string {
-	var files []string
-	if classify.ScriptHost(p.Image) {
-		if s, _ := classify.DroppedScript(p.CommandLine); s != "" {
-			files = append(files, s)
-		}
-	}
-	files = append(files, p.Image)
+	files := []string{p.Image}
 	for _, par := range p.Parents {
 		if !par.Exited && par.Image != "" {
 			files = append(files, par.Image)
 		}
 	}
 	return files
+}
+
+// droppedScript is the script a script host or runtime runs from a folder
+// downloads land in ("" none), as its command line names it.
+func droppedScript(p *alerts.Process) string {
+	if p == nil || !classify.ScriptHost(p.Image) {
+		return ""
+	}
+	s, _ := classify.DroppedScript(p.CommandLine)
+	return s
 }

@@ -385,6 +385,89 @@ type Program struct {
 	// Origin is where it was downloaded from, as the browser marked the file
 	// (the program could have written that mark itself: a lead, not proof).
 	Origin *Origin `json:"origin,omitempty"`
+	// StartChain is what started it, oldest first and ending with it
+	// ("explorer.exe → avscanner.exe (pid 812) → rundll32.exe"); "" unless
+	// more than one program led to it (StartedBy says the one).
+	StartChain string `json:"startChain,omitempty"`
+	// StartSteps is StartChain step by step, for the page to say in its
+	// language ("a program that has ended (pid 3)").
+	StartSteps []ChainStep `json:"startSteps,omitempty"`
+	// Payload is what a Windows host program (rundll32, regsvr32, mshta, a
+	// script host, PowerShell) was told to run: the DLL, script or code
+	// really at work. Its own file is Windows' and says nothing.
+	Payload *Payload `json:"payload,omitempty"`
+	// Modules are the add-ons (DLLs) it had loaded that aren't Windows' own
+	// (nor its own maker's), unsigned first, listed while it was frozen;
+	// ModulesMore counts the ones left out.
+	Modules     []LoadedModule `json:"modules,omitempty"`
+	ModulesMore int            `json:"modulesMore,omitempty"`
+	// ModulesIncomplete says, when it's not "", that the list couldn't be
+	// finished (a sentence).
+	ModulesIncomplete string `json:"modulesIncomplete,omitempty"`
+	// Security says plainly when a security company (an antivirus maker)
+	// vouches for it, what it ran or what started it: for the person to
+	// judge. ABA trusts nothing for it.
+	Security []string `json:"security,omitempty"`
+	// SecurityNotes are the same, as facts (who vouches for what), for the
+	// page to say in its language; alerts.SecurityJudge goes after them.
+	SecurityNotes []SecurityNote `json:"securityNotes,omitempty"`
+}
+
+// ChainStep is one program in what started a caught one (oldest first):
+// its file's name, its pid when that's worth saying, whether it has ended
+// (then it's known by its pid alone).
+type ChainStep struct {
+	Name  string `json:"name,omitempty"`
+	PID   uint32 `json:"pid,omitempty"`
+	Ended bool   `json:"ended,omitempty"`
+}
+
+// SecurityNote is one thing a security company vouches for in a catch:
+// the program itself (of "program"), what it ran ("payload"; noun "dll",
+// "script" or "file") or a program that started it ("parent", by name).
+type SecurityNote struct {
+	Of     string `json:"of"` // program | payload | parent
+	Noun   string `json:"noun,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Signer string `json:"signer"`
+	Vendor string `json:"vendor"` // the company's short name: "ESET"
+}
+
+// Payload is what a host program was told to run.
+type Payload struct {
+	Kind  string `json:"kind"`  // dll | cpl | script | file | code | url | com
+	Label string `json:"label"` // what it did with it: "Ran this DLL"
+	Line  string `json:"line"`  // all of it in one line, in words
+	Path  string `json:"path,omitempty"`
+	Entry string `json:"entry,omitempty"` // the function rundll32 called
+	Code  string `json:"code,omitempty"`  // code written into the command line (kind code)
+	CLSID string `json:"clsid,omitempty"` // the COM object it ran (kind com)
+	// Note says why ABA didn't look at the file ("on another computer…",
+	// "it's reached through a link…"), or that it's one of ABA's baits; ""
+	// when it did.
+	Note string `json:"note,omitempty"`
+	// Unchecked: from the command line alone so far (ABA looks for the file
+	// a moment after the alert; the alert is read again then).
+	Unchecked bool   `json:"unchecked,omitempty"`
+	Signed    bool   `json:"signed"`
+	Signer    string `json:"signer,omitempty"`
+	// Signature in a few words ("not signed", "signed by …"); "" when it
+	// wasn't checked.
+	Signature string  `json:"signature,omitempty"`
+	SHA256    string  `json:"sha256,omitempty"`
+	Origin    *Origin `json:"origin,omitempty"`
+}
+
+// LoadedModule is an add-on (DLL) a caught program had loaded.
+type LoadedModule struct {
+	Path      string `json:"path"`
+	Signed    bool   `json:"signed"`
+	Signer    string `json:"signer,omitempty"`
+	Signature string `json:"signature"` // "not signed", "signed by …", or "not looked at: <why>"
+	SHA256    string `json:"sha256,omitempty"`
+	// Skip says why ABA didn't look at it ("it's reached through a link, so
+	// ABA didn't follow it"); "" when it did.
+	Skip string `json:"skip,omitempty"`
 }
 
 // Origin is a file's download mark.

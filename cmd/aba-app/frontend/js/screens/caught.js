@@ -61,6 +61,16 @@ export function eventLabel(a, e) {
   return goT(e.label);
 }
 
+// A file's signature in a few words of the app's language ("not signed",
+// "signed by Contoso Ltd"), from a payload's or an add-on's fields; "" when
+// it wasn't checked.
+export function sigWords(f) {
+  if (f.signed) return f.signer ? t('sig.signedBy', { signer: f.signer }) : t('sig.signed');
+  return f.signature ? goN(f.signature) : '';
+}
+// "Signed by Contoso Ltd." (one full stop when the signer's name ends with one).
+export const signedBy = signer => t('caught.signedBy', { signer }).replace(/\.\.$/, '.');
+
 // What the report found, in a few words of the app's language (the report
 // itself, ABA's autopsy, is written in English): from its tone and what
 // left the PC, never more than that says.
@@ -108,6 +118,17 @@ export function createCaught(app) {
     last = ''; update(app.currentAlert()); // the alert changed (or didn't): draw it again from fresh data
   }
 
+  // A host program's payload in a few words: "It ran helper.dll (not signed)."
+  function payloadWords(pl) {
+    if (!pl) return null;
+    if (pl.kind === 'code') return t('caught.payloadCode');
+    const name = pl.kind === 'url' ? pl.path : (pl.path || '').split(/[\\/]/).pop();
+    if (!name) return null;
+    const how = pl.kind === 'file' || pl.kind === 'url' ? 'open' : 'ran';
+    const sig = pl.note ? '' : sigWords(pl);
+    return sig ? tx('caught.payloadSig', { how, name, sig }) : tx('caught.payload', { how, name });
+  }
+
   function update(a) {
     if (!a) return;
     const key = JSON.stringify(a); if (key === last || working) return; last = key;
@@ -135,8 +156,10 @@ export function createCaught(app) {
     // the program
     const [ic, c] = alertIcon(a.test ? 'test' : a.outcome === 'trusted' ? 'trusted' : a.outcome === 'noted' ? 'quiet' : a.category === 'miner' ? 'miner' : a.category === 'clipper' ? 'clipper' : p ? 'stealer' : 'system');
     prog.hidden = !p;
+    const pw = p && payloadWords(p.payload);
     if (p) fill(prog, tile(ic, c, 't-lg', { live: true }), h('div', h('strong', p.name), h('span',
-      p.signed ? (p.signer ? t('caught.signedBy', { signer: p.signer }) : t('caught.signed')) : t('caught.unsigned'), p.folder ? [' ', t('caught.ranFrom', { folder: goT(p.folder) })] : null)));
+      p.signed ? (p.signer ? signedBy(p.signer) : t('caught.signed')) : t('caught.unsigned'), p.folder ? [' ', t('caught.ranFrom', { folder: goT(p.folder) })] : null,
+      pw ? [' ', pw] : null)));
 
     // did it take real data?
     const r = a.report; let tn = 'info', body = null, vicon = 'ask';

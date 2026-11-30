@@ -90,6 +90,67 @@ type Process struct {
 	// (or the script it ran, or what started it). The program could have
 	// written that mark itself: it's a lead, not proof.
 	Origin *origin.Origin `json:"origin,omitempty"`
+	// Hosted is what a Windows host program (rundll32, regsvr32, mshta, a
+	// script host, PowerShell) was told to run: the DLL, script or code that
+	// was really at work. Its own file is Windows' and says nothing.
+	Hosted *Hosted `json:"hosted,omitempty"`
+	// Modules are the add-ons (DLLs) loaded in it that aren't the system's
+	// own (outside the Windows folder, and not signed by Microsoft), listed
+	// while it was frozen: unsigned ones first, at most MaxModules.
+	// ModulesMore counts the ones left out.
+	Modules     []Module `json:"modules,omitempty"`
+	ModulesMore int      `json:"modulesMore,omitempty"`
+	// ModulesIncomplete: ABA couldn't finish listing what it had loaded
+	// (it ran out of time, or there was too much): the list isn't all.
+	ModulesIncomplete bool `json:"modulesIncomplete,omitempty"`
+}
+
+// MaxModules is how many loaded add-ons an alert lists.
+const MaxModules = 20
+
+// Hosted is the payload of a host program (see package hosted).
+type Hosted struct {
+	Kind  string `json:"kind"`            // one of the hosted.Kind* values: dll, cpl, script, file, code, url, com
+	Path  string `json:"path,omitempty"`  // the file as Windows would find it, or the URL (kind url)
+	Entry string `json:"entry,omitempty"` // the function rundll32 called ("Start", "#1")
+	Via   string `json:"via,omitempty"`   // the Windows DLL that ran or opened it ("shell32.dll,Control_RunDLL")
+	Code  string `json:"code,omitempty"`  // code written into its command line (kind code), shortened
+	CLSID string `json:"clsid,omitempty"` // the COM object (kind com)
+	// Remote: on another computer, or not a plain path on a drive: ABA
+	// didn't look at it. Missing: not where Windows would look.
+	Remote  bool `json:"remote,omitempty"`
+	Missing bool `json:"missing,omitempty"`
+	// Bait: it's one of ABA's baits (its ID, matched by file, not by name):
+	// not read or checked.
+	Bait string `json:"bait,omitempty"`
+	// Skip says, in words, why ABA didn't look at the file though it's on
+	// this computer ("it's reached through a link", "another program is
+	// holding it"); "" when it did, or hasn't yet.
+	Skip string `json:"skip,omitempty"`
+	// Unchecked: worked out from the command line only (the alert went out
+	// before ABA looked for the file; it fills the rest in afterwards).
+	Unchecked bool               `json:"unchecked,omitempty"`
+	SHA256    string             `json:"sha256,omitempty"`
+	Signature *provenance.Result `json:"signature,omitempty"` // nil: not checked
+	Origin    *origin.Origin     `json:"origin,omitempty"`
+	// Cwd and UserSID are what the program ran in and as, for looking for
+	// the file once the alert is out (kept in memory only).
+	Cwd     string `json:"-"`
+	UserSID string `json:"-"`
+}
+
+// File reports whether h names a file on this computer that ABA looked at.
+func (h *Hosted) File() bool {
+	return h != nil && h.Path != "" && !h.Remote && !h.Missing && !h.Unchecked && h.Skip == "" && h.Bait == "" && h.Kind != "url" && h.Kind != "code"
+}
+
+// Module is one add-on (DLL) loaded in a caught program, named by Windows
+// itself (the file mapped into its memory, not the program's own list).
+type Module struct {
+	Path      string            `json:"path"`
+	Skip      string            `json:"skip,omitempty"` // why ABA didn't look at it (see Hosted.Skip)
+	SHA256    string            `json:"sha256,omitempty"`
+	Signature provenance.Result `json:"signature"`
 }
 
 type ActionResult struct {
@@ -725,8 +786,16 @@ func Checklist(a *Alert) []string {
 			platform.CleanupStep,
 		}
 	}
-	if a.Process != nil && a.Process.SHA256 != "" {
-		steps = append(steps, "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/"+a.Process.SHA256)
+	switch p := a.Process; {
+	case p != nil && p.Hosted.File() && p.Hosted.SHA256 != "":
+		// A host program's own file is Windows': what it ran is the one to look up.
+		n := p.Hosted.Noun()
+		if n != "DLL" {
+			n = strings.ToLower(n)
+		}
+		steps = append(steps, "Look the "+n+" it ran up on VirusTotal from another device: https://www.virustotal.com/gui/file/"+p.Hosted.SHA256)
+	case p != nil && p.SHA256 != "":
+		steps = append(steps, "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/"+p.SHA256)
 	}
 	return steps
 }

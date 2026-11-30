@@ -134,7 +134,35 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
   `signed`, `signer`, `signature` (a sentence: "None. Nobody vouches for this
   file."), `sha256`, `folder` ("your Downloads folder", or ""), `startedBy`,
   `commandLine`, `user`, `exited`, `origin` {url, referrer, via, line}
-  (where the browser said it was downloaded from: a lead, not proof).
+  (where the browser said it was downloaded from: a lead, not proof),
+  `startChain` (what started it, oldest first, ending with it:
+  "explorer.exe → ecmds.exe (pid 4410) → rundll32.exe"; only when more than
+  one program led to it, else `startedBy` says the one), `startSteps[]`
+  (the same step by step, for the page's language: {name, pid (when it's
+  said), ended (then it's "a program that has ended (pid …)")}), `payload` (a
+  Windows host program's: rundll32, regsvr32, mshta, wscript/cscript,
+  PowerShell; `alert-host-program.json`) {kind (`dll|cpl|script|file|code|url|com`),
+  label ("Ran this DLL"), line (all of it in words), path, entry (the
+  function rundll32 called), code (kind `code`: code written into its command
+  line), clsid (kind `com`: the COM object), note (why ABA didn't look at it: on another computer, reached
+  through a link, held by another program, too big; or that it's one of
+  ABA's baits), unchecked (from the command line only so far: ABA looks for
+  the file a moment after the alert, then the alert changes),
+  signed, signer, signature ("not signed", "signed by …"; "" not checked),
+  sha256, origin {url, referrer, via, line}}, `modules[]` (the add-ons (DLLs)
+  it had loaded that aren't Windows' own nor its own maker's, unsigned first,
+  at most 20; filled in a moment after the alert, while it's frozen; named
+  by Windows from what's mapped into it, not the program's own list) {path,
+  signed, signer, signature ("not looked at: …" when skip), sha256, skip}, `modulesMore` (the ones left out), `modulesIncomplete` (a sentence
+  when ABA couldn't finish the list: show it with the list),
+  `security[]` (sentences: a security company signed it, what it ran, or what
+  started it; for the person to judge, nothing is trusted for it),
+  `securityNotes[]` (the same as facts, for the page's language: {of
+  (`program|payload|parent`), noun (`dll|script|file`, of a payload), name (a
+  parent's), signer, vendor ("ESET")}; the app says `alerts.SecurityJudge`
+  once after them). Every
+  string in `payload` and `modules` is the attacker's choice: text only
+  (hidden characters already shown as ‹U+…› by Go, and again by the bridge).
 - `baits[]`: {id, label, icon, name, path, access (`read|delete|write|swap|mine`), time}.
 - `reasons[]`: why ABA rated it so.
 - `undo` (`alert-ransomware.json`; absent unless it's a critical catch of a

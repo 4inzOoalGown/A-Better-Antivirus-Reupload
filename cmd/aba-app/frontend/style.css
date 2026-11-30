@@ -411,10 +411,15 @@ body.testing .h-activity{opacity:0;pointer-events:none}
 .unp{margin-top:18px}.unp b{font-size:14.5px;display:block;margin-bottom:6px}
 .r-prog dl{display:flex;flex-direction:column}
 .r-prog dl div{display:flex;gap:16px;padding:11px 0;border-top:1px solid rgb(var(--fg)/.06);font-size:15px}
-.r-prog dt{width:104px;color:var(--ink3);flex:none}
+.r-prog dt{width:104px;color:var(--ink3);flex:none;overflow-wrap:break-word;hyphens:auto}
 .r-prog dd{min-width:0;overflow-wrap:anywhere;flex:1}
 .r-prog dd small{display:block;color:var(--ink3);font-size:12.5px;margin-top:3px}
 .r-prog dd .btn{margin-left:10px;vertical-align:middle}
+.r-prog .r-mods ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.r-prog .r-mods li{min-width:0;overflow-wrap:anywhere}
+.r-prog .r-mods li .mono{font-size:13px}
+.r-prog .r-mods li small{display:inline;margin:0 0 0 4px}
+.r-prog .r-secv dd{color:var(--tffe2a6)}
 .redt{color:var(--tff9c90)}
 .ev-top{display:flex;gap:16px;align-items:center;margin-bottom:12px}
 .ev-top div{min-width:0}.ev-top b{font-size:17px;display:block}.ev-top p{color:var(--ink2);overflow-wrap:anywhere}

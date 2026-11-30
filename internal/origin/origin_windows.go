@@ -48,3 +48,16 @@ func parseZone(path, s string) *Origin {
 	}
 	return o
 }
+
+// FromZone reads a Zone.Identifier stream's contents (data, as read by
+// someone else: package safefile reads it through the file's own handle)
+// as the download mark of path.
+func FromZone(path string, data []byte) *Origin {
+	if len(data) == 0 {
+		return nil
+	}
+	if len(data) > 8<<10 {
+		data = data[:8<<10]
+	}
+	return parseZone(path, string(data))
+}

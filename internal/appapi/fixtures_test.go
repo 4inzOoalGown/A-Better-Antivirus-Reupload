@@ -62,6 +62,7 @@ func fixtures() []fixture {
 		{"alert-quiet", func() any { return prot.Alert(quietOnes()[0]) }},
 		{"alert-test", func() any { return frozen.Alert(testCatch()) }},
 		{"alert-hostile", func() any { return hostileSrc.Alert(h) }},
+		{"alert-host-program", func() any { return prot.Alert(hostProgram()) }},
 		{"history", func() any { return frozen.History() }},
 		{"baits", func() any { return frozen.Baits() }},
 		{"settings", func() any { return settingsSource().Settings() }},

@@ -646,6 +646,41 @@ func program(a *alerts.Alert) *Program {
 		}
 		out.Origin = &Origin{URL: o.URL, Referrer: o.Referrer, Via: o.Via, Line: l}
 	}
+	if len(p.Parents) > 1 {
+		out.StartChain = alerts.StartChain(p, exeName(a))
+		for _, st := range alerts.StartSteps(p, exeName(a)) {
+			out.StartSteps = append(out.StartSteps, ChainStep(st))
+		}
+	}
+	if h := p.Hosted; h != nil {
+		// (Everything the program chose is made visible here already, not
+		// only by the page: a right-to-left override can't turn
+		// "…\u202Efdp.dll" into "…lld.pdf" anywhere this model goes.)
+		pl := &Payload{Kind: h.Kind, Label: h.Label(), Line: h.Line(nil), Path: alerts.Visible(h.Path), Entry: alerts.Visible(h.Entry), Code: alerts.Visible(h.Code), CLSID: alerts.Visible(h.CLSID),
+			Note: h.Note(), Signature: alerts.SignatureWord(h.Signature), SHA256: h.SHA256, Unchecked: h.Unchecked}
+		if h.Signature != nil && h.Signature.Valid {
+			pl.Signed, pl.Signer = true, alerts.Visible(h.Signature.Signer)
+		}
+		if o := h.Origin; o != nil {
+			pl.Origin = &Origin{URL: o.URL, Referrer: o.Referrer, Via: o.Via, Line: "Downloaded from " + o.Where()}
+		}
+		out.Payload = pl
+	}
+	for _, m := range p.Modules {
+		lm := LoadedModule{Path: alerts.Visible(m.Path), Signed: m.Signature.Valid, Signature: alerts.ModuleWord(m), SHA256: m.SHA256, Skip: m.Skip}
+		if m.Signature.Valid {
+			lm.Signer = alerts.Visible(m.Signature.Signer)
+		}
+		out.Modules = append(out.Modules, lm)
+	}
+	out.ModulesMore = p.ModulesMore
+	if p.ModulesIncomplete {
+		out.ModulesIncomplete = alerts.ModulesIncompleteWord + "."
+	}
+	out.Security = alerts.SecurityLines(p)
+	for _, n := range alerts.SecurityNotes(p) {
+		out.SecurityNotes = append(out.SecurityNotes, SecurityNote(n))
+	}
 	return out
 }
 

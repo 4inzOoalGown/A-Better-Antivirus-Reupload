@@ -329,6 +329,53 @@ func cannotTell() *alerts.Alert {
 	return a
 }
 
+// hostProgram: rundll32.exe (Windows' own, signed by Microsoft) caught
+// running an unsigned DLL from Temp, started by a security program: the
+// report names the DLL, what else it had loaded, and who started it.
+func hostProgram() *alerts.Alert {
+	a := nitroGen(alerts.SentNothing)
+	a.ID = "20261127-101500-5b1d"
+	shift := a.Time.Sub(at("2026-11-27T10:15:00Z"))
+	a.Time = a.Time.Add(-shift)
+	a.Status = "resolved"
+	a.Note = "killed"
+	a.Title = "Likely infostealer: rundll32.exe opened your bait"
+	a.Summary = "rundll32.exe is part of Windows, but it ran an unsigned DLL from your Temp folder"
+	dll := user + `\AppData\Local\Temp\scan 2\helper.dll`
+	a.Process = &alerts.Process{PID: 6120, Image: `C:\Windows\System32\rundll32.exe`, User: `DESKTOP-7Q2\sam`,
+		CommandLine: `rundll32.exe "` + dll + `",ScanFile ` + user + `\Desktop\passwords.txt`,
+		SHA256:      "b7d2a3cbe6e2b6bd8d6fc1e5f1bd5a8b2d4e04ba1a02e7c5b0b7d22d6f3f3a10",
+		Signature:   provenance.Result{Signed: true, Valid: true, Signer: "Microsoft Windows", Catalog: true},
+		Parents: []procinfo.Parent{
+			{PID: 4410, Image: `C:\Program Files\ESET\ESET Security\ecmds.exe`, Signer: "ESET, spol. s r.o."},
+			{PID: 3120, Image: `C:\Windows\explorer.exe`, Signer: "Microsoft Windows"},
+		},
+		Hosted: &alerts.Hosted{Kind: "dll", Path: dll, Entry: "ScanFile",
+			SHA256:    "4f1c0e5b2a9d8c7b6a5f4e3d2c1b0a99887766554433221100ffeeddccbbaa99",
+			Signature: &provenance.Result{}},
+		Modules: []alerts.Module{
+			{Path: user + `\AppData\Local\Temp\scan 2\zlib1.dll`, SHA256: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9"},
+			{Path: `C:\Program Files\ESET\ESET Security\eamsi.dll`, Signature: provenance.Result{Signed: true, Valid: true, Signer: "ESET, spol. s r.o."}},
+		},
+		ModulesMore:       1,
+		ModulesIncomplete: true,
+	}
+	a.Baits[0].Time = a.Baits[0].Time.Add(-shift)
+	a.Actions = []alerts.ActionResult{
+		{Action: config.ActionFreeze, OK: true, Detail: "1 process(es) frozen the moment it opened the bait", Time: a.Time},
+		{Action: config.ActionKill, OK: true, Detail: "by you", Time: a.Time.Add(2 * time.Minute)},
+	}
+	ap := a.Autopsy
+	ap.Started, ap.Finished, ap.BaitAt, ap.ProcessStart = ap.Started.Add(-shift), ap.Finished.Add(-shift), ap.BaitAt.Add(-shift), ap.ProcessStart.Add(-shift)
+	ap.Answer = alerts.AnswerNoSign
+	ap.Headline = "No sign it took anything of yours."
+	ap.Summary = []string{"It opened only the bait it was caught on."}
+	ap.Steps, ap.Reads, ap.Staged, ap.OpenFiles, ap.Addresses, ap.Sends, ap.Leads, ap.Unpacked = nil, nil, nil, nil, nil, nil, nil, nil
+	ap.Sent = alerts.SentNothing
+	ap.Notes = nil
+	return a
+}
+
 func miner() *alerts.Alert {
 	t := at("2026-11-19T03:12:44Z")
 	exe := user + `\AppData\Roaming\Microsoft\svc-update.exe`
@@ -412,6 +459,10 @@ func hostile() *alerts.Alert {
 	a.Process.CommandLine = `"<script>alert('cmd')</script>" --x="</textarea><svg onload=alert(2)>"`
 	a.Title = "Likely infostealer: <img src=x onerror=alert(1)>.exe opened your bait"
 	a.Process.Origin.URL = `javascript:alert(3)//https://example.com/"><b>bold</b>`
+	a.Process.Hosted = &alerts.Hosted{Kind: "dll", Path: user + "\\AppData\\Local\\Temp\\\u202e<svg onload=alert(8)>.dll", Entry: `"><img src=x onerror=alert(9)>`,
+		Signature: &provenance.Result{Signed: true, Valid: true, Signer: `Evil <b>Corp</b>`}}
+	a.Process.Modules = []alerts.Module{{Path: user + "\\AppData\\Local\\Temp\\\u200b<script>alert(10)</script>.dll", SHA256: "<i>x</i>"}}
+	a.Process.Parents = append(a.Process.Parents, procinfo.Parent{PID: 1, Image: "C:\\x\\<marquee>\u202e.exe", Signer: "AO Kaspersky Lab"})
 	ap := a.Autopsy
 	ap.Addresses = []alerts.Address{
 		{Kind: "discord-webhook", Value: `https://discord.com/api/webhooks/1/"><img src=x onerror=alert(4)>`, Where: "memory+file"},
