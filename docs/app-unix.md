@@ -228,4 +228,7 @@ Not done yet:
   `scripts/release-macos.sh` signs it when they're there; the update path
   re-seals the bundle ad hoc only when the program isn't signed).
 - `ci.yml` (packages job) and `release.yml` changes run only on a pull
-  request / a tag: not run yet.
+  request / a tag: not run there yet. `scripts/packages-linux.sh` itself
+  passed in the Ubuntu VM against a snapshot with the app (10 files, the app
+  in the .deb and tarball, installed from the package, nothing left after
+  `apt remove`).

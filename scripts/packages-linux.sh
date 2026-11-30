@@ -50,6 +50,9 @@ cp "$SUMS" "$REL/"; [ -f "$SUMS.sig" ] && cp "$SUMS.sig" "$REL/"
 while read -r _ name; do
   name=${name#\*}; src=""
   if [ -f "$DIST/$name" ]; then src="$DIST/$name"
+  elif [[ "$name" == aba-app_*_linux_* ]]; then
+    # The desktop app: built beforehand (dist-app/), added by name (extra_files).
+    src="$HERE/dist-app/aba-app_linux_${name##*_}"
   else
     src=$(jq -r --arg n "$name" '[.[] | select(.name == $n and .path != null)][0].path // empty' "$DIST/artifacts.json")
     [ -n "$src" ] && case "$src" in /*) ;; *) src="$HERE/$src" ;; esac
