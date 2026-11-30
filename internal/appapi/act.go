@@ -249,6 +249,14 @@ type Actor struct {
 	// Secrets reads the secrets file (for phone-reveal, which needs no CLI).
 	Secrets func() (*config.Secrets, error)
 
+	// Remote, when set, has someone else check and run the action (the
+	// service, for the app on macOS and Linux: docs/app-unix.md), feeding
+	// line what the CLI prints. Prepare and Run aren't used then; a refusal
+	// comes back as a *RefusedError.
+	Remote func(ctx context.Context, kind, id, arg string, line func(string)) error
+	// Reveal, when set, answers phone-reveal (the service reads the secrets).
+	Reveal func() Result
+
 	run sync.Mutex // held while an action runs
 
 	mu      sync.Mutex
@@ -274,13 +282,20 @@ func (a *Actor) Progress() Progress {
 // Act runs one action and returns its result.
 func (a *Actor) Act(kind, id, arg string) Result {
 	if kind == ActPhoneReveal {
+		if a.Reveal != nil {
+			return a.Reveal()
+		}
 		return a.reveal(id, arg)
 	}
-	inv, err := Prepare(kind, id, arg, a.Exists)
-	if err != nil {
-		return Result{OK: false, Message: err.Error()}
+	var inv Invocation
+	if a.Remote == nil {
+		var err error
+		if inv, err = Prepare(kind, id, arg, a.Exists); err != nil {
+			return Result{OK: false, Message: err.Error()}
+		}
+	} else if len(arg) > maxArg || len(id) > maxArg {
+		return Result{OK: false, Message: kind + ": too long"}
 	}
-	args := inv.Args
 	if !a.run.TryLock() {
 		return Result{OK: false, Message: "ABA is still busy with the last thing you asked. Try again in a moment."}
 	}
@@ -298,7 +313,7 @@ func (a *Actor) Act(kind, id, arg string) Result {
 	defer cancel()
 	var last []byte
 	var other []string
-	runErr := a.Run(ctx, a.CLI, args, inv.Stdin, func(l string) {
+	line := func(l string) {
 		l = strings.TrimSpace(l)
 		if l == "" {
 			return
@@ -317,7 +332,17 @@ func (a *Actor) Act(kind, id, arg string) Result {
 		if len(other) < 20 {
 			other = append(other, l)
 		}
-	})
+	}
+	var runErr error
+	if a.Remote != nil {
+		runErr = a.Remote(ctx, kind, id, arg, line)
+		var ref *RefusedError
+		if errors.As(runErr, &ref) {
+			return Result{OK: false, Message: ref.Msg}
+		}
+	} else {
+		runErr = a.Run(ctx, a.CLI, inv.Args, inv.Stdin, line)
+	}
 	res, perr := ParseResult(last)
 	if perr != nil {
 		msg := "ABA didn't answer as expected"
@@ -343,6 +368,12 @@ func (a *Actor) Act(kind, id, arg string) Result {
 	a.mu.Unlock()
 	return res
 }
+
+// RefusedError is an action the service refused to run (Actor.Remote): its
+// message is for the person.
+type RefusedError struct{ Msg string }
+
+func (e *RefusedError) Error() string { return e.Msg }
 
 // ParseResult reads the CLI's --json result line.
 func ParseResult(line []byte) (Result, error) {
