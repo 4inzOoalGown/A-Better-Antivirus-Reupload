@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/vulnix0x4/a-better-antivirus/internal/activity"
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
 	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
@@ -72,6 +73,9 @@ type server struct {
 	// retireLater: decoys to retire once their genuine app has closed (bait
 	// ID -> why). Their files are the app's open profile meanwhile.
 	retireLater map[string]string
+
+	// act is the day-by-day counts (package activity).
+	act *activity.Recorder
 
 	watchers // this operating system's way of noticing bait opens: service_<os>.go
 	recorderState
@@ -156,6 +160,7 @@ func (s *server) run(ctx context.Context, ctl <-chan svcctl.Signal) error {
 		return nil
 	})
 	s.rehold()
+	s.startActivity()
 	// Start listening for bait access BEFORE anything slow (the startup health
 	// check takes seconds): otherwise reads right after a restart or reconfigure
 	// were missed. The service only reports "running" once this is live.
@@ -217,6 +222,7 @@ func (s *server) run(ctx context.Context, ctl <-chan svcctl.Signal) error {
 		select {
 		case <-ctx.Done():
 			s.saveProgress()
+			s.saveActivity()
 			s.stopWatching()
 			s.clipboardBait(false) // the guards put the clipboard back as they go
 			s.minerTrapStop()
@@ -255,8 +261,10 @@ func (s *server) run(ctx context.Context, ctl <-chan svcctl.Signal) error {
 			s.safe("health check", func() { s.healthCheck(false) })
 			s.safe("learning check", s.learningCheck)
 			s.safe("app news", s.appNewsCheck)
+			s.safe("weekly summary", s.weeklyCheck)
 		case <-beat.C:
 			s.saveProgress()
+			s.safe("activity", s.saveActivity)
 			s.safe("holds", s.reconcileHolds)
 			s.safe("clipboard bait", func() { // people log on and off
 				s.mu.Lock()
