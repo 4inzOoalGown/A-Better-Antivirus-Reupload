@@ -83,7 +83,7 @@ func phoneSetCmd() *cobra.Command {
 			"A secret left out (token, webhook, keys, password) keeps the one saved now, if phone alerts\n" +
 			"already go the same way. The guided way is `aba configure`.",
 		Example: `  echo {"kind":"ntfy","ntfy":{"topic":"my-secret-topic"}} | aba phone set` + "\n" +
-			`  aba phone set < discord.json      {"kind":"discord","discord":{"webhookUrl":"https://discord.com/api/webhooks/…"}}` + "\n" +
+			`  aba phone set < discord.json      {"kind":"discord","discord":{"webhookUrl":"<the webhook address you copied from Discord>"}}` + "\n" +
 			`  aba phone set < email.json        {"kind":"email","email":{"host":"smtp.gmail.com","port":587,"username":"…","password":"…","to":"me@example.com"},"minTier":"critical"}`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

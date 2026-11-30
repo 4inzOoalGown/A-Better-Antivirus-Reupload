@@ -1,11 +1,10 @@
 package doctor
 
 import (
-	"path/filepath"
-
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/sysenv"
 	"github.com/vulnix0x4/a-better-antivirus/internal/winsec"
+	"path/filepath"
 )
 
 // checkDetection checks the Windows audit policy: without "Audit File System"

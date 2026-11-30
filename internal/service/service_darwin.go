@@ -457,3 +457,6 @@ func liveAncestor(pid uint32) (uint32, string) {
 func detach(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
+
+// watchHealth: detectionHealth already said whether the baits are watched.
+func (s *server) watchHealth(add func(name string, ok bool, detail string)) {}

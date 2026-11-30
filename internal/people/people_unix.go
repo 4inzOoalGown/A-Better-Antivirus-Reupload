@@ -82,7 +82,7 @@ func infoFor(u *user.User) (config.UserInfo, error) {
 	if fi, err := os.Stat(home); err != nil || !fi.IsDir() {
 		return config.UserInfo{}, fmt.Errorf("%s has no home folder (%s)", u.Username, home)
 	}
-	info := folders(filepath.Clean(home))
+	info := folders(filepath.Clean(home), u.Uid)
 	info.SID, info.Name = u.Uid, u.Username
 	return info, nil
 }

@@ -29,7 +29,7 @@ func consoleUser() string {
 	return strconv.FormatUint(uint64(st.Uid), 10)
 }
 
-func folders(home string) config.UserInfo {
+func folders(home, uid string) config.UserInfo {
 	// Where Mac apps keep their data: the nearest thing to AppData.
 	support := filepath.Join(home, "Library", "Application Support")
 	return config.UserInfo{

@@ -212,13 +212,12 @@ func Steps(o Options) []Step {
 					settleNames(cfg, a.Spec, planted)
 				}
 			}
-			for _, p := range o.CustomBaits {
-				p, err := baits.CustomPath(filepath.Clean(p), cfg.User)
-				if err != nil {
-					return "", fmt.Errorf("custom bait: %w", err)
-				}
-				cfg.Baits = append(cfg.Baits, config.BaitConfig{ID: CustomID(p), Path: p})
-			}
+			// A file you made a bait under an older version may not be one ABA
+			// takes any more (outside your home folder, reached through a
+			// link): left out, with a word, rather than setup failing. Planting
+			// then takes it off ABA's list (a file you had is kept).
+			custom, leftOut := customBaits(o.CustomBaits, cfg.User)
+			cfg.Baits = append(cfg.Baits, custom...)
 			sec, _ = config.LoadSecrets()
 			if sec == nil {
 				sec = &config.Secrets{}
@@ -231,9 +230,16 @@ func Steps(o Options) []Step {
 			if cfg.AutoUpdate {
 				upd = "automatic updates"
 			}
-			return fmt.Sprintf("%s · %d baits · %s%s", cfg.PresetName(), len(cfg.Baits), upd, TrapsSummary(cfg)), config.SaveConfig(cfg)
+			detail := fmt.Sprintf("%s · %d baits · %s%s", cfg.PresetName(), len(cfg.Baits), upd, TrapsSummary(cfg))
+			if len(leftOut) > 0 {
+				detail += " · " + strings.Join(leftOut, " · ")
+			}
+			return detail, config.SaveConfig(cfg)
 		}},
 	}...)
+	// What the system's security policy needs to let the service do its work
+	// (SELinux: the program's label), once the files are in place.
+	steps = append(steps, labelSteps()...)
 	steps = append(steps, detectionSteps()...)
 	if o.CanaryEmail != "" {
 		steps = append(steps, Step{Name: "Creating canary tokens", Soft: true, Run: func() (string, error) {
@@ -247,7 +253,8 @@ func Steps(o Options) []Step {
 		Step{Name: "Planting baits", Run: func() (string, error) { return plantBaits(cfg, sec) }},
 		Step{Name: "Starting the background service", Run: func() (string, error) {
 			// Start fresh in the event log: reads made by this installer must not be replayed as alerts.
-			config.UpdateState(func(st *config.State) error { st.Bookmark = ""; return nil })
+			// (And no health report from before: the new service's first check says.)
+			config.UpdateState(func(st *config.State) error { st.Bookmark = ""; st.Health = nil; return nil })
 			if err := svcctl.InstallOrUpdate(paths.InstalledService()); err != nil {
 				return "", AppControlHint(err)
 			}
@@ -699,6 +706,21 @@ func copyInto(in io.Reader, dst string) error {
 	return os.Rename(tmp, dst)
 }
 
+// customBaits checks the files you made baits (see baits.CustomPath). One
+// that isn't taken any more (made a bait under an older version, outside
+// your home folder or reached through a link) is left out, and said why.
+func customBaits(files []string, u config.UserInfo) (keep []config.BaitConfig, leftOut []string) {
+	for _, p := range files {
+		cp, err := baits.CustomPath(filepath.Clean(p), u)
+		if err != nil {
+			leftOut = append(leftOut, fmt.Sprintf("%s is no longer a bait (%v)", p, err))
+			continue
+		}
+		keep = append(keep, config.BaitConfig{ID: CustomID(cp), Path: cp})
+	}
+	return keep, leftOut
+}
+
 // ---- Uninstall ----
 
 // CanaryLinks are the pages where the canary tokens ABA made are turned off:
@@ -757,10 +779,20 @@ func UninstallSteps(purge bool) []Step {
 				}
 				inside := func(id string) bool { s, ok := baits.ByID(id); return ok && len(s.RequiresAny) > 0 }
 				sort.SliceStable(ids, func(i, j int) bool { return inside(ids[i]) && !inside(ids[j]) })
+				dirs := map[string][]string{} // folders ABA made, by whose they are
+				owners := map[string]config.UserInfo{}
 				for _, id := range ids {
-					baits.Remove(st.Baits[id], st.OwnerOf(st.Baits[id], u))
+					o := st.OwnerOf(st.Baits[id], u)
+					dirs[o.SID] = append(dirs[o.SID], st.Baits[id].CreatedDirs...)
+					owners[o.SID] = o
+					baits.Remove(st.Baits[id], o)
 					delete(st.Baits, id)
 					n++
+				}
+				for sid, ds := range dirs {
+					if o := owners[sid]; o.Profile != "" || o.SID != u.SID {
+						baits.RemoveCreatedDirs(ds, o)
+					}
 				}
 				return nil
 			})
@@ -776,7 +808,9 @@ func UninstallSteps(purge bool) []Step {
 		{Name: "Deleting program files", Soft: true, Run: deleteProgramFiles},
 		{Name: "Cleaning up data", Run: func() (string, error) {
 			if purge {
-				return "everything deleted", os.RemoveAll(paths.DataDir())
+				err := os.RemoveAll(paths.DataDir())
+				tidyAfterData()
+				return "everything deleted", err
 			}
 			for _, f := range []string{paths.ConfigFile(), paths.StateFile(), paths.SecretsFile(), paths.TestFile(), paths.ClipboardTestFile(), paths.PublicStatusFile(),
 				paths.AppWelcomedFile()} { // (a new install has its welcome tour again)

@@ -5,9 +5,15 @@ package install
 // kernel can watch files, and the `aba` link on the PATH.
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/fanwatch"
@@ -15,12 +21,62 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/people"
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
+	"github.com/vulnix0x4/a-better-antivirus/internal/selinux"
 )
 
 // CurrentUser is the person being protected: the person at this computer,
 // not root (whom the installer runs as) or an administrator whose password
 // was typed for them (see package people).
 func CurrentUser() (config.UserInfo, error) { return people.Current() }
+
+// theirs reports whether folder p is the user's: inside their home folder
+// (not the home folder itself), or a folder they own, wherever links on the
+// way lead (followed without opening anything).
+func theirs(home, p, uid string) bool {
+	if uid == "" || uid == "0" {
+		return false // (root's account isn't protected: nothing of root's is "theirs")
+	}
+	inside := func(base, q string) bool {
+		rel, err := filepath.Rel(base, q)
+		return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, "../")
+	}
+	if !inside(home, p) {
+		// Outside: only an existing folder of theirs.
+		real, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			return false
+		}
+		var st unix.Stat_t
+		return unix.Stat(real, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR && strconv.FormatUint(uint64(st.Uid), 10) == uid
+	}
+	// Inside: the part that's there must still lead inside once links are
+	// followed (or to a folder of theirs).
+	realHome, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		return false
+	}
+	have, rest := p, ""
+	for {
+		if _, err := os.Lstat(have); err == nil {
+			break
+		}
+		up := filepath.Dir(have)
+		if up == have {
+			return false
+		}
+		rest = filepath.Join(filepath.Base(have), rest)
+		have = up
+	}
+	real, err := filepath.EvalSymlinks(have)
+	if err != nil {
+		return false
+	}
+	if inside(realHome, filepath.Join(real, rest)) {
+		return true
+	}
+	var st unix.Stat_t
+	return rest == "" && unix.Stat(real, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR && strconv.FormatUint(uint64(st.Uid), 10) == uid
+}
 
 // cleanupSteps: no earlier generations of ABA on Linux to clear away.
 func cleanupSteps() []Step { return nil }
@@ -53,11 +109,43 @@ func detectionSteps() []Step {
 // control group (whatever is still in it was released a step earlier) and
 // ABA's folder under /run.
 func restoreSteps() []Step {
-	return []Step{{Name: "Removing the frozen group", Soft: true, Run: func() (string, error) {
+	steps := []Step{{Name: "Removing the frozen group", Soft: true, Run: func() (string, error) {
 		err := procinfo.RemoveFreezer()
 		os.RemoveAll(paths.RunDir())
 		return "", err
 	}}}
+	if selinux.Enabled() {
+		steps = append(steps, Step{Name: "Removing the SELinux label rule", Soft: true, Run: func() (string, error) {
+			return "", selinux.UnlabelProgramDir(paths.InstallDir())
+		}})
+	}
+	return steps
+}
+
+// labelSteps give the program files the label SELinux starts an ordinary
+// service from (bin_t). Without it, on Fedora, RHEL and the like, systemd
+// runs the service in its own domain, which may not watch files in a home
+// folder: every bait fails with "permission denied" (see package selinux).
+func labelSteps() []Step {
+	if !selinux.Enabled() {
+		return nil
+	}
+	// Soft: a label that can't be set is said, and the service tries again
+	// itself when it starts (and `aba doctor` shows it), so setup goes on.
+	return []Step{{Name: "Labelling the program for SELinux", Soft: true, Run: func() (string, error) {
+		return selinux.LabelProgramDir(paths.InstallDir())
+	}}}
+}
+
+// LabelProgramFiles runs after an update put new program files in place:
+// anything there without the program's SELinux label (an install from
+// before ABA labelled it, or a full relabel of the system) gets it, before
+// the service is started from them.
+func LabelProgramFiles() (string, error) {
+	if len(selinux.Mislabelled(paths.InstallDir())) == 0 {
+		return "", nil
+	}
+	return selinux.LabelProgramDir(paths.InstallDir())
 }
 
 // The command people type is a link in /usr/local/bin, which is on
@@ -116,5 +204,32 @@ func RefreshApp(version string) error {
 
 // permissionSteps run once the service is started: whatever the person at
 // the screen has to allow for it to protect (on macOS, Full Disk Access).
-// Nothing on Linux.
-func permissionSteps() []Step { return nil }
+// Nothing has to be allowed on Linux, but a security policy can still stop
+// the service from watching (SELinux, see labelSteps): this waits for the
+// service's first check and says what it found, so that setup doesn't end
+// with "installed" over baits nothing watches.
+func permissionSteps() []Step {
+	return []Step{{Name: "Checking that the service watches the baits", Soft: true, Run: func() (string, error) {
+		for end := time.Now().Add(45 * time.Second); time.Now().Before(end); time.Sleep(500 * time.Millisecond) {
+			st, err := config.LoadState()
+			if err != nil {
+				continue
+			}
+			if len(st.Baits) == 0 {
+				return "no baits to watch", nil
+			}
+			for _, h := range st.Health {
+				if h.Name == "Watching baits" {
+					if h.OK {
+						return h.Detail, nil
+					}
+					return "", errors.New(h.Detail)
+				}
+			}
+		}
+		return "the service hasn't finished its first check yet: `sudo aba doctor` shows it in a minute", nil
+	}}}
+}
+
+// tidyAfterData: the data folder has nothing around it of ABA's to remove.
+func tidyAfterData() {}

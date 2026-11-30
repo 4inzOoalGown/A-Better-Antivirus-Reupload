@@ -27,6 +27,15 @@ FROZEN=file-access-monitor.frozen
 ME=$(id -un); MY_UID=$(id -u); MY_GID=$(id -g)
 OUT=$(mktemp -d /tmp/aba-e2e.XXXXXX); chmod 755 "$OUT"
 PHONE=127.0.0.1:18723   # where the stand-in for the phone listens
+# With SELinux on (Fedora), what systemd-run starts runs in systemd's own
+# domain, which may not run programs from a home folder. What a person starts
+# runs in their own domain: the programs here are started in it too.
+# (systemd itself still has to be allowed to run the program it starts: one
+# from a home folder is started through env, a system program, which then
+# runs it in the person's domain.)
+SECTX=(); ENVX=()
+if [ -e /sys/fs/selinux/enforce ] && id -Z >/dev/null 2>&1; then SECTX=(-p "SELinuxContext=$(id -Z)"); ENVX=(/usr/bin/env); fi
+ASUSER=(--uid "$MY_UID" --gid "$MY_GID" "${SECTX[@]}")
 
 say()  { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 ok()   { printf '   \033[32mok\033[0m  %s\n' "$*"; }
@@ -61,8 +70,8 @@ alive()  { [ -d "/proc/$1" ] && ! grep -q '^State:.*Z' "/proc/$1/status" 2>/dev/
 launch() {
   local name="aba-e2e-$1-$RANDOM$RANDOM"; shift
   echo "$name" >> "$OUT/units"
-  sudo systemd-run --quiet --collect --unit "$name" --uid "$MY_UID" --gid "$MY_GID" \
-    --setenv HOME="$HOME" --setenv USER="$ME" --working-directory "$HOME" "$@" || return 1
+  sudo systemd-run --quiet --collect --unit "$name" "${ASUSER[@]}" \
+    --setenv HOME="$HOME" --setenv USER="$ME" --working-directory "$HOME" "${ENVX[@]}" "$@" || return 1
   local pid=0 i
   for i in $(seq 1 50); do
     pid=$(systemctl show -p MainPID --value "$name" 2>/dev/null || echo 0)
@@ -143,6 +152,11 @@ if [ -n "$FFBIN" ]; then
 fi
 note "a used Firefox profile to plant inside: ${FIREFOX:-no} (${FFBIN:-no firefox} -> $(readlink -f "${FFBIN:-/nonexistent}" 2>/dev/null))"
 
+# Whether the Google Cloud SDK is here (GitHub's runners have it), from
+# before ABA plants anything: its decoy is a ~/.config/gcloud of its own.
+GCLOUD=""
+if command -v gcloud >/dev/null || [ -e "$HOME/.config/gcloud" ]; then GCLOUD=yes; fi
+
 # A real-looking secret for the flight recorder to watch: a private key of
 # this user's, there since before the install (fake, made for this test).
 REALKEY="$HOME/.ssh/id_e2e_real"
@@ -164,14 +178,18 @@ wait_until 150 bash -c "aba status --once 2>/dev/null | grep -q Protected" || { 
 ok "dashboard without root: Protected"
 aba status --once | sed 's/^/      /'
 sudo aba doctor | sed 's/^/      /'
-has "Watching baits" sudo aba doctor || fail "aba doctor doesn't report on watching baits"
+has "Watching baits  *on, all" sudo aba doctor || fail "aba doctor doesn't say every bait is watched"
+if [ "${#SECTX[@]}" -gt 0 ]; then
+  check "SELinux: the program is labelled bin_t" test "$(stat -c %C "$PROG/famsvc" | cut -d: -f3)" = bin_t
+  check "SELinux: the service runs as an ordinary service" test "$(ps -o label= -p "$(systemctl show -p MainPID --value "$UNIT")" | cut -d: -f3)" = unconfined_service_t
+fi
 sudo aba status --once >/dev/null || fail "aba status as root"
 
 say "Phone alerts"
 # The phone is a stand-in on this machine: ntfy.sh has a daily quota per
 # address, and GitHub's runners share addresses. ABA is pointed at it the way
 # a self-hosted ntfy server would be set up, in its (root-only) secrets file.
-sudo systemd-run --quiet --collect --unit "aba-e2e-phone" --uid "$MY_UID" --gid "$MY_GID" "$GRABBER" -serve "$PHONE" -out "$OUT/phone" || fail "couldn't start the stand-in phone"
+sudo systemd-run --quiet --collect --unit "aba-e2e-phone" "${ASUSER[@]}" "${ENVX[@]}" "$GRABBER" -serve "$PHONE" -out "$OUT/phone" || fail "couldn't start the stand-in phone"
 echo aba-e2e-phone >> "$OUT/units"
 printf '{"phone":{"kind":"ntfy","ntfy":{"server":"http://%s","topic":"aba-e2e"}},"canary":{}}' "$PHONE" | base64 -w0 | sudo tee "$DATA/secrets.json" >/dev/null
 check "secrets are still root's alone" test "$(sudo stat -c '%U %a' "$DATA/secrets.json")" = "root 600"
@@ -191,7 +209,7 @@ check "app data is private (600)" test "$(stat -c %a "$(bait_file vivaldi)")" = 
 check "its folder too (700)" test "$(stat -c %a "$HOME/.config/vivaldi")" = 700
 # Decoys are only for apps that aren't there. (GitHub's runners come with the
 # Google Cloud SDK; a machine without it gets the fake gcloud login.)
-if command -v gcloud >/dev/null || [ -e "$HOME/.config/gcloud" ]; then
+if [ -n "$GCLOUD" ]; then
   check "no fake gcloud login where gcloud is installed" test -z "$(bait_file gcloud)"
 else
   check "a fake gcloud login where gcloud isn't installed" test -n "$(bait_file gcloud)"
@@ -252,7 +270,7 @@ ok "the stealer and what it started are gone"
 # =====================================================================
 say "Legitimate readers are let through"
 # An installed program (git), started by the system: a note in the history.
-timeout 60 sudo systemd-run --quiet --wait --collect --uid "$MY_UID" --gid "$MY_GID" /usr/bin/git hash-object "$PASSWORDS" > "$OUT/git.txt" 2>&1 \
+timeout 60 sudo systemd-run --quiet --wait --collect "${ASUSER[@]}" /usr/bin/git hash-object "$PASSWORDS" > "$OUT/git.txt" 2>&1 \
   || { cat "$OUT/git.txt"; fail "a package-owned program couldn't read the bait"; }
 a=$(wait_alert '((.process.image // "") | test("/git$")) and .kind == "read"') || fail "no record of git reading the bait"
 [ "$(field "$a" .tier)" = info ] || fail "git reading a bait is $(field "$a" .tier), want info: $(field "$a" '.verdict.reasons | tostring')"
@@ -262,7 +280,7 @@ a=$(wait_alert '((.process.image // "") | test("/git$")) and .kind == "read"') |
 sudo grep -q "$(field "$a" .id): .*noted quietly" "$DATA/service.log" || fail "the service didn't say it noted git's read quietly: $(sudo grep "$(field "$a" .id)" "$DATA/service.log" | tail -3)"
 ok "git (package-owned) read the bait: noted quietly, not touched ($(field "$a" '.verdict.reasons | join("; ")'))"
 # A file tool with nothing suspicious behind it: a warning, not a freeze.
-timeout 60 sudo systemd-run --quiet --wait --collect --uid "$MY_UID" --gid "$MY_GID" /usr/bin/cat "$PASSWORDS" > /dev/null 2>&1 || fail "cat couldn't read the bait"
+timeout 60 sudo systemd-run --quiet --wait --collect "${ASUSER[@]}" /usr/bin/cat "$PASSWORDS" > /dev/null 2>&1 || fail "cat couldn't read the bait"
 a=$(wait_alert '((.process.image // "") | test("/cat$")) and .tier == "warn"') || fail "no warning for cat reading the bait"
 [ "$(field "$a" '.actions | length')" = 0 ] || fail "ABA acted on cat: $(field "$a" '.actions | tostring')"
 ok "cat, started by the system: a warning, not touched ($(field "$a" '.verdict.reasons[0]'))"
@@ -433,7 +451,7 @@ wait_reloaded "$r"
 sudo aba ignore list | grep -q "run in $HOME" || fail "the rule isn't pinned to the folder: $(sudo aba ignore list)"
 count=$(alerts | jq length)
 rm -f "$OUT/backup.tar"
-timeout 60 sudo systemd-run --quiet --wait --collect --uid "$MY_UID" --gid "$MY_GID" --setenv HOME="$HOME" --setenv PATH=/usr/bin:/bin --working-directory "$HOME" "${BACKUP[@]}" \
+timeout 60 sudo systemd-run --quiet --wait --collect "${ASUSER[@]}" --setenv HOME="$HOME" --setenv PATH=/usr/bin:/bin --working-directory "$HOME" "${BACKUP[@]}" \
   || fail "the trusted backup was stopped: $(alerts | jq -c "last | {tier, reasons: .verdict.reasons, cmd: .process.commandLine, dir: .process.dir}"); rules: $(sudo aba ignore list); $(sudo grep "trust rule" $DATA/service.log | tail -3)"
 test -s "$OUT/backup.tar" || fail "the trusted backup didn't write its archive"
 sleep 1
@@ -572,7 +590,7 @@ sudo ip netns add "$NS" && sudo ip link add aba-e2e-h type veth peer name aba-e2
   && sudo ip addr add 10.203.0.1/24 dev aba-e2e-h && sudo ip link set aba-e2e-h up \
   && sudo ip netns exec "$NS" ip addr add 10.203.0.2/24 dev aba-e2e-p && sudo ip netns exec "$NS" ip link set aba-e2e-p up \
   && sudo ip netns exec "$NS" ip link set lo up || fail "couldn't set up the network namespace for the second phone"
-sudo systemd-run --quiet --collect --unit aba-e2e-phone2 ip netns exec "$NS" "$GRABBER" -serve "$PHONE2" -out "$OUT/phone2" || fail "couldn't start the second phone"
+sudo systemd-run --quiet --collect --unit aba-e2e-phone2 "${SECTX[@]}" "${ENVX[@]}" ip netns exec "$NS" "$GRABBER" -serve "$PHONE2" -out "$OUT/phone2" || fail "couldn't start the second phone"
 echo aba-e2e-phone2 >> "$OUT/units"
 reach2() { curl -s -m 2 -o /dev/null "http://$PHONE2/probe"; }
 wait_until 50 reach2 || fail "the second phone can't be reached before isolation"
