@@ -51,6 +51,14 @@ func run(tag string) error {
 	if tag == "" || strings.ContainsAny(tag, " \t\"'") {
 		return fmt.Errorf("odd tag %q", tag)
 	}
+	// The app's resources (icon, manifest, file properties with this
+	// version) first, as GoReleaser's hook makes them: the same tag gives
+	// the same bytes, so GoReleaser builds this very app.
+	winres := exec.Command("go", "run", "./scripts/winres", "-tag", tag)
+	winres.Stdout, winres.Stderr = os.Stderr, os.Stderr
+	if err := winres.Run(); err != nil {
+		return fmt.Errorf("making the Windows resources: %w", err)
+	}
 	tmp, err := os.MkdirTemp("", "apphash-")
 	if err != nil {
 		return err
