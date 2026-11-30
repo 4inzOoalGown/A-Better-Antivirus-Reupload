@@ -74,3 +74,7 @@ const (
 	lostTripwire = "%d file(s) aren't watched"
 	verifyHint   = ""
 )
+
+// recentFolder: macOS keeps the files you opened in its own lists, not as
+// shortcut files, so there's nothing of that kind to check.
+func recentFolder(u config.UserInfo) string { return "" }

@@ -151,3 +151,8 @@ const (
 	lostTripwire = "%d file(s) aren't watched"
 	verifyHint   = "; run with sudo to check they're watched"
 )
+
+// recentFolder is where Linux desktops keep the files you opened: GTK's
+// recently-used.xbel and KDE's RecentDocuments, both in ~/.local/share (see
+// baits.CleanRecent).
+func recentFolder(u config.UserInfo) string { return u.LocalAppData }

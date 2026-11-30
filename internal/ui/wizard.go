@@ -332,7 +332,7 @@ func newWizard(in WizardInput) *wizard {
 					Good.Render("2")+"  Tap "+Plain.Render("+")+" and subscribe to the topic below.\n"+
 					Good.Render("3")+"  That's it. Setup ends by sending a test, so you'll know it works.")),
 			huh.NewInput().Title("Topic").Description("Anyone who knows it can read your alerts, so keep it hard to guess.").Value(&ntfyTopic).Validate(notEmpty),
-			huh.NewInput().Title("Server").Value(&ntfyServer).Validate(validURL),
+			huh.NewInput().Title("Server").Value(&ntfyServer).Validate(func(v string) error { return config.CheckNtfyServer(strings.TrimSuffix(strings.TrimSpace(v), "/")) }),
 			huh.NewInput().Title("Access token").Description("Only for protected topics on your own server.").EchoMode(huh.EchoModePassword).Value(&ntfyToken),
 		).WithHideFunc(func() bool { return mode == modeKeep || phoneKind != "ntfy" }),
 		huh.NewGroup(

@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
@@ -97,8 +98,12 @@ func restoreSteps() []Step {
 func ClearRecorderRules(dirs []string) (string, error) {
 	n, failed := 0, 0
 	var first error
+	var u config.UserInfo // whose folders these are (see baits.HoldDir)
+	if cfg, err := config.LoadConfig(); err == nil {
+		u = cfg.User
+	}
 	for _, d := range dirs {
-		if err := winsec.ClearRecorderAudit(d); err != nil {
+		if err := baits.OnHeldDir(u, d, winsec.ClearRecorderAudit); err != nil {
 			if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
 				continue
 			}
@@ -127,7 +132,7 @@ func deleteProgramFiles() (string, error) {
 	// Close leftover ABA processes (e.g. an alert popup nobody clicked).
 	if snap, err := procinfo.Snapshot(); err == nil {
 		for pid := range snap {
-			if img, err := procinfo.ImagePath(pid); err == nil && paths.Under(img, paths.InstallDir()) && pid != uint32(os.Getpid()) {
+			if img, err := procinfo.ImagePath(pid); err == nil && paths.Under(img, paths.InstallDir()) && pid != uint32(os.Getpid()) && pid != sparedApp {
 				procinfo.Kill(pid)
 			}
 		}

@@ -89,6 +89,7 @@ func (*bfs) plainDir(p string) bool {
 }
 func (*bfs) setTimes(p string, c, a, w time.Time) { setTimes(p, c, a, w) }
 func (f *bfs) ownedBy(p string)                   { ownedBy(p, f.userID) }
+func (f *bfs) ownedNew(p string)                  { ownedBy(p, f.userID) } // (see Windows' writeNew)
 func (*bfs) indexedLikeFolder(p string)           { indexedLikeFolder(p) }
 func (*bfs) setTripwire(p string) error           { return SetTripwire(p) }
 func (*bfs) clearTripwire(p string) error         { return ClearTripwire(p) }
@@ -156,9 +157,9 @@ func CustomPath(p string, u config.UserInfo) (string, error) {
 func busy(err error) bool { return !errors.Is(err, ErrRedirect) }
 
 // WriteNewFile makes file p with data, never over something that's there
-// already (os.ErrExist), with the rights of whoever controls the folder (see
-// asOwner): ABA runs as root, the folder is the person's, so a link on the
-// way leads nowhere they couldn't write anyway, and the file is theirs.
+// already (os.ErrExist), with the person's own rights, never root's (see
+// asPerson): ABA runs as root, the folder is theirs, so a link on the way
+// leads nowhere they couldn't write anyway, and the file is theirs.
 // (Windows: see guard_windows.go.)
 func WriteNewFile(u config.UserInfo, p string, data []byte) error {
 	var err error
