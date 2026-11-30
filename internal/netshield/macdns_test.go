@@ -250,3 +250,14 @@ func TestGuardFailsOpen(t *testing.T) {
 		t.Fatalf("why %q", why)
 	}
 }
+
+// The loopback address the tests listen on is never added or removed.
+func TestLoopbackAddrUntouched(t *testing.T) {
+	a := netip.MustParseAddr("127.0.0.1")
+	if err := PrepareAddr(a); err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := ReleaseAddr(a); removed || err != nil {
+		t.Fatalf("ReleaseAddr(127.0.0.1) = %v, %v", removed, err)
+	}
+}

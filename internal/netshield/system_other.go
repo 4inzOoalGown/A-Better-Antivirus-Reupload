@@ -33,8 +33,8 @@ func FailOpenGuard() string { return "" }
 func Lost() string { return "" }
 
 // PrepareAddr and ReleaseAddr: the loopback address is always there.
-func PrepareAddr(a netip.Addr) error { return nil }
-func ReleaseAddr(a netip.Addr) error { return nil }
+func PrepareAddr(a netip.Addr) error         { return nil }
+func ReleaseAddr(a netip.Addr) (bool, error) { return false, nil }
 
 // RunGuard is macOS's guard process.
 func RunGuard() error { return errors.New("only on macOS") }

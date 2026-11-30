@@ -28,6 +28,7 @@ package netshield
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -72,12 +73,53 @@ func Unsupported() string {
 	return ""
 }
 
-func scutilDNS() ([]macResolver, error) {
-	out, err := exec.Command(scutilPath, "--dns").Output()
-	if err != nil {
-		return nil, fmt.Errorf("scutil --dns: %w", err)
+// toolTimeout is how long a system tool (scutil, ifconfig, dscacheutil) may
+// take: a configd that hangs must never hang the service with it.
+const toolTimeout = 5 * time.Second
+
+// tool runs a system tool with toolTimeout (stdin: in), and its output.
+func tool(in string, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), toolTimeout)
+	defer cancel()
+	c := exec.CommandContext(ctx, name, args...)
+	c.WaitDelay = time.Second
+	if in != "" {
+		c.Stdin = strings.NewReader(in)
 	}
-	return parseScutilDNS(string(out)), nil
+	return c.Output()
+}
+
+// scutil --dns, read at most once a second (Discover and Conflict ask in
+// the same moment).
+var dnsRead struct {
+	sync.Mutex
+	at  time.Time
+	rs  []macResolver
+	err error
+}
+
+func scutilDNS() ([]macResolver, error) {
+	dnsRead.Lock()
+	defer dnsRead.Unlock()
+	if !dnsRead.at.IsZero() && time.Since(dnsRead.at) < time.Second {
+		return dnsRead.rs, dnsRead.err
+	}
+	out, err := tool("", scutilPath, "--dns")
+	dnsRead.at, dnsRead.rs, dnsRead.err = time.Now(), nil, nil
+	if err != nil {
+		dnsRead.err = fmt.Errorf("scutil --dns: %w", err)
+	} else {
+		dnsRead.rs = parseScutilDNS(string(out))
+	}
+	return dnsRead.rs, dnsRead.err
+}
+
+// scutilDNSNow reads it again, whatever the last read was.
+func scutilDNSNow() ([]macResolver, error) {
+	dnsRead.Lock()
+	dnsRead.at = time.Time{}
+	dnsRead.Unlock()
+	return scutilDNS()
 }
 
 // Conflict says why NetShield must stand back now ("" when it needn't).
@@ -98,13 +140,36 @@ func Discover() (Upstreams, error) {
 	return macUpstreams(rs), nil
 }
 
-var guard struct {
-	sync.Mutex
+// guardProc is one guard the service started.
+type guardProc struct {
 	cmd  *exec.Cmd
 	in   io.WriteCloser
 	done chan struct{} // closed when it has ended
-	why  string        // why it ended (set before done closes)
-	beat atomic.Int64  // when it last said it's alive (UnixNano)
+	why  string        // why it ended (written before done closes)
+	beat atomic.Int64  // when it last said it's alive: monoNow()
+}
+
+var guard struct {
+	sync.Mutex
+	cur *guardProc
+}
+
+// monoNow is the time since the service started, on the monotonic clock: a
+// change of the wall clock (or the time it jumps after the Mac slept) never
+// makes a guard look silent, or a silent one look alive.
+var monoStart = time.Now()
+
+func monoNow() int64 { return int64(time.Since(monoStart)) }
+
+func (g *guardProc) silentFor() time.Duration { return time.Duration(monoNow() - g.beat.Load()) }
+
+func (g *guardProc) ended() bool {
+	select {
+	case <-g.done:
+		return true
+	default:
+		return false
+	}
 }
 
 // guardStale is how long a guard may stay silent before the service kills it.
@@ -115,12 +180,11 @@ const guardStale = 6 * time.Second
 func Engage(fallback []netip.Addr) (bool, error) {
 	guard.Lock()
 	defer guard.Unlock()
-	if guard.cmd != nil {
-		select {
-		case <-guard.done:
-			guard.cmd = nil
-		default:
-			if time.Since(time.Unix(0, guard.beat.Load())) < guardStale {
+	if g := guard.cur; g != nil {
+		if g.ended() {
+			guard.cur = nil
+		} else {
+			if g.silentFor() < guardStale {
 				return false, nil
 			}
 			GuardLog("netshield: its guard stopped answering; starting a new one")
@@ -148,36 +212,40 @@ func Engage(fallback []netip.Addr) (bool, error) {
 	if err := cmd.Start(); err != nil {
 		return false, err
 	}
-	done := make(chan struct{})
+	g := &guardProc{cmd: cmd, in: in, done: make(chan struct{})}
+	g.beat.Store(monoNow())
+	guard.cur = g
 	ready := make(chan struct{}, 1)
-	guard.cmd, guard.in, guard.done = cmd, in, done
-	guard.beat.Store(time.Now().UnixNano())
 	go func() {
 		sc := bufio.NewScanner(out)
 		for sc.Scan() {
 			switch sc.Text() {
 			case "ready":
-				ready <- struct{}{}
-				guard.beat.Store(time.Now().UnixNano())
+				g.beat.Store(monoNow())
+				select {
+				case ready <- struct{}{}:
+				default:
+				}
 			case "ok":
-				guard.beat.Store(time.Now().UnixNano())
+				g.beat.Store(monoNow())
 			}
 		}
 	}()
 	go func() {
 		cmd.Wait()
-		guard.why = last.String()
-		if guard.why == "" {
-			guard.why = "its guard ended (" + cmd.ProcessState.String() + ")"
+		why := last.String()
+		if why == "" {
+			why = "its guard ended (" + cmd.ProcessState.String() + ")"
 		}
-		close(done)
+		g.why = why
+		close(g.done)
 	}()
 	select {
 	case <-ready:
 		return true, nil
-	case <-done:
-		guard.cmd = nil
-		return false, errors.New(guard.why)
+	case <-g.done:
+		guard.cur = nil
+		return false, errors.New(g.why)
 	case <-time.After(8 * time.Second):
 		stopGuardLocked(0)
 		return false, errors.New("its guard didn't switch it in")
@@ -188,23 +256,23 @@ func Engage(fallback []netip.Addr) (bool, error) {
 // killed. Killing it ends its scutil session too (its pipe closes), and
 // configd takes the setting out.
 func stopGuardLocked(wait time.Duration) bool {
-	if guard.cmd == nil {
+	g := guard.cur
+	if g == nil {
 		return false
 	}
-	cmd, done := guard.cmd, guard.done
-	guard.cmd = nil
+	guard.cur = nil
 	if wait > 0 {
-		io.WriteString(guard.in, "quit\n")
-		guard.in.Close()
+		io.WriteString(g.in, "quit\n")
+		g.in.Close()
 		select {
-		case <-done:
+		case <-g.done:
 			return true
 		case <-time.After(wait):
 		}
 	}
-	cmd.Process.Kill()
+	g.cmd.Process.Kill()
 	select {
-	case <-done:
+	case <-g.done:
 	case <-time.After(2 * time.Second):
 	}
 	return true
@@ -215,16 +283,15 @@ func stopGuardLocked(wait time.Duration) bool {
 func Lost() string {
 	guard.Lock()
 	defer guard.Unlock()
-	if guard.cmd == nil {
+	g := guard.cur
+	if g == nil {
 		return ""
 	}
-	select {
-	case <-guard.done:
-		guard.cmd = nil
-		return guard.why
-	default:
+	if g.ended() {
+		guard.cur = nil
+		return g.why
 	}
-	if time.Since(time.Unix(0, guard.beat.Load())) > guardStale {
+	if g.silentFor() > guardStale {
 		stopGuardLocked(0)
 		return "its guard stopped answering"
 	}
@@ -254,14 +321,12 @@ func Disengage() (bool, error) {
 // flushCache empties the system's DNS cache (blocked names' "nowhere"
 // answers would otherwise stay up to a minute), as Apple says to.
 func flushCache() {
-	exec.Command("/usr/bin/dscacheutil", "-flushcache").Run()
-	exec.Command("/usr/bin/killall", "-HUP", "mDNSResponder").Run()
+	tool("", "/usr/bin/dscacheutil", "-flushcache")
+	tool("", "/usr/bin/killall", "-HUP", "mDNSResponder")
 }
 
 func scutilRun(script string) (string, error) {
-	c := exec.Command(scutilPath)
-	c.Stdin = strings.NewReader(script)
-	out, err := c.Output()
+	out, err := tool(script, scutilPath)
 	return string(out), err
 }
 
@@ -327,7 +392,7 @@ func RunGuard() error {
 	}()
 	probe := func() error { return Probe(Addr+":53", time.Second) }
 	inUse := func() bool {
-		rs, err := scutilDNS()
+		rs, err := scutilDNSNow()
 		return err == nil && macHolds(rs)
 	}
 	why, err := guardLoop(sIn, sOut, os.Stdin, os.Stdout, probe, inUse, time.Second, 3)
@@ -382,23 +447,31 @@ func PrepareAddr(a netip.Addr) error {
 	if !a.Is4() || !a.IsLoopback() || a == netip.AddrFrom4([4]byte{127, 0, 0, 1}) || onLoopback(a) {
 		return nil
 	}
-	out, err := exec.Command(ifconfigPath, "lo0", "alias", a.String(), "netmask", "255.255.255.255").CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("adding %s to the loopback interface: %s", a, strings.TrimSpace(string(out)))
+	if out, err := ifconfig("lo0", "alias", a.String(), "netmask", "255.255.255.255"); err != nil {
+		return fmt.Errorf("adding %s to the loopback interface: %s", a, out)
 	}
 	return nil
 }
 
-// ReleaseAddr takes it off again.
-func ReleaseAddr(a netip.Addr) error {
+func ifconfig(args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), toolTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, ifconfigPath, args...).CombinedOutput()
+	if err != nil && len(out) == 0 {
+		return err.Error(), err
+	}
+	return strings.TrimSpace(string(out)), err
+}
+
+// ReleaseAddr takes it off again (removed: it was there).
+func ReleaseAddr(a netip.Addr) (removed bool, err error) {
 	if !a.Is4() || !a.IsLoopback() || a == netip.AddrFrom4([4]byte{127, 0, 0, 1}) || !onLoopback(a) {
-		return nil
+		return false, nil
 	}
-	out, err := exec.Command(ifconfigPath, "lo0", "-alias", a.String()).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("taking %s off the loopback interface: %s", a, strings.TrimSpace(string(out)))
+	if out, err := ifconfig("lo0", "-alias", a.String()); err != nil {
+		return false, fmt.Errorf("taking %s off the loopback interface: %s", a, out)
 	}
-	return nil
+	return true, nil
 }
 
 func onLoopback(a netip.Addr) bool {
