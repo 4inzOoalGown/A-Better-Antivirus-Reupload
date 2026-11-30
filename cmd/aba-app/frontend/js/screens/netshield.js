@@ -8,6 +8,7 @@
 import { h, fill, ago, date } from '../dom.js';
 import { tile, line, COLORS } from '../icons.js';
 import { enter, toggle, button, toast, said, field } from '../ui.js';
+import { PC } from '../os.js';
 
 // What each kind of list looks like.
 export const KIND = {
@@ -66,7 +67,7 @@ export function createShield(app, pane) {
     fill(hero,
       h('div.nh-top', tile('netshield', COLORS.green, 't-xl', { live: true }),
         h('div.nh-t', h('div.nh-name', h('h3', 'NetShield'), h('span.state', { data: { on: state[1] } }, state[0])),
-          h('p', 'Blocks malware, scams, ads and trackers for every app on this PC: the sites never load.')),
+          h('p', PC('Blocks malware, scams, ads and trackers for every app on this PC: the sites never load.'))),
         toggle(on, 'NetShield', setOn)),
       on && !n.filtering && !paused && n.problem ? h('p.nh-warn', line('warn'), h('span', cap(n.problem) + '.')) : null,
       h('div.nh-mid', { class: on ? '' : 'off' },
@@ -95,7 +96,7 @@ export function createShield(app, pane) {
         const [ic, c] = kindIcon(l.id);
         return h('button.nl-puck', { type: 'button', class: l.on ? 'on' : '', title: l.says, data: { list: l.id }, on: { click: () => { open = true; drawLists(); } } },
           tile(ic, c, 't-lg', { live: l.on }), h('b', short(l.label)), h('span', l.on ? (l.blockedToday ? fmt(l.blockedToday) + ' today' : 'On') : 'Off'));
-      })), h('p.fine', 'Lists by ', h('b', 'HaGeZi'), ' (GPL-3.0), fetched by this PC once a day. ', n.lists.some(l => l.on && l.problem) ? h('span.nl-prob', 'A list didn’t update: the copy in use stays.') : null));
+      })), h('p.fine', 'Lists by ', h('b', 'HaGeZi'), PC(' (GPL-3.0), fetched by this PC once a day. '), n.lists.some(l => l.on && l.problem) ? h('span.nl-prob', 'A list didn’t update: the copy in use stays.') : null));
       return;
     }
     fill(lists, head, h('ul.nl-all', { id: 'nl-all' }, n.lists.map(l => {

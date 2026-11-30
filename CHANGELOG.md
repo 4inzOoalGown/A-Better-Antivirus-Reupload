@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+**The ABA app on macOS and Linux**
+
+- **The same app as on Windows, now on a Mac and on Linux** (GNOME, KDE and others; Wayland and X11): Home, the
+  catch with Kill it / Unfreeze once / It's mine, the full report, History, Baits, Trusted, Settings with NetShield,
+  the welcome tour, and removing ABA. It says "Mac" or "computer" and takes `/…` paths. macOS: ABA in Applications,
+  Launchpad and Spotlight; Linux: ABA in the desktop's applications (from the .deb, the .rpm, or `aba install`).
+- **When ABA catches something, the app opens by itself** for an administrator at the screen, straight on the catch,
+  as on Windows; anyone else sees what's frozen and that an administrator has to decide.
+- **Opened by hand, it asks for an administrator's password first** (macOS's own prompt; polkit's on Linux, which
+  now says "A Better Antivirus needs an administrator's password."). Cancelled: the locked view, whose "Open ABA"
+  asks again.
+- **How it's kept safe:** the window runs with your own rights, never root's. Everything that needs root it asks of
+  ABA's service, which checks every request the way the Windows app does and only answers an app it gave a one-time
+  pass to (after the password, or on a catch). Details: docs/app-unix.md.
+- Updates bring the app along; `ABA_NO_APP=1` at install leaves it out. Without a desktop (a server) nothing
+  changes: popups, phone alerts and the terminal as before. Linux needs WebKitGTK 4.1 (the packages recommend it).
+
 **What's new, for people updated from the terminal-only ABA (Windows)**
 
 - **One notification when an update brings the app:** "ABA has an app now: open ABA from the Start menu to see
@@ -80,6 +97,15 @@
   service stops, dies or hangs (its resolver missing three questions in a row), so lookups go straight to your DNS
   servers again within seconds; nothing of it is written to disk. A VPN's own company names and `/etc/resolver`
   files keep going to their servers. `aba netshield` and `aba install --netshield=` work on a Mac.
+- **Works with VPNs** (tested with real WireGuard and OpenVPN clients on all three systems, full and split
+  tunnel, kill switches on and off; table in docs/netshield.md). Fixed on the way: with a full-tunnel VPN,
+  NetShield no longer asks your home network's DNS server past the tunnel (a DNS leak; Linux, Windows); on Linux
+  a full-tunnel VPN no longer undoes the blocks after the first lookup (NetworkManager, wg-quick); on a Mac an
+  OpenVPN 2.7 connection no longer takes every lookup past NetShield; on Windows a VPN's kill switch (WireGuard's
+  "Block untunneled traffic", OpenVPN's block-outside-dns) no longer makes every lookup a second slower:
+  NetShield stands back while it's on, says so, and is back within seconds of the VPN disconnecting (as it now
+  is, everywhere, when a VPN that took over all of DNS lets go). The "DNS bypass" list says plainly that it can
+  stop VPN apps from connecting.
 
 **Linux and macOS**
 
