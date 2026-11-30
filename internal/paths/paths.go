@@ -149,3 +149,9 @@ func WinName(name string) error {
 
 // errNotRegular: OpenRegular found something other than an ordinary file.
 var errNotRegular = errors.New("not an ordinary file")
+
+// InRecycleBin reports whether p is in a Windows drive's Recycle Bin
+// (C:\$Recycle.Bin\…).
+func InRecycleBin(p string) bool {
+	return len(p) > 3 && p[1] == ':' && strings.HasPrefix(strings.ToLower(p[2:]), `\$recycle.bin\`)
+}

@@ -460,3 +460,6 @@ func detach(cmd *exec.Cmd) {
 
 // watchHealth: detectionHealth already said whether the baits are watched.
 func (s *server) watchHealth(add func(name string, ok bool, detail string)) {}
+
+// formerCopies: only Windows follows a moved bait file by its identity.
+func (s *server) formerCopies(path string) []formerCopy { return nil }

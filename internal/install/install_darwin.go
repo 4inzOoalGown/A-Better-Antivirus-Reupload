@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -19,56 +18,14 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/netguard"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
+	"github.com/vulnix0x4/a-better-antivirus/internal/people"
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
 )
 
-// CurrentUser resolves the user being protected: whoever ran the installer,
-// not root, whom it runs as. In order: ABA_USER (a name, to say it outright),
-// the account sudo was called from, the person logged in at the screen.
-func CurrentUser() (config.UserInfo, error) {
-	var u *user.User
-	if name := os.Getenv("ABA_USER"); name != "" {
-		found, err := lookupUser(name)
-		if err != nil {
-			return config.UserInfo{}, fmt.Errorf("ABA_USER=%s: %w", name, err)
-		}
-		u = found
-	}
-	if id := os.Getenv("SUDO_UID"); u == nil && id != "" && id != "0" {
-		u, _ = lookupUser(id)
-	}
-	if u == nil {
-		if uid, ok := consoleUser(); ok && uid != 0 {
-			u, _ = lookupUser(strconv.FormatUint(uint64(uid), 10))
-		}
-	}
-	if u == nil && os.Geteuid() != 0 {
-		u, _ = user.Current()
-	}
-	if u == nil || u.Uid == "0" {
-		return config.UserInfo{}, errors.New("couldn't tell whose files to protect: run it with sudo from that person's account, or name them with ABA_USER=<name>")
-	}
-	home := u.HomeDir
-	if fi, err := os.Stat(home); err != nil || !fi.IsDir() {
-		return config.UserInfo{}, fmt.Errorf("%s has no home folder (%s)", u.Username, home)
-	}
-	// Where Mac apps keep their data: the nearest thing to AppData.
-	support := filepath.Join(home, "Library", "Application Support")
-	return config.UserInfo{
-		SID: u.Uid, Name: u.Username, Profile: home,
-		Desktop: filepath.Join(home, "Desktop"), Documents: filepath.Join(home, "Documents"), Downloads: filepath.Join(home, "Downloads"),
-		RoamingAppData: support, LocalAppData: support,
-	}, nil
-}
-
-func lookupUser(nameOrID string) (*user.User, error) {
-	if _, err := strconv.Atoi(nameOrID); err == nil {
-		return user.LookupId(nameOrID)
-	}
-	return user.Lookup(nameOrID)
-}
-
-func consoleUser() (uint32, bool) { return svcctl.ConsoleUser() }
+// CurrentUser is the person being protected: the person at this computer,
+// not root (whom the installer runs as) or an administrator whose password
+// was typed for them (see package people).
+func CurrentUser() (config.UserInfo, error) { return people.Current() }
 
 // cleanupSteps clear away what the first version left: a second copy of the
 // program ("aba") inside the app bundle.
