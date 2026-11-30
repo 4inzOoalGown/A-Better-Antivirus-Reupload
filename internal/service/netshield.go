@@ -397,7 +397,7 @@ func (s *server) dnsAlive() bool {
 	if at == "" {
 		return false
 	}
-	return netshield.Probe(at, 3*time.Second) == nil
+	return netshield.Probe(at, 2*time.Second) == nil
 }
 
 // netShieldHealth is NetShield's line in the health check.
