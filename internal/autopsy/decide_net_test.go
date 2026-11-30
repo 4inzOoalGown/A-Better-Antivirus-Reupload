@@ -308,3 +308,29 @@ func TestNamesSharedAddress(t *testing.T) {
 		}
 	}
 }
+
+// A burst to its server already under way when it opened your data (one
+// keep-alive connection posting all along, as the doxbin.cy stub did) is
+// "after", and its time is when it opened your data, not when the burst began:
+// never "after it opened your data ... at" an earlier time.
+func TestBurstSpanningTheReadIsTimedFromTheRead(t *testing.T) {
+	res := netOf(func(r *netrec.Record) {
+		r.Resolved(readAt.Add(-time.Second), stealerPID, "discord.com", []netip.Addr{discord.Addr()})
+		r.Send(readAt.Add(-600*time.Millisecond), stealerPID, discord, 0, true, false)
+		r.Send(readAt.Add(-600*time.Millisecond), stealerPID, discord, 500, false, false)
+		r.Send(readAt.Add(200*time.Millisecond), stealerPID, discord, 700, false, false)
+	})
+	a := run(netFacts(res))
+	if a.Sent != alerts.SentSome {
+		t.Fatalf("sent = %s (%q)", a.Sent, a.SentWhy)
+	}
+	for _, s := range a.Sends {
+		if s.After && s.First.Before(readAt) {
+			t.Errorf("an after-send timed %s, before it opened the data at %s", s.First, readAt)
+		}
+	}
+	// How much of the burst came after isn't known: the whole is named as such.
+	if want := "After it opened your data, it went on sending to discord.com (162.159.135.232:443) past that moment (about 1 KB on that connection in all, since " + clock(readAt.Add(-600*time.Millisecond)) + ")"; !strings.Contains(strings.Join(a.Summary, " "), want) {
+		t.Errorf("summary lacks %q: %q", want, a.Summary)
+	}
+}

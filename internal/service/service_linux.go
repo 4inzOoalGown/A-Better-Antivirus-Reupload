@@ -544,7 +544,9 @@ func (s *server) onOpen(ev fanwatch.Event) (deny bool) {
 		s.eng.NoteEvasion(ev.PID, fmt.Sprintf(aliasWhy, ev.Alias))
 	}
 	if ev.Held && s.decideOpen(ev.Path, ev.At, ev.PID) {
-		go s.safe("terminal notice", func() { tellTerminal(ev.PID) })
+		if s.firstNotice(holdKeyOf(ev.PID)) { // once per program, not per thread it held
+			go s.safe("terminal notice", func() { tellTerminal(ev.PID) })
+		}
 		return false
 	}
 	a := &detect.Access{Time: ev.At, Op: detect.OpRead, Path: ev.Path, Alias: ev.Alias, PID: ev.PID}
@@ -676,3 +678,33 @@ func detach(cmd *exec.Cmd) {
 
 // formerCopies: only Windows follows a moved bait file by its identity.
 func (s *server) formerCopies(path string) []formerCopy { return nil }
+
+// holdOtherOpens is how long a program's other bait open waits, paused by
+// fanotify, for the decision about its first one: below fanwatch's Timeout
+// (3 s), after which an open without a verdict is refused, which would stall
+// an innocent program reading with many threads.
+const holdOtherOpens = 2 * time.Second
+
+// openHeld: every open decided here is a fanotify permission event, held
+// until it gets its verdict.
+func (s *server) openHeld(holdKey) bool { return true }
+
+// firstNotice reports whether k hasn't been told it was frozen yet (a
+// program reading with eight threads would otherwise get eight notices).
+func (s *server) firstNotice(k holdKey) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.noticed == nil {
+		s.noticed = map[holdKey]time.Time{}
+	}
+	for old, at := range s.noticed {
+		if time.Since(at) > time.Hour {
+			delete(s.noticed, old)
+		}
+	}
+	if _, done := s.noticed[k]; done {
+		return false
+	}
+	s.noticed[k] = time.Now()
+	return true
+}
