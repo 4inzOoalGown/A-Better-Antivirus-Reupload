@@ -424,3 +424,41 @@ func TestEntropy(t *testing.T) {
 		t.Errorf("text %.2f", e)
 	}
 }
+
+// A bait the attack renamed after the copy is still the bait: never read
+// (it would trip ABA) or restored, under its new name either.
+func TestRenamedBaitIsLeftAlone(t *testing.T) {
+	l := newLab(t)
+	before, during := l.from.Add(-time.Hour), l.from.Add(5*time.Second)
+	l.both("Desktop/passwords.txt", []byte("bait"), before)
+	l.both("Desktop/a.txt", []byte("mine"), before)
+	// the copy is a hard link of the same file here, as a shadow copy keeps
+	// a file's identity
+	os.Remove(filepath.Join(l.copy, "Desktop/passwords.txt"))
+	if err := os.Link(filepath.Join(l.live, "Desktop/passwords.txt"), filepath.Join(l.copy, "Desktop/passwords.txt")); err != nil {
+		t.Skip("no hard links here:", err)
+	}
+	os.Rename(filepath.Join(l.live, "Desktop/passwords.txt"), filepath.Join(l.live, "Desktop/aaa.locked"))
+	l.put(l.live, "Desktop/a.txt", noise(64), during)
+	l.dirTime(l.live, "Desktop", during)
+	bait := filepath.Join(l.live, "Desktop/passwords.txt")
+	in := l.input(func(p string) bool { return p == bait })
+	in.BaitPaths = []string{bait}
+	peeked := map[string]bool{}
+	in.Peek = func(p string) ([]byte, error) { peeked[filepath.Base(p)] = true; return peek(p) }
+	var p Plan
+	MakePlan(in, &p)
+	if peeked["aaa.locked"] || peeked["passwords.txt"] {
+		t.Fatalf("read a bait: %v", peeked)
+	}
+	for _, l := range [][]Item{p.Restore, p.Unsure, p.New, p.Kept, p.Skipped} {
+		for _, it := range l {
+			if strings.Contains(it.Path, "aaa.locked") || strings.Contains(it.Path, "passwords") {
+				t.Fatalf("the bait is in the plan: %+v", it)
+			}
+		}
+	}
+	if got := kinds(p.Restore); got["a.txt"] != KindDamaged {
+		t.Fatalf("restore %v", got)
+	}
+}

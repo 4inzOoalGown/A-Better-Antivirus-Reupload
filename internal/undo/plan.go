@@ -124,6 +124,10 @@ type Input struct {
 	// renamed or moved by the attack, a hard link to one): never read or
 	// written either. Filled in by MakePlan from Bait and FormerIDs.
 	BaitIDs map[string]bool
+	// BaitPaths: where the baits are (or were). Their identity in the copy
+	// is added to BaitIDs too: a bait the attack renamed after the copy is
+	// the same file, under its new name.
+	BaitPaths []string
 	// From, To: when the program started and was stopped (To plus Grace is
 	// the end of the window). Manual: no catch, From is the copy's time.
 	From, To time.Time
@@ -182,10 +186,40 @@ func MakePlan(in Input, p *Plan) {
 			p.Copies = append(p.Copies, cp)
 		}
 		pl.cp, pl.rd = cp, rd
+		pl.baitIDs(root)
 		pl.walk(root, rd.Path(root), true, false)
 	}
 	for _, l := range [][]Item{p.Restore, p.Unsure, p.Kept, p.New, p.Skipped} {
 		sort.Slice(l, func(i, j int) bool { return strings.ToLower(l[i].Path) < strings.ToLower(l[j].Path) })
+	}
+}
+
+// baitIDs adds the identity of each bait in root, as the copy and the
+// folder now list it (nothing is opened), to BaitIDs.
+func (pl *planner) baitIDs(root string) {
+	byDir := map[string][]string{}
+	for _, b := range pl.in.BaitPaths {
+		if within(b, root) {
+			byDir[filepath.Dir(b)] = append(byDir[filepath.Dir(b)], filepath.Base(b))
+		}
+	}
+	for dir, names := range byDir {
+		for _, d := range []string{dir, pl.rd.Path(dir)} {
+			if d == "" {
+				continue
+			}
+			ms, err := pl.in.List(d)
+			if err != nil {
+				continue
+			}
+			for _, m := range ms {
+				for _, n := range names {
+					if m.ID != "" && key(m.Name) == key(n) {
+						pl.in.BaitIDs[m.ID] = true
+					}
+				}
+			}
+		}
 	}
 }
 
