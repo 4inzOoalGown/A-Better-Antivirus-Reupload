@@ -22,7 +22,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -100,7 +99,8 @@ func AppAssetName(tag string) string {
 // downloaded exe: Apply installs them together.
 func AppBeside(exe string) string { return strings.TrimSuffix(exe, ".exe") + ".app.exe" }
 
-// Latest asks GitHub for the newest published release.
+// Latest asks GitHub for the newest published release (GitHub's "Latest":
+// never a pre-release). Find is what checks for updates.
 func Latest(ctx context.Context) (*Release, error) {
 	b, err := get(ctx, API, maxSmall)
 	if err != nil {
@@ -116,41 +116,18 @@ func Latest(ctx context.Context) (*Release, error) {
 	return &r, nil
 }
 
-// Newer reports whether release tag is newer than the running version.
-// Dev/CI builds and anything that isn't plain vX.Y.Z never update.
+// Newer reports whether release tag is newer than the running version
+// (ParseVersion: vX.Y.Z or vX.Y.Z-beta.N, a beta before its release).
+// Dev/CI builds and anything else never update.
 func Newer(current, tag string) bool {
-	c, ok1 := parse(current)
-	t, ok2 := parse(tag)
-	if !ok1 || !ok2 {
-		return false
-	}
-	for i := 0; i < 3; i++ {
-		if t[i] != c[i] {
-			return t[i] > c[i]
-		}
-	}
-	return false
+	c, ok1 := ParseVersion(current)
+	t, ok2 := ParseVersion(tag)
+	return ok1 && ok2 && t.Compare(c) > 0
 }
 
-// Updatable reports whether this build can update itself at all.
-func Updatable(current string) bool { _, ok := parse(current); return ok }
-
-func parse(v string) ([3]int, bool) {
-	var out [3]int
-	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
-	parts := strings.Split(v, ".")
-	if len(parts) != 3 {
-		return out, false
-	}
-	for i, p := range parts {
-		n, err := strconv.Atoi(p)
-		if err != nil || n < 0 {
-			return out, false
-		}
-		out[i] = n
-	}
-	return out, true
-}
+// Updatable reports whether this build can update itself at all: a
+// release or a beta.
+func Updatable(current string) bool { _, ok := ParseVersion(current); return ok }
 
 // Download fetches the release exe for this PC into dir, after verifying the
 // signed checksum list. It returns the path of the verified file. The
@@ -159,9 +136,13 @@ func parse(v string) ([3]int, bool) {
 // PoolsBeside(the exe's path), and so does the desktop app (AppAssetName),
 // to AppBeside, unless it was left out of this install on purpose: Apply
 // installs them together.
-func Download(ctx context.Context, r *Release, dir string) (string, error) {
-	if r.Draft || r.Prerelease {
-		return "", errors.New("refusing a draft or pre-release")
+//
+// channel is the PC's update channel: Find chose r for it, and Download
+// checks again (a beta only on the beta channel; never a draft, or a beta
+// published as a release).
+func Download(ctx context.Context, r *Release, dir, channel string) (string, error) {
+	if err := Allowed(channel, r); err != nil {
+		return "", err
 	}
 	name := AssetName(r.Tag)
 	if _, ok := r.asset(name); !ok {
@@ -239,7 +220,7 @@ func published(ctx context.Context, tag string) (*Release, []byte, error) {
 	if err := json.Unmarshal(b, &r); err != nil {
 		return nil, nil, err
 	}
-	if r.Tag != tag || r.Draft || r.Prerelease {
+	if r.Tag != tag || consistent(&r) != nil {
 		return nil, nil, fmt.Errorf("no published release %s", tag)
 	}
 	sums, err := signedSums(ctx, &r)

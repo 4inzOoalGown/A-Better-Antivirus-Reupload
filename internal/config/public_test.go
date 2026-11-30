@@ -52,4 +52,15 @@ func TestPublicStatusGivesNothingAway(t *testing.T) {
 	if c2.Preset != "" || len(c2.Responses) != 0 || !c2.LearningUntil.IsZero() || len(s2.Baits) != 2 || healthy != 1 || len(s2.Frozen) != 1 || s2.Isolation == nil || s2.ServiceVersion != "v9.9.9" {
 		t.Fatalf("view: %+v %+v", c2, s2)
 	}
+	// The update channel is there for `aba update --check` without admin
+	// rights: always said, so an empty one means an older service.
+	if p.UpdateChannel != "stable" {
+		t.Errorf("channel %q", p.UpdateChannel)
+	}
+	cfg.UpdateChannel = "beta"
+	if p := MakePublic(cfg, st, "v9.9.9", 7, 2); p.UpdateChannel != "beta" {
+		t.Errorf("channel %q", p.UpdateChannel)
+	} else if c3, _ := p.View(); c3.UpdateChannel != "beta" {
+		t.Errorf("view channel %q", c3.UpdateChannel)
+	}
 }
