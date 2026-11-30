@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
@@ -10,7 +11,13 @@ import (
 // service has Full Disk Access and eslogger runs. That's only known inside
 // the service, so what it last recorded is shown, and whether it's watching
 // right now.
+//
+// Also whether the flight recorder could read its list of your real stores
+// (only macOS builds read it from data: see baits/storelist.go).
 func checkDetection(admin bool, st *config.State, add func(l Level, name, detail, fix string)) {
+	if err := baits.StoreListErr(); err != nil {
+		add(Problem, "Flight recorder", err.Error()+": it only watches the real files a bait stands in for, not your browsers' other secrets, keychain or keys. Install ABA again to repair", "")
+	}
 	const fix = "System Settings > Privacy & Security > Full Disk Access: switch on \"" + paths.ServiceDisplayName + "\" (`sudo aba doctor --fix` opens it)"
 	seen := false
 	if st != nil {
