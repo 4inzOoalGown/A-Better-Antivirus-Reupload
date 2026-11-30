@@ -74,7 +74,7 @@ func TestPrune(t *testing.T) {
 		t.Fatalf("drops %+v, want only old", drops)
 	}
 	// Over the cap: the oldest that isn't held, never the newest.
-	drops = Prune(p, own[1:3], "C", Space{Total: 1000, Free: 900, Known: true, Used: 200}, t0.Add(-keep+2*time.Hour))
+	drops = Prune(p, own[1:3], "C", Space{Total: 1000, Free: 900, Known: true, Used: 200}, t0)
 	if len(drops) != 0 {
 		t.Fatalf("held and newest stay: %+v", drops)
 	}

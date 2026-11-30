@@ -13,6 +13,10 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/install"
 )
 
+// The setup tests below drive the screens as they were before ransomware
+// undo had a question; TestSetupAsksUndo drives that one.
+func init() { UndoAvailable = func() bool { return false } }
+
 // Keys as a terminal sends them.
 const (
 	enter = "\r"
@@ -358,5 +362,35 @@ func TestReviewMentionsNetShield(t *testing.T) {
 	off := reviewSummary(modeRecommended, 17, "balanced", "", "", false, true, "0", false, trapAnswers{asked: true, shieldAsked: true, shieldOK: true})
 	if !strings.Contains(off, "aba netshield on") {
 		t.Errorf("off: %s", off)
+	}
+}
+
+// Ransomware undo is asked after NetShield: yes is the default (on), "n"
+// keeps it off; either way it's a decision (never nil).
+func TestSetupAsksUndo(t *testing.T) {
+	UndoAvailable = func() bool { return true }
+	defer func() { UndoAvailable = func() bool { return false } }()
+	// Recommended → phone: not now → clippers, miners → NetShield → undo → auto-update → Install.
+	o, ok, err := drive(t, wizardInput(), enter, enter, enter, enter, enter, enter, enter, enter)
+	if err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	if o.Undo == nil || !*o.Undo {
+		t.Fatalf("undo: %v", o.Undo)
+	}
+	o, ok, err = drive(t, wizardInput(), enter, enter, enter, enter, enter, "n", enter, enter)
+	if err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	if o.Undo == nil || *o.Undo {
+		t.Fatalf("undo answered no: %v", o.Undo)
+	}
+	// Keeping the settings asks nothing and leaves it as it is.
+	in := wizardInput()
+	ex := config.Default()
+	ex.Undo.On = true
+	in.Existing = ex
+	if k := KeepOptions(in); k.Undo != nil {
+		t.Fatalf("keep: %v", k.Undo)
 	}
 }
