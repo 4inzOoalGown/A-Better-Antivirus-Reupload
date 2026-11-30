@@ -19,7 +19,8 @@ func readScutil(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(b)
+	// (Windows checks testdata out with CRLF line ends.)
+	return strings.ReplaceAll(string(b), "\r\n", "\n")
 }
 
 // withoutOurs drops NetShield's resolver from a `scutil --dns` dump: what
