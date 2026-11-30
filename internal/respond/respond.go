@@ -125,7 +125,11 @@ func Kill(alertID string) (*Report, error) {
 	if err != nil {
 		return rep, err
 	}
-	Preserve(a, rep)
+	if !a.Verdict.KeepRunning {
+		// (The browser you're using gets no autopsy: what an alert about it
+		// froze is the program that put its code in, not the alert's program.)
+		Preserve(a, rep)
+	}
 	stillCut := false
 	err = config.UpdateState(func(st *config.State) error {
 		for _, b := range st.Blocked {
