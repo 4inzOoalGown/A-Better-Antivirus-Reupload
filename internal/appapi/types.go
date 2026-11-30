@@ -233,8 +233,11 @@ type AlertRow struct {
 	// Line is one short sentence for the row ("Opened the Discord bait.").
 	Line string `json:"line"`
 	Bait string `json:"bait,omitempty"` // the first bait's label
-	Icon string `json:"icon"`           // stealer | miner | clipper | trusted | quiet | test | system
-	Test bool   `json:"test"`
+	// Access is what was done to the first bait (read | delete | write |
+	// swap | mine): the page writes Line in the app's language from it.
+	Access string `json:"access,omitempty"`
+	Icon   string `json:"icon"` // stealer | miner | clipper | trusted | quiet | test | system
+	Test   bool   `json:"test"`
 }
 
 // What an alert was about.
@@ -489,6 +492,15 @@ type TimelineEvent struct {
 	Detail   string `json:"detail,omitempty"`
 	// Bad: this is the part that hurts (it read real data; data got out).
 	Bad bool `json:"bad"`
+	// What Label is made of, for the page to say it in the app's language:
+	// read: Who ("Chrome") and What (cookies | passwords | key | wallet |
+	// data); send: Bytes and Host; bait: Bait (its label); frozen: What
+	// (frozen | cut | killed).
+	What  string `json:"what,omitempty"`
+	Who   string `json:"who,omitempty"`
+	Bytes int64  `json:"bytes,omitempty"`
+	Host  string `json:"host,omitempty"`
+	Bait  string `json:"bait,omitempty"`
 }
 
 // Read is a real store's file it opened, for certain.

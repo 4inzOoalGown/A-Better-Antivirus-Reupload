@@ -71,6 +71,14 @@
   if (Q.has('notouch')) { delete snap.touches; snap.absent = [...snap.absent, 'touchChart']; }
   if (Q.has('noreplant')) for (const b of baits.items.slice(0, 3)) { b.replant = false; b.replantWhy = b.files[0].path + ' changed after ABA made it (something else may use it now): ABA leaves it as it is'; }
   if (Q.has('update')) { for (const o of [snap.update, settings.update]) { o.latest = 'v0.10.3'; o.available = true; } }
+  // The look (Settings › Display): ?theme=dark|light (else the system's), ?lang=es|pt-BR|fr|de (else
+  // the browser's), ?zoom=125. SetPrefs keeps them for this page (and says the language it speaks).
+  const LANGS = ['en', 'es', 'pt-BR', 'fr', 'de'];
+  const sysLang = () => { for (const l of navigator.languages || []) { const b = l.split('-')[0]; const m = b === 'pt' ? 'pt-BR' : LANGS.find(x => x === b); if (m) return m; } return 'en'; };
+  const prefs = { theme: ['dark', 'light'].includes(Q.get('theme')) ? Q.get('theme') : 'system', lang: LANGS.includes(Q.get('lang')) ? Q.get('lang') : 'system', zoom: [100, 125, 150, 175, 200].includes(+Q.get('zoom')) ? +Q.get('zoom') : 100 };
+  // (kept across a reload, as the app keeps them in a file: the language changes by reloading)
+  try { const kept = JSON.parse(sessionStorage.getItem('mock.prefs') || 'null'); if (kept) Object.assign(prefs, kept); } catch { /* none */ }
+  const langNow = () => prefs.lang === 'system' ? sysLang() : prefs.lang;
   const pending = [];
   let progress = { running: false, kind: '', events: [] };
   const step = text => progress.events.push({ event: 'step', text, time: new Date().toISOString() });
@@ -243,7 +251,7 @@
 
   const full = fn => (...a) => mode === 'full' ? fn(...a) : Promise.reject(new Error('this needs administrator rights: use Open ABA'));
   const API = {
-    Info: async () => ({ mode, elevated: mode === 'full', version: snap.version, alert: Q.has('open') ? (pick ? pick.id : snap.waiting[0] ? snap.waiting[0].id : '') : '', runtime: 'mock', guard: { ok: true }, selftest: false, probe: Q.has('probe'), welcome: mode === 'full' && tourLeft.length > 0 && !welcomed, tour: mode === 'full' ? tourLeft.slice() : [], os: Q.get("os") || "windows",
+    Info: async () => ({ mode, elevated: mode === 'full', version: snap.version, alert: Q.has('open') ? (pick ? pick.id : snap.waiting[0] ? snap.waiting[0].id : '') : '', runtime: 'mock', guard: { ok: true }, selftest: false, probe: Q.has('probe'), welcome: mode === 'full' && tourLeft.length > 0 && !welcomed, tour: mode === 'full' ? tourLeft.slice() : [], os: Q.get("os") || "windows", prefs: clone(prefs), lang: langNow(), systemTheme: Q.get('systheme') || undefined,
       whatsNew: mode === 'full' && !(tourLeft.length > 0 && !welcomed) ? clone(news.filter(it => !newsSeen.has(it.id))) : [] }),
     Snapshot: full(async () => { if (Q.has('nodata')) throw new Error('open C:\\ProgramData\\FileAccessMonitor\\config.json: Access is denied.'); return clone(snap); }),
     Alert: full(async id => { calls.push(['Alert', id]); if (!alerts[id]) throw new Error('no alert ' + id); return clone(alerts[id]); }),
@@ -261,6 +269,12 @@
     OpenElevated: async () => { calls.push(['OpenElevated']); await wait(300); return Q.has('uac') ? '' : "Windows didn't start ABA as administrator (mock)."; },
     Copy: async text => { calls.push(['Copy', text]); window.__copied = text; return true; },
     Pending: async () => pending.shift() || '',
+    SetPrefs: async (theme, lang, zoom) => {
+      calls.push(['SetPrefs', theme, lang, zoom]);
+      const ok = ['system', 'dark', 'light'].includes(theme) && (lang === 'system' || LANGS.includes(lang)) && [100, 125, 150, 175, 200].includes(zoom);
+      if (ok) { Object.assign(prefs, { theme, lang, zoom }); try { sessionStorage.setItem('mock.prefs', JSON.stringify(prefs)); } catch { /* none */ } }
+      return { saved: ok && mode === 'full', lang: langNow() };
+    },
     SelftestDone: async () => {}, Probe: async () => ({ clicks: 0, keys: 0 }), ProbeConfirm: async () => ({ clicks: 0, keys: 0 }),
   };
   window.go = { main: { API } };
@@ -270,7 +284,9 @@
     screen: Q.get('screen') || '', stageH: Number(Q.get('stageh')) || 0, alert: pick && !Q.has('open') ? pick.id : '', fixedNow: !Q.has('realnow'), calls,
     // a catch while the app is open: the alert goes into the snapshot and the open request
     catchNow(name = 'frozen-sent') { const a = clone(F['alert-' + name]); alerts[a.id] = a; const fz = clone(F['home-frozen']); fz.preset = snap.preset; snap = fz; pending.push(a.id); },
-    state: () => ({ snap, settings, alerts, catalog, trusted, baits, uninstalled, tourLeft, newsSeen: [...newsSeen] }),
+    state: () => ({ prefs: clone(prefs), snap, settings, alerts, catalog, trusted, baits, uninstalled, tourLeft, newsSeen: [...newsSeen] }),
     secretsSent,
   };
+  // ?catchin=5: a stealer is caught 5 seconds after the page opens (for a screen reader to hear it arrive)
+  if (Number(Q.get('catchin')) > 0) setTimeout(() => window.__abaDev.catchNow(), Number(Q.get('catchin')) * 1000);
 })();

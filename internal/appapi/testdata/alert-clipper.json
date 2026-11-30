@@ -103,14 +103,16 @@
         "offsetMs": 0,
         "kind": "bait",
         "label": "Opened the The clipboard bait bait",
-        "bad": false
+        "bad": false,
+        "bait": "The clipboard bait"
       },
       {
         "at": "2026-11-11T16:40:02Z",
         "offsetMs": 0,
         "kind": "frozen",
         "label": "Frozen",
-        "bad": false
+        "bad": false,
+        "what": "frozen"
       }
     ],
     "reads": [],

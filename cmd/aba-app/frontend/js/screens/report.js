@@ -2,44 +2,49 @@
 // left the PC, the files it packed, the program, and the evidence. Where ABA
 // doesn't know, it says so. All of it is the caught program's own strings:
 // text only.
-import { h, s, $, fill, bytes, offset, span, clock, dayTime, baseName, cap, clamp, plural, now } from '../dom.js';
+//
+// The report's findings (ABA's autopsy: its headline, steps, notes, the
+// whole text) are written by the service in English; in another language
+// they're shown as they are, marked English (goN), under the page's own words.
+import { h, s, $, fill, bytes, offset, span, clock, dayTime, baseName, cap, clamp, now } from '../dom.js';
 import { tile, line, COLORS, alertIcon } from '../icons.js';
-import { button, spinner, copyButton, toast, dialog, confirmDialog, tick } from '../ui.js';
+import { button, spinner, copyButton, toast, dialog, confirmDialog, words, tick } from '../ui.js';
 import { reduced } from '../gfx.js';
-import { didWhat } from './caught.js';
-import { PC } from '../os.js';
+import { didWhat, eventLabel, gist } from './caught.js';
+import { t, tx, goT, goN, language } from '../i18n.js';
 
-const NUM = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
-const WHERE = { memory: 'Found in its memory', file: 'Found in a file it wrote', 'memory+file': 'Found in its memory and in a file', connection: 'It connected here' };
+const WHERE = { memory: 'where.memory', file: 'where.file', 'memory+file': 'where.both', connection: 'where.connection' };
 const ADDR = {
-  'discord-webhook': ['discord', 'A Discord webhook', 'The thief reads what arrives here.'],
-  'telegram-bot': ['telegram', 'A Telegram bot', 'The thief reads what arrives here.'],
-  url: ['globe', 'A web address', ''],
-  connection: ['up', 'A connection it made', ''],
+  'discord-webhook': ['discord', 'addr.discord', 'addr.thiefReads'],
+  'telegram-bot': ['telegram', 'addr.telegram', 'addr.thiefReads'],
+  url: ['globe', 'addr.url', ''],
+  connection: ['up', 'addr.connection', ''],
 };
 
 // "Kill X: it's still frozen." -> a title and the rest. The words stay as
 // they are (only a first letter is capitalised, never an address).
-const capWord = t => /^[a-z]+:\/\//.test(t) ? t : cap(t);
-function splitStep(t) {
-  let i = t.indexOf(': ');
-  if (i > 0 && i < 64) return [t.slice(0, i), capWord(t.slice(i + 2))];
-  i = t.indexOf(', then ');
-  if (i > 0 && i < 64) return [t.slice(0, i), capWord(t.slice(i + 2))];
-  return t.length > 64 ? ['', t] : [t, ''];
+const capWord = w => /^[a-z]+:\/\//.test(w) ? w : cap(w);
+function splitStep(w) {
+  let i = w.indexOf(': ');
+  if (i > 0 && i < 64) return [w.slice(0, i), capWord(w.slice(i + 2))];
+  i = w.indexOf(', then ');
+  if (i > 0 && i < 64) return [w.slice(0, i), capWord(w.slice(i + 2))];
+  return w.length > 64 ? ['', w] : [w, ''];
 }
-function stepIcon(t) {
-  if (/chrome/i.test(t)) return ['chrome', COLORS.amber];
-  if (/discord/i.test(t)) return ['discord', COLORS.ice];
-  if (/telegram/i.test(t)) return ['telegram', COLORS.ice];
-  if (/crypto|wallet|seed/i.test(t)) return ['wallet', COLORS.green];
-  if (/password|sign out|log ?out|2fa/i.test(t)) return ['key', COLORS.ink];
-  if (/offline|internet/i.test(t)) return ['netoff', COLORS.red];
-  if (/scan|defender|reset/i.test(t)) return ['shield', COLORS.green];
+// (from the English words, whatever language they're shown in)
+function stepIcon(w) {
+  if (/chrome/i.test(w)) return ['chrome', COLORS.amber];
+  if (/discord/i.test(w)) return ['discord', COLORS.ice];
+  if (/telegram/i.test(w)) return ['telegram', COLORS.ice];
+  if (/crypto|wallet|seed/i.test(w)) return ['wallet', COLORS.green];
+  if (/password|sign out|log ?out|2fa/i.test(w)) return ['key', COLORS.ink];
+  if (/offline|internet/i.test(w)) return ['netoff', COLORS.red];
+  if (/scan|defender|reset/i.test(w)) return ['shield', COLORS.green];
   return null;
 }
 const panel = (cls, title, hint, ...kids) => h('div.panel', { class: cls, data: { reveal: '1' } }, h('div.ph', h('h3', title), hint ? (hint instanceof Node ? hint : h('span.hint', hint)) : null), ...kids);
-const list = (items, cls = '') => h('ul.r-list', { class: cls }, items.map(t => h('li', t)));
+// a list of what the service wrote (English, unless the catalog has it)
+const list = (items, cls = '') => h('ul.r-list', { class: cls }, items.map(w => h('li', typeof w === 'string' ? goN(w) : w)));
 
 export function createReport(app) {
   const el = $('#report'); const wrap = h('div.r-wrap'); el.append(wrap);
@@ -64,14 +69,14 @@ export function createReport(app) {
     const revs = before.map((e, i) => {
       const [n, c] = ico(e);
       return h('div.rev', { class: e.kind === 'start' ? '' : e.kind === 'bait' ? 'amber' : e.bad ? 'red' : 'amber', vars: { left: (2 + i * step) + '%', width: `calc(${step}% - 14px)`, '--k': i } },
-        tile(n, c), h('time', e.kind === 'start' ? clock(e.at, true) : offset(e.offsetMs)), h('b', e.label), e.detail ? h('p', e.detail) : null);
+        tile(n, c), h('time', e.kind === 'start' ? clock(e.at, true) : offset(e.offsetMs)), h('b', eventLabel(a, e)), e.detail ? h('p', e.detail) : null);
     });
-    if (fz) revs.push(h('div.rev.ice', { vars: { left: (split + 2) + '%', width: `calc(${100 - split - 4}%)`, '--k': before.length } }, tile('snow', COLORS.ice), h('time', offset(fz.offsetMs)), h('b', fz.label),
-      h('p', a.frozenNow ? (a.cutOff ? 'Internet cut' : 'Still held') : a.outcome === 'killed' ? 'Killed since' : 'Let go since')));
-    const svg = s('svg', { class: 'rt-line', viewBox: '0 0 1200 8', preserveAspectRatio: 'none' }, s('path', { d: 'M0 4H1200', pathLength: 100 }));
-    return panel('r-time', dur >= 1000 && before.length > 1 ? `The ${span(dur, true)} that mattered` : 'What happened', dayTime(r.baitAt || a.time),
+    if (fz) revs.push(h('div.rev.ice', { vars: { left: (split + 2) + '%', width: `calc(${100 - split - 4}%)`, '--k': before.length } }, tile('snow', COLORS.ice), h('time', offset(fz.offsetMs)), h('b', eventLabel(a, fz)),
+      h('p', a.frozenNow ? (a.cutOff ? t('tl.internetCut') : t('tl.stillHeld')) : a.outcome === 'killed' ? t('tl.killedSince') : t('tl.letGoSince'))));
+    const svg = s('svg', { class: 'rt-line', viewBox: '0 0 1200 8', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, s('path', { d: 'M0 4H1200', pathLength: 100 }));
+    return panel('r-time', dur >= 1000 && before.length > 1 ? t('tl.mattered', { dur: span(dur, true) }) : t('tl.whatHappened'), dayTime(r.baitAt || a.time),
       h('div.rt', { vars: { '--split': split + '%' } }, h('div.rt-free'), fz ? h('div.rt-ice', line('snow')) : null, svg, revs),
-      dropped ? h('p.fine', `${plural(dropped, 'more moment')} in the text at the end.`) : null);
+      dropped ? h('p.fine', t('tl.dropped', { n: dropped })) : null);
   }
 
   /* ---- what to do ---- */
@@ -79,17 +84,18 @@ export function createReport(app) {
   // ABA: they're there after a restart, and in `aba alerts show`).
   function todo(a, r) {
     const T = a.todo && a.todo.steps.length ? a.todo : null;
-    const steps = T ? T.steps : (r && r.steps.length ? r.steps : a.checklist).map(t => ({ id: '', text: t, done: false }));
+    const steps = T ? T.steps : (r && r.steps.length ? r.steps : a.checklist).map(w => ({ id: '', text: w, done: false }));
     if (!steps.length) return null;
     const urgent = T ? T.urgent : r && r.steps.length ? r.stepsUrgent : a.tier === 'critical';
     const count = h('span.hint.td-count', { 'aria-live': 'polite' });
-    const tally = () => { const n = steps.filter(x => x.done).length; count.textContent = `${n} of ${steps.length} done`; count.classList.toggle('all', n === steps.length); };
+    const tally = () => { const n = steps.filter(x => x.done).length; count.textContent = t('todo.done', { n, total: steps.length }); count.classList.toggle('all', n === steps.length); };
     const items = steps.map((st, i) => {
-      const [title, rest] = splitStep(st.text); const ic = stepIcon(title || rest);
-      const kill = /^kill /i.test(title) && a.buttons.includes('kill') ? button('Kill it', { icon: 'x', cls: 'kill sm', onClick: async () => { const res = await app.answer(a, 'kill'); toast(res.message || (res.ok ? 'Killed.' : "That didn't work."), res.ok ? 'ok' : 'bad'); } }) : null;
+      const shown = goT(st.text), en = shown === st.text && language() !== 'en';
+      const [title, rest] = splitStep(shown); const ic = stepIcon(st.text);
+      const kill = /^kill /i.test(st.text) && a.buttons.includes('kill') ? button(t('btn.kill'), { icon: 'x', cls: 'kill sm', onClick: async () => { const res = await app.answer(a, 'kill'); toast(words(res, t('btn.done.kill'), t('ui.didntWork')), res.ok ? 'ok' : 'bad'); } }) : null;
       const li = h('li', { class: st.done ? 'done' : '' });
       // The number is the tick: click it (or Space on it) when the step is done.
-      const num = st.id ? h('button.num.tickn', { type: 'button', role: 'checkbox', 'aria-checked': String(st.done), 'aria-label': `Done: ${title || rest}` }, h('span', String(i + 1)), line('check'))
+      const num = st.id ? h('button.num.tickn', { type: 'button', role: 'checkbox', 'aria-checked': String(st.done), 'aria-label': t('todo.tick', { step: title || rest }) }, h('span', String(i + 1)), line('check'))
         : h('span.num', String(i + 1));
       if (st.id) num.addEventListener('click', async () => {
         if (num.disabled) return;
@@ -98,14 +104,14 @@ export function createReport(app) {
         set(want); // at once; back if ABA says no
         const res = await app.bridge.act(want ? 'step-done' : 'step-undo', a.id, st.id);
         num.disabled = false;
-        if (!res.ok) { set(!want); toast(res.message || "Couldn't save that.", 'bad'); return; }
+        if (!res.ok) { set(!want); toast(words(res, '', t('todo.cantSave')), 'bad'); return; }
         app.refreshAlert(a.id);
       });
-      fill(li, num, h('div', title ? h('b', title) : null, rest ? h('p', { class: title ? '' : 'solo' }, rest) : null), kill || (ic ? tile(ic[0], ic[1]) : null));
+      fill(li, num, h('div', en ? { lang: 'en' } : null, title ? h('b', title) : null, rest ? h('p', { class: title ? '' : 'solo' }, rest) : null), kill || (ic ? tile(ic[0], ic[1]) : null));
       return li;
     });
     if (T) tally();
-    return panel('r-todo', urgent ? 'Do these now' : 'To be safe', T ? count : null, h('ol', items));
+    return panel('r-todo', urgent ? t('todo.now') : t('todo.safe'), T ? count : null, h('ol', items));
   }
 
   /* ---- where it was sending ---- */
@@ -113,66 +119,67 @@ export function createReport(app) {
   // the address's number: the page never sends the address); a Telegram bot
   // can only be reported (Act bot-report writes the report to send).
   const TD = {
-    deleted: ['check', 'good', 'Shut down'],
-    'already-gone': ['check', 'good', 'Already gone'],
-    failed: ['warn', 'bad', "Couldn't shut it down"],
-    'rate-limited': ['history', 'warn', 'Discord asked to wait'],
+    deleted: ['check', 'good', 'td.deleted'],
+    'already-gone': ['check', 'good', 'td.gone'],
+    failed: ['warn', 'bad', 'td.failed'],
+    'rate-limited': ['history', 'warn', 'td.wait'],
   };
-  const doneTD = t => t && (t.state === 'deleted' || t.state === 'already-gone');
+  const doneTD = x => x && (x.state === 'deleted' || x.state === 'already-gone');
   async function shutDown(a, x) {
-    const res = await confirmDialog('Shut down this webhook?', [
-      'ABA asks Discord to delete it. Discord lets whoever has a webhook’s address do that, and this program carried it.',
-      'Only that request goes out: nothing of yours. Once it’s gone, this thief’s program can’t send anything there again, from any computer.'],
-    { yes: 'Shut it down', icon: 'discord', color: COLORS.red, doIt: () => app.bridge.act('webhook-delete', a.id, String(x.n)).then(r => ({ ...r, ok: true, said: r })) });
+    const res = await confirmDialog(t('td.ask'), [t('td.ask1'), t('td.ask2')],
+      { yes: t('td.yes'), icon: 'discord', color: COLORS.red, doIt: () => app.bridge.act('webhook-delete', a.id, String(x.n)).then(r => ({ ...r, ok: true, said: r })) });
     if (!res) return;
     const r = res.said || res;
-    toast(r.message || (r.ok ? 'Shut down.' : "Couldn't shut it down."), r.ok ? 'ok' : 'bad');
+    toast(words(r, t('td.deletedToast'), t('td.failedToast')), r.ok ? 'ok' : 'bad');
     await app.refreshAlert(a.id);
   }
   async function reportBot(a, x) {
     const r = await app.bridge.act('bot-report', a.id, String(x.n));
     const rep = r.ok && r.details && r.details.report;
-    if (!rep || typeof rep.body !== 'string') { toast(r.message || "Couldn't write the report.", 'bad'); return; }
-    const row = (label, text) => h('div.br-row', h('span.br-l', label), h('span.br-v.sel', text), copyButton(app.bridge, () => text, 'Copy', 'sm ghost'));
-    dialog('Report this bot to Telegram', [
-      h('p.dlg-note', 'Only Telegram can shut a bot down. Send this from your own email, on any device: it holds the bot’s ID and key and this program’s fingerprint, nothing of yours.'),
-      row('To', String(rep.to || '')), row('Subject', String(rep.subject || '')),
-      h('div.bf', h('div.bf-h', h('b', 'Message'), copyButton(app.bridge, () => rep.body, 'Copy it', 'sm ghost')), h('pre.well.sel', { tabindex: '0' }, rep.body)),
-      h('ul.r-list.br-notes', (Array.isArray(rep.notes) ? rep.notes : []).map(t => h('li', String(t))),
-        h('li', 'ABA doesn’t use the bot’s key itself: an outsider can’t delete a bot, and logging it out only keeps it away for ten minutes.')),
+    if (!rep || typeof rep.body !== 'string') { toast(words(r, '', t('bot.cantWrite')), 'bad'); return; }
+    const row = (label, text) => h('div.br-row', h('span.br-l', label), h('span.br-v.sel', text), copyButton(app.bridge, () => text, t('ui.copy'), 'sm ghost'));
+    dialog(t('bot.title'), [
+      h('p.dlg-note', t('bot.note')),
+      row(t('bot.to'), String(rep.to || '')), row(t('bot.subject'), String(rep.subject || '')),
+      h('div.bf', h('div.bf-h', h('b', t('bot.message')), copyButton(app.bridge, () => rep.body, t('ui.copyIt'), 'sm ghost')), h('pre.well.sel', { tabindex: '0', lang: 'en' }, rep.body)),
+      h('ul.r-list.br-notes', (Array.isArray(rep.notes) ? rep.notes : []).map(w => h('li', goN(String(w)))),
+        h('li', t('bot.noKey'))),
     ], { wide: true });
   }
   function takedownLine(x) {
-    const t = x.takedown; if (!t) return null;
-    const [ic, tone, word] = TD[t.state] || TD.failed;
-    const wait = t.state === 'rate-limited' && t.retryAt ? ` Try again after ${clock(t.retryAt)}.` : '';
-    return h('div.td-state', { class: tone, role: 'status' }, line(ic), h('div', h('b', word), h('p', t.words + wait), h('small', dayTime(t.time))));
+    const td = x.takedown; if (!td) return null;
+    const [ic, tone, word] = TD[td.state] || TD.failed;
+    const wait = td.state === 'rate-limited' && td.retryAt ? [' ', t('td.tryAfter', { time: clock(td.retryAt) })] : null;
+    return h('div.td-state', { class: tone, role: 'status' }, line(ic), h('div', h('b', t(word)), h('p', goN(td.words), wait), h('small', dayTime(td.time))));
   }
   function hookButtons(a, x, small) {
     if (x.action === 'shutdown' && !doneTD(x.takedown)) {
       const again = x.takedown && x.takedown.state !== 'deleted';
       const early = x.takedown && x.takedown.state === 'rate-limited' && x.takedown.retryAt && new Date(x.takedown.retryAt) > now();
-      const b = button(again ? 'Try again' : small ? 'Shut down' : 'Shut down this webhook', { icon: 'power', cls: (small ? 'sm ghost ' : 'sm ') + 'shut', onClick: () => { shutDown(a, x); } }); // (the question shows it working, not the button)
-      if (early) { b.disabled = true; b.title = 'Discord asked to wait'; }
+      const b = button(again ? t('td.again') : small ? t('td.short') : t('td.long'), { icon: 'power', cls: (small ? 'sm ghost ' : 'sm ') + 'shut', onClick: () => { shutDown(a, x); } }); // (the question shows it working, not the button)
+      if (early) { b.disabled = true; b.title = t('td.wait'); }
       return b;
     }
-    if (x.action === 'report') return button(small ? 'Report' : 'Report this bot', { icon: 'megaphone', cls: (small ? 'sm ghost ' : 'sm ') + 'shut', onClick: () => reportBot(a, x) });
+    if (x.action === 'report') return button(small ? t('bot.short') : t('bot.long'), { icon: 'megaphone', cls: (small ? 'sm ghost ' : 'sm ') + 'shut', onClick: () => reportBot(a, x) });
     return null;
   }
   function sending(a, r) {
     const rows = [];
     if (a.mine) {
-      if (a.mine.pool) rows.push({ icon: 'pick', color: COLORS.amber, title: 'A mining pool', sub: 'It tried to mine here, for someone else.', value: a.mine.pool, hint: 'The miner trap answered instead' });
-      if (a.mine.wallet) rows.push({ icon: 'wallet', color: COLORS.red, title: 'The wallet it mines for', sub: a.mine.agent ? `Miner: ${a.mine.agent}` : '', value: a.mine.wallet });
+      if (a.mine.pool) rows.push({ icon: 'pick', color: COLORS.amber, title: t('send.pool'), sub: t('send.poolSub'), value: a.mine.pool, hint: t('send.poolHint') });
+      if (a.mine.wallet) rows.push({ icon: 'wallet', color: COLORS.red, title: t('send.mineWallet'), sub: a.mine.agent ? t('send.miner', { agent: a.mine.agent }) : '', value: a.mine.wallet });
     }
     const w = (a.clipper && a.clipper.wallet) || (r && r.attackerWallet);
-    if (w) rows.push({ icon: 'wallet', color: COLORS.red, title: "The attacker's address", sub: cap((a.clipper && a.clipper.note) || (r && r.walletNote) || 'what it swapped in for yours') + '.', value: w });
+    if (w) {
+      const note = (a.clipper && a.clipper.note) || (r && r.walletNote);
+      rows.push({ icon: 'wallet', color: COLORS.red, title: t('send.attacker'), sub: note ? goN(cap(note) + '.') : t('send.swappedIn'), value: w });
+    }
     // A webhook first (it can be shut down from here), then a bot, connections, the rest.
     const rank = { 'discord-webhook': 0, 'telegram-bot': 1, connection: 2 };
     const ads = (r ? r.addresses : []).map((ad, i) => [ad, i]).sort((x, y) => ((rank[x[0].kind] ?? 3) - (rank[y[0].kind] ?? 3)) || (x[1] - y[1])).map(x => x[0]);
     for (const ad of ads) {
       const [icon, title, sub] = ADDR[ad.kind] || ADDR.url;
-      rows.push({ kind: ad.kind, icon, color: ad.kind === 'url' || ad.kind === 'connection' ? COLORS.amber : COLORS.red, title: ADDR[ad.kind] ? title : (ad.label || title), sub: sub || (ad.shareable ? '' : 'It may be from your own data it collected.'), value: ad.value, hint: WHERE[ad.where] || '',
+      rows.push({ kind: ad.kind, icon, color: ad.kind === 'url' || ad.kind === 'connection' ? COLORS.amber : COLORS.red, title: ADDR[ad.kind] ? t(title) : (ad.label ? goT(ad.label) : t(title)), sub: sub ? t(sub) : (ad.shareable ? '' : t('send.yourOwn')), value: ad.value, hint: WHERE[ad.where] ? t(WHERE[ad.where]) : '',
         n: ad.n, action: ad.action || '', takedown: ad.takedown || null });
     }
     if (!rows.length) return null;
@@ -180,16 +187,16 @@ export function createReport(app) {
     // Only web addresses found in it: that's a lead, not where it sent.
     const sure = a.mine || w || first.kind !== 'url';
     const gone = doneTD(first.takedown);
-    const why = first.action === 'shutdown' && !gone ? h('p.fine.hook-why', 'Shutting it down stops it for everyone this thief is stealing from.')
-      : first.action === 'report' ? h('p.fine.hook-why', 'Only Telegram can shut a bot down: ABA writes the report for you to send.') : null;
-    return panel('r-hook', a.mine ? 'Where it was mining' : sure ? 'Where it was sending' : 'Addresses found in it', sure ? first.hint : 'Leads, not proof it sent there',
+    const why = first.action === 'shutdown' && !gone ? h('p.fine.hook-why', t('send.whyShut'))
+      : first.action === 'report' ? h('p.fine.hook-why', t('send.whyReport')) : null;
+    return panel('r-hook', a.mine ? t('send.mining') : sure ? t('send.sending') : t('send.found'), sure ? first.hint : t('send.leads'),
       h('div.hook-row', { class: gone ? 'gone' : '' }, tile(first.icon, gone ? COLORS.dim : first.color, 't-lg', { live: !gone }), h('div', h('b', first.title), first.sub ? h('p', first.sub) : null)),
       h('div.well.url.sel', { class: gone ? 'struck' : '' }, first.value),
       h('div.hook-btns', copyButton(app.bridge, () => first.value), hookButtons(a, first, false)),
       takedownLine(first), why,
       rest.length ? h('div.hook-more', rest.slice(0, 3).map(x => h('div.hm', { class: doneTD(x.takedown) ? 'gone' : '' }, tile(x.icon, x.color, 't-sm'),
-        h('div', h('b', x.title + (doneTD(x.takedown) ? ' (shut down)' : '')), h('p.mono.sel', x.value)), hookButtons(a, x, true), copyButton(app.bridge, () => x.value, 'Copy', 'sm ghost')))) : null,
-      rows.length > 4 ? h('p.fine', `${rows.length - 4} more in the text at the end.`) : null);
+        h('div', h('b', doneTD(x.takedown) ? t('send.shutDown', { what: x.title }) : x.title), h('p.mono.sel', x.value)), hookButtons(a, x, true), copyButton(app.bridge, () => x.value, t('ui.copy'), 'sm ghost')))) : null,
+      rows.length > 4 ? h('p.fine', t('send.moreAtEnd', { n: rows.length - 4 })) : null);
   }
 
   /* ---- what left the PC ---- */
@@ -197,23 +204,23 @@ export function createReport(app) {
     const state = r.dataLeft; let sends = r.sends.slice().sort((x, y) => (y.after - x.after) || (y.bytes - x.bytes));
     if (!state && !sends.length) return null;
     const more = Math.max(0, sends.length - 3); sends = sends.slice(0, 3);
-    const says = state === 'nothing' ? h('div.fl-say.good', line('check'), h('div', h('b', PC('Nothing left this PC once it had your data.')), sends.length ? h('p', 'What it sent earlier is below.') : null))
-      : state === 'cannot-tell' ? h('div.fl-say.warn', line('ask'), h('div', h('b', PC("ABA can't tell what left this PC.")), r.dataLeftWhy.map(t => h('p', t))))
-        : state === 'sent' ? null : null;
-    const legend = h('div.legend', sends.some(x => x.after) ? h('span', h('i.lg.r'), 'Got out, after it had your data') : null, sends.some(x => !x.after) ? h('span', h('i.lg.a'), 'Sent before it touched anything of yours') : null);
+    const says = state === 'nothing' ? h('div.fl-say.good', line('check'), h('div', h('b', t('gist.nothingLeft')), sends.length ? h('p', t('flow.earlier')) : null))
+      : state === 'cannot-tell' ? h('div.fl-say.warn', line('ask'), h('div', h('b', t('gist.cannotTell')), r.dataLeftWhy.map(w => h('p', goN(w)))))
+        : null;
+    const legend = h('div.legend', sends.some(x => x.after) ? h('span', h('i.lg.r'), t('flow.gotOut')) : null, sends.some(x => !x.after) ? h('span', h('i.lg.a'), t('flow.before')) : null);
     let diagram = null;
     if (sends.length) {
       const p = a.program; const [ic, c] = alertIcon(a.category === 'miner' ? 'miner' : a.category === 'clipper' ? 'clipper' : 'stealer');
-      const src = h('div.fl-src', tile(ic, c, 't-lg'), h('div', h('b', p ? p.name : 'The program'), h('p', p ? (p.signed ? 'signed' : 'unsigned') : '')));
+      const src = h('div.fl-src', tile(ic, c, 't-lg'), h('div', h('b', p ? p.name : t('flow.theProgram')), h('p', p ? (p.signed ? t('flow.signed') : t('flow.unsigned')) : '')));
       const dst = h('div.fl-dst', sends.map(x => h('div.fl-card', { class: x.after ? 'red' : 'amber' },
-        h('span.fl-h', x.host || x.to), h('b', `${bytes(x.bytes)} ${x.after ? 'got out' : 'went out'}`),
-        h('span.fl-s', (x.after ? `${span(Math.abs(x.offsetMs))} ${x.offsetMs <= 0 ? 'before' : 'after'} it opened the bait` : 'Before it had anything of yours') + (x.lan ? ', on your own network' : '')))));
+        h('span.fl-h', x.host || x.to), h('b', t(x.after ? 'flow.amountOut' : 'flow.amountWent', { amount: bytes(x.bytes) })),
+        h('span.fl-s', x.after ? t(x.offsetMs <= 0 ? 'flow.beforeBait' : 'flow.afterBait', { span: span(Math.abs(x.offsetMs)), lan: x.lan ? 'yes' : 'no' }) : t('flow.beforeAnything', { lan: x.lan ? 'yes' : 'no' })))));
       const svg = s('svg', { class: 'fl-svg', 'aria-hidden': 'true' });
       diagram = h('div.flow', { vars: { '--n': sends.length } }, src, svg, dst);
       flowBox = diagram; flowData = sends;
     } else { flowBox = null; flowData = null; }
     // "3 sends blocked / 194 KB never left" isn't known yet (absent: blockedSends)
-    return panel('r-flow', PC('What left your PC'), sends.length ? legend : null, says, diagram, more ? h('p.fine', `${plural(more, 'more destination')} in the text at the end.`) : null);
+    return panel('r-flow', t('flow.title'), sends.length ? legend : null, says, diagram, more ? h('p.fine', t('flow.moreDest', { n: more })) : null);
   }
   // The ribbons are measured once the panel has a size.
   function drawFlow() {
@@ -233,24 +240,25 @@ export function createReport(app) {
     svg.append(g);
   }
   function place(f, k) { const p = f.path.getPointAtLength(k * f.L); f.c.setAttribute('cx', p.x.toFixed(1)); f.c.setAttribute('cy', (p.y + f.j * f.w * .7).toFixed(1)); f.c.setAttribute('opacity', (Math.sin(k * Math.PI) * .9 + .1).toFixed(2)); }
-  if (!reduced) app.onFrame(t => { if (flows.length && el.classList.contains('on')) for (const f of flows) place(f, (t * f.sp + f.off) % 1); });
+  if (!reduced) app.onFrame(t0 => { if (flows.length && el.classList.contains('on')) for (const f of flows) place(f, (t0 * f.sp + f.off) % 1); });
   new ResizeObserver(() => drawFlow()).observe(el);
 
   /* ---- the files it packed ---- */
   function files(r) {
     if (!r.staged.length && !r.unpacked.length) return null;
-    const TAG = { 'real-copy': ['Real', 'red'], bait: ['Bait', 'ice'], 'named-like': ['Named like yours', 'amber'] };
+    const TAG = { 'real-copy': ['files.real', 'red'], bait: ['files.bait', 'ice'], 'named-like': ['files.namedLike', 'amber'] };
     const blocks = r.staged.slice(0, 3).map(f => {
       const big = Math.max(1, ...f.entries.map(e => e.size));
-      return h('div.stg', h('div.zip', h('div.zipico', tile(f.archive ? 'zip' : 'doc', COLORS.amber)), h('div', h('b.sel', f.name || baseName(f.path)), h('p', `${bytes(f.size)}${f.folder ? ', in ' + (baseName(f.folder) || f.folder) : ''}${f.heldOpen ? '. It had this open.' : ''}`))),
-        f.what && !f.entries.length ? h('p.fine', cap(f.what) + '.') : null,
-        f.entries.length ? h('div.bars', f.entries.slice(0, 6).map(e => { const [word, tone] = TAG[e.tag] || ['', 'dim']; return h('div', { class: tone, vars: { '--w': Math.max(2, Math.round(e.size / big * 100)) + '%' } }, h('span', line(e.tag === 'bait' ? 'hook' : e.tag === 'real-copy' ? 'warn' : 'doc'), h('span.bn', e.name)), h('em', bytes(e.size)), word ? h('small', word) : h('small.none'), h('u')); })) : null,
-        f.entries.length > 6 || f.more ? h('p.fine', `${plural((f.entries.length > 6 ? f.entries.length - 6 : 0) + (f.more || 0), 'more file')} not shown.`) : null);
+      const about = [f.folder ? t('files.sizeIn', { size: bytes(f.size), folder: baseName(f.folder) || f.folder }) : bytes(f.size), f.heldOpen ? t('files.heldOpen') : ''].filter(Boolean).join(t('files.sep'));
+      return h('div.stg', h('div.zip', h('div.zipico', tile(f.archive ? 'zip' : 'doc', COLORS.amber)), h('div', h('b.sel', f.name || baseName(f.path)), h('p', about))),
+        f.what && !f.entries.length ? h('p.fine', goN(cap(f.what) + '.')) : null,
+        f.entries.length ? h('div.bars', f.entries.slice(0, 6).map(e => { const [word, tone] = TAG[e.tag] || ['', 'dim']; return h('div', { class: tone, vars: { '--w': Math.max(2, Math.round(e.size / big * 100)) + '%' } }, h('span', line(e.tag === 'bait' ? 'hook' : e.tag === 'real-copy' ? 'warn' : 'doc'), h('span.bn', e.name)), h('em', bytes(e.size)), word ? h('small', t(word)) : h('small.none'), h('u')); })) : null,
+        f.entries.length > 6 || f.more ? h('p.fine', t('files.notShown', { n: (f.entries.length > 6 ? f.entries.length - 6 : 0) + (f.more || 0) })) : null);
     });
     const saved = r.staged.some(f => f.saved);
-    return panel('r-files', r.staged.length ? 'Files it packed' : 'Files it left', saved ? 'A copy is kept as evidence' : '', blocks,
-      r.staged.length > 3 ? h('p.fine', `${plural(r.staged.length - 3, 'more file')} in the text at the end.`) : null,
-      r.unpacked.length ? h('div.unp', h('b', 'Its own code, unpacked while it ran'), list(r.unpacked.slice(0, 4).map(u => `${baseName(u.dir) || u.dir}: ${plural(u.files, 'file')}, ${bytes(u.size)}`))) : null);
+    return panel('r-files', r.staged.length ? t('files.packed') : t('files.left'), saved ? t('files.kept') : '', blocks,
+      r.staged.length > 3 ? h('p.fine', t('files.moreAtEnd', { n: r.staged.length - 3 })) : null,
+      r.unpacked.length ? h('div.unp', h('b', t('files.unpacked')), list(r.unpacked.slice(0, 4).map(u => t('files.unpackedRow', { dir: baseName(u.dir) || u.dir, n: u.files, size: bytes(u.size) })))) : null);
   }
 
   /* ---- the program ---- */
@@ -259,72 +267,73 @@ export function createReport(app) {
     const row = (k, v, cls = '') => v ? h('div', h('dt', k), h('dd', { class: cls + ' sel' }, v)) : null;
     const sha = p.sha256 ? p.sha256.replace(/(.{4})/g, '$1 ').trim() : '';
     const copyAll = a.report && a.report.sections && a.report.sections.length
-      ? copyButton(app.bridge, () => a.report.sections.map(x => x.title.toUpperCase() + '\n' + x.lines.join('\n')).join('\n\n'), 'Copy the whole report') : null;
+      ? copyButton(app.bridge, () => a.report.sections.map(x => x.title.toUpperCase() + '\n' + x.lines.join('\n')).join('\n\n'), t('prog.copyAll')) : null;
     // The program's size isn't known yet (absent: programSize)
-    return panel('r-prog', 'The program', copyAll, h('dl',
-      row('File', p.path), row('Signature', p.signature, p.signed ? '' : 'redt'),
-      row('Started by', p.startedBy), p.commandLine && p.commandLine.replace(/"/g, '') !== p.path ? row('Command line', p.commandLine, 'mono') : null,
-      row('Ran as', p.user), p.origin && p.origin.line ? h('div', h('dt', 'Came from'), h('dd.sel', p.origin.line, h('small', 'What the browser recorded: a lead, not proof.'))) : null,
-      row('Process', `${p.pid}${p.exited ? ' (it has ended)' : ''}`),
-      sha ? h('div', h('dt', 'Fingerprint'), h('dd.mono.sel', sha, copyButton(app.bridge, () => p.sha256, 'Copy', 'sm ghost'))) : null,
-      a.baits.length ? row(a.baits.length > 1 ? 'Baits' : 'Bait', a.baits.map(b => b.label).join(', ')) : null));
+    return panel('r-prog', t('prog.title'), copyAll, h('dl',
+      row(t('prog.file'), p.path), row(t('prog.signature'), goN(p.signature), p.signed ? '' : 'redt'),
+      row(t('prog.startedBy'), p.startedBy), p.commandLine && p.commandLine.replace(/"/g, '') !== p.path ? row(t('prog.cmd'), p.commandLine, 'mono') : null,
+      row(t('prog.ranAs'), p.user), p.origin && p.origin.line ? h('div', h('dt', t('prog.cameFrom')), h('dd.sel', language() !== 'en' && p.origin.line.startsWith('Downloaded from ') ? t('prog.downloadedFrom', { url: p.origin.line.slice(16) }) : goN(p.origin.line), h('small', t('prog.lead')))) : null,
+      row(t('prog.process'), p.exited ? t('prog.ended', { pid: String(p.pid) }) : String(p.pid)),
+      sha ? h('div', h('dt', t('prog.fingerprint')), h('dd.mono.sel', sha, copyButton(app.bridge, () => p.sha256, t('ui.copy'), 'sm ghost'))) : null,
+      a.baits.length ? row(t('prog.baits', { n: a.baits.length }), a.baits.map(b => goT(b.label)).join(', ')) : null));
   }
 
   /* ---- evidence, what ABA did, what it could see ---- */
   function evidence(a, r) {
     const ev = r && r.evidence; const kids = [];
     if (ev) {
-      kids.push(h('div.ev-top', tile(ev.saved ? 'lock' : 'doc', ev.saved ? COLORS.green : COLORS.dim, 't-lg'), h('div', h('b', ev.saved ? 'Saved, for administrators only' : 'Nothing was saved'), ev.saved && ev.folder ? h('p.mono.sel', ev.folder) : null)));
+      kids.push(h('div.ev-top', tile(ev.saved ? 'lock' : 'doc', ev.saved ? COLORS.green : COLORS.dim, 't-lg'), h('div', h('b', ev.saved ? t('ev.saved') : t('ev.notSaved')), ev.saved && ev.folder ? h('p.mono.sel', ev.folder) : null)));
       const notes = [];
-      if (ev.memoryImage) notes.push("It includes a copy of the program's memory, which may hold your own passwords and cookies. Keep it to yourself.");
-      if (ev.memoryScanned) notes.push(`${bytes(ev.memoryScanned)} of its memory looked through.`);
+      if (ev.memoryImage) notes.push(t('ev.memory'));
+      if (ev.memoryScanned) notes.push(t('ev.scanned', { size: bytes(ev.memoryScanned) }));
       if (notes.length) kids.push(list(notes));
     }
-    if (a.did.length) kids.push(h('h4', 'What ABA did'), h('ul.r-did', a.did.map(d => h('li', { class: d.ok ? 'ok' : 'bad' }, line(d.ok ? 'check' : 'warn'), h('span', d.words), h('time', clock(d.time))))));
-    if (a.reasons.length) kids.push(h('h4', 'Why ABA rated it so'), list(a.reasons.map(cap)));
-    return kids.length ? panel('r-evid', 'Evidence', null, kids) : null;
+    if (a.did.length) kids.push(h('h4', t('ev.did')), h('ul.r-did', a.did.map(d => h('li', { class: d.ok ? 'ok' : 'bad' }, line(d.ok ? 'check' : 'warn'), h('span', goN(d.words)), h('time', clock(d.time))))));
+    if (a.reasons.length) kids.push(h('h4', t('ev.why')), list(a.reasons.map(cap)));
+    return kids.length ? panel('r-evid', t('ev.title'), null, kids) : null;
   }
   function seen(r) {
     const kids = [];
     if (r.watched.length) kids.push(h('div.r-watch', r.watched.map(w => h('div', { class: w.state }, line(w.state === 'watched' ? 'check' : w.state === 'absent' ? 'min' : 'ask'),
-      h('span', h('b', cap(w.name)), h('small', w.state === 'watched' ? 'watched' : w.state === 'absent' ? PC('not on this PC') : 'not seen' + (w.why ? ': ' + w.why : '')))))));
-    if (r.notes.length) kids.push(h('h4', "What couldn't be looked at"), list(r.notes));
-    if (r.left.length) kids.push(h('h4', 'What would start it again'), list(r.left, 'bad'));
-    if (r.openFiles.length) kids.push(h('h4', 'Files it has open'), list(r.openFiles.slice(0, 5).map(f => baseName(f.path) + (f.what ? ` (${f.what})` : '')), 'mono'));
-    return kids.length ? panel('r-seen', 'What ABA could see', null, kids) : null;
+      h('span', h('b', goN(cap(w.name))), h('small', w.state === 'watched' ? t('seen.watched') : w.state === 'absent' ? t('seen.absent') : w.why ? [t('seen.notSeenWhy'), ' ', goN(w.why)] : t('seen.notSeen')))))));
+    if (r.notes.length) kids.push(h('h4', t('seen.couldnt')), list(r.notes));
+    if (r.left.length) kids.push(h('h4', t('seen.again')), list(r.left, 'bad'));
+    if (r.openFiles.length) kids.push(h('h4', t('seen.open')), list(r.openFiles.slice(0, 5).map(f => baseName(f.path) + (f.what ? ` (${goT(f.what)})` : '')), 'mono'));
+    return kids.length ? panel('r-seen', t('seen.title'), null, kids) : null;
   }
   function unsure(r) {
     if (!r.unsure.length && !r.leads.length) return null;
     return h('div.panel.r-unsure', { data: { reveal: '1' } }, line('ask'), h('div',
-      r.unsure.length ? [h('h3', "Why ABA can't be sure"), list(r.unsure)] : null,
-      r.leads.length ? [h('h3', 'Hints, not proof'), list(r.leads)] : null));
+      r.unsure.length ? [h('h3', t('unsure.title')), list(r.unsure)] : null,
+      r.leads.length ? [h('h3', t('unsure.hints')), list(r.leads)] : null));
   }
   function fullText(r) {
     if (!r.sections.length) return null;
-    const body = h('div.r-text', { hidden: true }, r.sections.map(x => h('section', h('h4', x.title), x.lines.map(l => h('p.mono.sel', l)))));
-    const tog = h('button.btn.sm', { type: 'button', 'aria-expanded': 'false', on: { click: () => { body.hidden = !body.hidden; tog.setAttribute('aria-expanded', String(!body.hidden)); tog.querySelector('span').textContent = body.hidden ? 'Show it' : 'Hide it'; } } }, h('span', 'Show it'));
-    return panel('r-full', 'The whole report, as text', tog, body);
+    const body = h('div.r-text', { hidden: true, lang: 'en' }, r.sections.map(x => h('section', h('h4', x.title), x.lines.map(l => h('p.mono.sel', l)))));
+    const tog = h('button.btn.sm', { type: 'button', 'aria-expanded': 'false', on: { click: () => { body.hidden = !body.hidden; tog.setAttribute('aria-expanded', String(!body.hidden)); tog.querySelector('span').textContent = body.hidden ? t('full.show') : t('full.hide'); } } }, h('span', t('full.show')));
+    return panel('r-full', t('full.title'), tog, language() === 'en' ? null : h('p.fine', t('full.english')), body);
   }
 
   /* ---- undo the damage (ransomware undo: docs/ransomware-undo.md) ---- */
   // The plan (the dry run) and what a restore did, per alert, kept while
-  // the report is redrawn. Every path is shown as text.
-  const U = { id: '', busy: '', plan: null, out: null, err: '', step: '' };
+  // the report is redrawn. Every path is shown as text; what ABA's service
+  // wrote (a reason, a note, a step) is English, marked as such.
+  const U = { id: '', busy: '', plan: null, out: null, err: null, step: '' };
   const SHOW = 40;
-  const pathList = (items, cls = '') => h('ul.r-list.ud-files', { class: cls }, items.slice(0, SHOW).map(it => h('li', h('span.mono.sel', it.path), it.why ? h('small', ' ' + it.why) : null)));
-  const more = (n, shown) => n > shown ? h('p.fine', `…and ${plural(n - shown, 'more file')}. ${PC('The full list: aba undo preview')}`) : null;
+  // (a list that scrolls takes the focus, so the keyboard can scroll it)
+  const pathList = (items, label, cls = '') => h('ul.r-list.ud-files', { class: cls, tabindex: '0', 'aria-label': label }, items.slice(0, SHOW).map(it => h('li', h('span.mono.sel', it.path), it.why ? h('small', ' ', goN(it.why)) : null)));
+  const more = (n, shown) => n > shown ? h('p.fine', ...tx('ud.more', { n: n - shown, cmd: h('span.mono', 'aba undo preview') })) : null;
   async function undoPreview(a) {
-    U.busy = 'preview'; U.err = ''; U.out = null; update(A, true);
+    U.busy = 'preview'; U.err = null; U.out = null; update(A, true);
     const r = await app.bridge.act('undo-preview', a.id);
     U.busy = ''; U.plan = r.ok && r.details && Array.isArray(r.details.restore) ? r.details : null;
-    if (!U.plan) U.err = r.message || "ABA couldn't compare your files with a copy.";
+    if (!U.plan) U.err = words({ ok: false, message: r.message }, '', t('ud.cantCompare'));
     update(A, true);
   }
   async function undoRestore(a, unsure) {
     const p = U.plan; const n = p.counts.restore + (unsure ? p.counts.unsure : 0);
-    const ok = await confirmDialog(`Restore ${plural(n, 'file')}?`, ['Each one comes back as it was in the copy from ' + dayTime(p.copies[0].created) + '.',
-      'A damaged file is kept next to it, renamed “(damaged copy)”. Nothing is overwritten: something new in a file’s place stays, and the restored one comes back next to it.'],
-    { yes: 'Restore them', icon: 'history', color: COLORS.ice });
+    const ok = await confirmDialog(t('ud.confirmT', { n }), [t('ud.confirm1', { when: dayTime(p.copies[0].created) }), t('ud.confirm2')],
+      { yes: t('ud.restoreThem'), icon: 'history', color: COLORS.ice });
     if (!ok) return;
     U.busy = 'restore'; U.step = ''; update(A, true);
     const stop = app.watchProgress(evs => { const st = evs.filter(e => e.event === 'step'); U.step = st.length ? st[st.length - 1].text : ''; update(A, true); });
@@ -332,76 +341,73 @@ export function createReport(app) {
     const r = await app.bridge.act('undo-restore', a.id, p.digest + (unsure ? ',unsure' : ''));
     stop(); U.busy = '';
     U.out = r.details && Array.isArray(r.details.restored) ? r.details : null;
-    toast(U.out ? (U.out.failed.length ? `Restored ${plural(U.out.restored.length, 'file')}; ${U.out.failed.length} couldn’t be.` : `Restored ${plural(U.out.restored.length, 'file')}.`)
-      : r.message || "The restore didn't finish.", r.ok ? 'ok' : 'bad');
+    toast(U.out ? (U.out.failed.length ? t('ud.someFailed', { n: U.out.restored.length, f: U.out.failed.length }) : t('ud.restoredN', { n: U.out.restored.length }))
+      : words({ ok: false, message: r.message }, '', t('ud.didntFinish')), r.ok ? 'ok' : 'bad');
     U.plan = null; await app.refreshAlert(a.id); update(A, true);
   }
   function undoPanel(a) {
     const u = a.undo; if (!u || !u.supported) return null;
-    if (U.id !== a.id) Object.assign(U, { id: a.id, busy: '', plan: null, out: null, err: '' });
-    const title = u.ransomware ? 'Undo the damage' : 'Did it change your files?';
+    if (U.id !== a.id) Object.assign(U, { id: a.id, busy: '', plan: null, out: null, err: null });
     const kids = [];
-    const intro = u.ransomware ? 'Ransomware rewrites files before it reaches a bait. ABA compares your files with a copy of your disk from before it started, and puts back what it changed.'
-      : 'Ransomware often reads a file before it rewrites it, so it’s caught as a reader. ABA can compare your files with a copy of your disk from before it started.';
-    kids.push(h('div.ud-top', tile('history', COLORS.ice, 't-lg', { live: true }), h('div', h('p', intro),
-      !u.on ? h('p.fine', 'Ransomware undo is off, so ABA kept no copies of its own. Copies Windows or macOS kept (System Restore, Time Machine) may still help.') : null,
-      u.restored ? h('p.ud-done', line('check'), 'Restored ' + dayTime(u.restored) + '.') : null)));
-    if (U.busy === 'preview') kids.push(h('div.s-prog', spinner(), h('span', 'Comparing your files with the copy from before (this can take a minute)…')));
-    else if (U.busy === 'restore') kids.push(h('div.s-prog', spinner(), h('span', U.step || 'Restoring…')));
+    kids.push(h('div.ud-top', tile('history', COLORS.ice, 't-lg', { live: true }), h('div', h('p', t(u.ransomware ? 'ud.introRansom' : 'ud.introReader')),
+      !u.on ? h('p.fine', t('ud.offNote')) : null,
+      u.restored ? h('p.ud-done', line('check'), t('ud.restoredAt', { when: dayTime(u.restored) })) : null)));
+    if (U.busy === 'preview') kids.push(h('div.s-prog', spinner(), h('span', t('ud.comparing'))));
+    else if (U.busy === 'restore') kids.push(h('div.s-prog', spinner(), h('span', U.step ? goN(U.step) : t('ud.restoring'))));
     else if (U.out) {
       const o = U.out;
-      kids.push(h('p.ud-sum', line(o.failed.length ? 'warn' : 'check'), `Restored ${plural(o.restored.length, 'file')}.`, o.failed.length ? ` ${plural(o.failed.length, 'file')} couldn’t be:` : ''));
-      if (o.failed.length) kids.push(h('ul.r-list.ud-files.bad', o.failed.slice(0, SHOW).map(d => h('li', h('span.mono.sel', d.path), h('small', ' ' + d.error)))), more(o.failed.length, SHOW));
+      kids.push(h('p.ud-sum', line(o.failed.length ? 'warn' : 'check'), t('ud.restoredN', { n: o.restored.length }), o.failed.length ? [' ', t('ud.failedN', { n: o.failed.length })] : null));
+      if (o.failed.length) kids.push(h('ul.r-list.ud-files.bad', { tabindex: '0', 'aria-label': t('ud.lFailed') }, o.failed.slice(0, SHOW).map(d => h('li', h('span.mono.sel', d.path), h('small', ' ', goN(d.error))))), more(o.failed.length, SHOW));
       const moved = o.restored.filter(d => d.as);
-      if (moved.length) kids.push(h('h4', 'Put back next to something new in its place'), h('ul.r-list.ud-files', moved.slice(0, SHOW).map(d => h('li', h('span.mono.sel', d.as)))));
-      if (o.record) kids.push(h('p.fine', 'A record of what was done: ', h('span.mono.sel', o.record)));
+      if (moved.length) kids.push(h('h4', t('ud.putBackNext')), h('ul.r-list.ud-files', { tabindex: '0', 'aria-label': t('ud.putBackNext') }, moved.slice(0, SHOW).map(d => h('li', h('span.mono.sel', d.as)))));
+      if (o.record) kids.push(h('p.fine', ...tx('ud.record', { path: h('span.mono.sel', o.record) })));
     } else if (U.plan) {
       const p = U.plan, c = p.counts;
-      for (const n of p.notes) kids.push(h('p.ud-note', line('warn'), n));
-      const from = p.copies.length ? 'from the copy of ' + dayTime(p.copies[0].created) : '';
-      const un = c.unsure ? tick(false, 'Also restore these') : null;
-      if (!c.restore && !c.unsure) kids.push(h('p.ud-sum', line('check'), `Nothing of yours needs restoring: no file changed while it ran${from ? ' (compared with the copy of ' + dayTime(p.copies[0].created) + ')' : ''}.`));
-      else kids.push(h('p.ud-sum', `${plural(c.restore, 'file')} to restore (${bytes(c.bytes)}), ${from}.`),
+      for (const n of p.notes) kids.push(h('p.ud-note', line('warn'), goN(n)));
+      const when = p.copies.length ? dayTime(p.copies[0].created) : '';
+      const un = c.unsure ? tick(false, t('ud.alsoRestore')) : null;
+      if (!c.restore && !c.unsure) kids.push(h('p.ud-sum', line('check'), when ? t('ud.nothingFrom', { when }) : t('ud.nothing')));
+      else kids.push(h('p.ud-sum', when ? t('ud.toRestoreFrom', { n: c.restore, size: bytes(c.bytes), when }) : t('ud.toRestore', { n: c.restore, size: bytes(c.bytes) })),
         // (the button first: the lists can be long)
-        h('div.ud-btns', button('Restore these files', { icon: 'history', cls: 'primary sm', onClick: () => undoRestore(a, un && un.getAttribute('aria-checked') === 'true') }),
-          button('Look again', { icon: 'refresh', cls: 'sm ghost', onClick: () => undoPreview(a) }),
-          h('span.fine', 'Damaged files are kept, renamed. Nothing is overwritten.')));
-      if (c.restore) kids.push(pathList(p.restore), more(c.restore, Math.min(SHOW, p.restore.length)));
-      if (c.unsure) kids.push(h('h4', `Changed while it ran, but not scrambled (${c.unsure})`), pathList(p.unsure), more(c.unsure, Math.min(SHOW, p.unsure.length)), h('label.ud-un', un, h('span', `Also restore these ${c.unsure}`)));
-      if (c.new) kids.push(h('h4', `New files that appeared while it ran (${c.new}): left where they are. Check them, then delete them.`), pathList(p.new), more(c.new, Math.min(SHOW, p.new.length)));
-      if (c.kept) kids.push(h('p.fine', `${plural(c.kept, 'other file')} changed, but not while it ran: left as they are.`));
+        h('div.ud-btns', button(t('ud.restoreThese'), { icon: 'history', cls: 'primary sm', onClick: () => undoRestore(a, un && un.getAttribute('aria-checked') === 'true') }),
+          button(t('ud.lookAgain'), { icon: 'refresh', cls: 'sm ghost', onClick: () => undoPreview(a) }),
+          h('span.fine', t('ud.keptRenamed'))));
+      if (c.restore) kids.push(pathList(p.restore, t('ud.lRestore')), more(c.restore, Math.min(SHOW, p.restore.length)));
+      if (c.unsure) kids.push(h('h4', t('ud.unsureH', { n: c.unsure })), pathList(p.unsure, t('ud.lUnsure')), more(c.unsure, Math.min(SHOW, p.unsure.length)), h('label.ud-un', un, h('span', t('ud.alsoRestoreN', { n: c.unsure }))));
+      if (c.new) kids.push(h('h4', t('ud.newH', { n: c.new })), pathList(p.new, t('ud.lNew')), more(c.new, Math.min(SHOW, p.new.length)));
+      if (c.kept) kids.push(h('p.fine', t('ud.keptOther', { n: c.kept })));
     } else {
-      if (U.err) kids.push(h('p.ud-note', line('warn'), U.err));
-      kids.push(h('div.ud-btns', button(u.ransomware ? 'See what can be restored' : 'See what it changed', { icon: 'history', cls: 'sm' + (u.ransomware ? ' primary' : ''), onClick: () => undoPreview(a) })),
-        h('p.fine', 'Nothing changes until you choose to restore.'));
+      if (U.err) kids.push(h('p.ud-note', line('warn'), h('span', U.err)));
+      kids.push(h('div.ud-btns', button(t(u.ransomware ? 'ud.seeRestorable' : 'ud.seeChanged'), { icon: 'history', cls: 'sm' + (u.ransomware ? ' primary' : ''), onClick: () => undoPreview(a) })),
+        h('p.fine', t('ud.nothingChanges')));
     }
-    return panel('r-undo', title, null, kids);
+    return panel('r-undo', t(u.ransomware ? 'ud.titleRansom' : 'ud.titleReader'), null, kids);
   }
 
   /* ---- share it, copy it raw, look again ---- */
   function tools(a) {
-    const exp = button('Save a shareable file', { icon: 'save', cls: 'sm', onClick: () => exportIoc(a) });
-    const raw = button('Copy raw', { icon: 'code', cls: 'sm ghost', title: 'The alert file as it is (JSON), for whoever helps you', onClick: async b => {
+    const exp = button(t('tools.save'), { icon: 'save', cls: 'sm', onClick: () => exportIoc(a) });
+    const raw = button(t('tools.raw'), { icon: 'code', cls: 'sm ghost', title: t('tools.rawTitle'), onClick: async () => {
       const r = await app.bridge.act('alert-json', a.id);
       const ok = r.ok && r.details && await app.bridge.copy(JSON.stringify(r.details, null, 2));
-      toast(ok ? 'Copied the alert as it is (JSON).' : r.message || "Couldn't copy it.", ok ? 'ok' : 'bad');
+      toast(ok ? t('tools.rawCopied') : words(r, '', t('tools.rawFailed')), ok ? 'ok' : 'bad');
     } });
-    const again = a.frozenNow && a.program ? button('Look again', { icon: 'refresh', cls: 'sm ghost', title: 'Look into it again while it’s frozen (about 30 s)', onClick: async () => {
-      toast('Looking into it again. This takes about half a minute.', 'info');
+    const again = a.frozenNow && a.program ? button(t('tools.again'), { icon: 'refresh', cls: 'sm ghost', title: t('tools.againTitle'), onClick: async () => {
+      toast(t('tools.againBusy'), 'info');
       const r = await app.bridge.act('autopsy-now', a.id);
-      toast(r.message || (r.ok ? 'The report is up to date.' : "Couldn't look again."), r.ok ? 'ok' : 'bad');
+      toast(words(r, t('tools.againDone'), t('tools.againFailed')), r.ok ? 'ok' : 'bad');
       await app.refreshAlert(a.id);
     } }) : null;
     return h('div.r-tools', exp, raw, again);
   }
   async function exportIoc(a) {
     const r = await app.bridge.act('export-ioc', a.id);
-    if (!r.ok) { toast(r.message || "Couldn't save it.", 'bad'); return; }
+    if (!r.ok) { toast(words(r, '', t('ioc.cantSave')), 'bad'); return; }
     const d = r.details || {}; const path = typeof d.path === 'string' ? d.path : ''; const text = d.ioc ? JSON.stringify(d.ioc, null, 2) : '';
-    dialog('Saved a shareable file', [
-      h('p.dlg-note', 'What’s safe to share about this catch (the program’s fingerprint, where it sent, what it is): for a security forum, your IT person or an antivirus company. Read it before you share it. Nothing was uploaded.'),
-      h('div.ex-where', tile('save', COLORS.green, 't-lg'), h('div', h('b', 'In your Downloads folder'), h('p.mono.sel', path)), copyButton(app.bridge, () => path, 'Copy path')),
-      text ? h('div.bf', h('div.bf-h', h('b', 'What’s in it'), copyButton(app.bridge, () => text, 'Copy it', 'sm ghost')), h('pre.well.sel', { tabindex: '0' }, text)) : null,
+    dialog(t('ioc.title'), [
+      h('p.dlg-note', t('ioc.note')),
+      h('div.ex-where', tile('save', COLORS.green, 't-lg'), h('div', h('b', t('ioc.where')), h('p.mono.sel', path)), copyButton(app.bridge, () => path, t('ioc.copyPath'))),
+      text ? h('div.bf', h('div.bf-h', h('b', t('ioc.inIt')), copyButton(app.bridge, () => text, t('ui.copyIt'), 'sm ghost')), h('pre.well.sel', { tabindex: '0' }, text)) : null,
     ], { wide: true });
   }
 
@@ -410,13 +416,14 @@ export function createReport(app) {
     const key = JSON.stringify(a); if (key === last && !force) return; last = key;
     const fresh = !A || A.id !== a.id; A = a; const keep = el.scrollTop;
     const r = a.report, p = a.program, ready = r && !r.pending;
-    const title = p ? `What ${p.name} did` : a.title;
+    const title = p ? t('report.title', { name: p.name }) : goT(a.title);
     const n = ready ? r.steps.length : 0;
     const head = h('div.r-head', { data: { tone: r ? (r.pending ? 'wait' : r.tone) : 'info' } },
-      h('button.back.lnk', { type: 'button', on: { click: () => app.go('caught', { id: a.id }) } }, line('back'), 'Back to the catch'),
+      h('button.back.lnk', { type: 'button', on: { click: () => app.go('caught', { id: a.id }) } }, line('back'), t('report.back')),
       h('h1', { class: title.length > 30 ? 'long' : '' }, title),
-      h('p', r && r.pending ? [spinner(), 'ABA is still looking at what it did. This fills in by itself.'] : ready ? [h('span', r.headline), n ? h('span', `${NUM[n] || n} thing${n === 1 ? '' : 's'} to do${r.stepsUrgent ? ' now' : ', to be safe'}.`) : null]
-        : [h('span', p ? [h('b', p.name), didWhat(a)] : a.summary), h('span', 'ABA did not look further into this one.')]));
+      h('p', r && r.pending ? [spinner(), t('report.pending')]
+        : ready ? [language() === 'en' ? h('span', r.headline) : h('span', h('b', gist(r)), ' ', goN(r.headline)), n ? h('span', t(r.stepsUrgent ? 'report.stepsNow' : 'report.stepsSafe', { n })) : null]
+          : [h('span', p ? didWhat(a, h('b', p.name)) : goN(a.summary)), h('span', t('report.noLook'))]));
     head.append(tools(a));
     const two = (cls, ...kids) => { kids = kids.filter(Boolean); return kids.length ? h('div.r-two', { class: cls + (kids.length === 1 ? ' one' : '') }, kids) : null; };
     flowBox = null; flowData = null;
@@ -429,13 +436,12 @@ export function createReport(app) {
       two('b', ready ? files(r) : null, program(a)),
       two('c', evidence(a, ready ? r : null), ready ? seen(r) : null),
       a.undo && !a.undo.ransomware ? undoPanel(a) : null,
-      ready && r.steps.length && a.checklist.length ? panel('r-after', 'After a catch like this', null, h('ol.r-check', a.checklist.map(t => h('li', t)))) : null,
+      ready && r.steps.length && a.checklist.length ? panel('r-after', t('report.after'), null, h('ol.r-check', a.checklist.map(w => h('li', goN(w))))) : null,
       ready ? fullText(r) : null);
     for (const pn of wrap.querySelectorAll('[data-reveal]')) { if (fresh && !reduced) io.observe(pn); else pn.classList.add('in'); }
     if (!fresh) el.scrollTop = keep;
     requestAnimationFrame(drawFlow);
   }
-
   return {
     el, update, get alert() { return A; },
     enterScreen() { el.scrollTop = 0; app.setScroll(0); requestAnimationFrame(drawFlow); },
