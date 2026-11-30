@@ -8,6 +8,7 @@ import (
 
 const bobSID = "S-1-5-21-1-2-3-1001"
 
+
 func ownSetup(t *testing.T) (*Engine, *fakeOps, func(pid uint32, sid, path string)) {
 	t.Helper()
 	e, f := setup("balanced")
@@ -48,19 +49,19 @@ func TestOwnDeleteInExplorerIsQuiet(t *testing.T) {
 func TestOwnDeleteOfSeveralBaitsIsTold(t *testing.T) {
 	e, f, del := ownSetup(t)
 	del(4000, bobSID, desktopBait)
-	del(4000, bobSID, awsBait)
+	del(4000, bobSID, discordBait)
 	if len(f.desktop) == 0 {
 		t.Fatalf("a second bait deleted in Explorer: no popup (alerts %d)", len(f.saved))
 	}
-	if e.OwnDeleted("desktop-passwords") || e.OwnDeleted("aws") {
+	if e.OwnDeleted("desktop-passwords") || e.OwnDeleted("discord") {
 		t.Fatal("put back quietly after several baits went")
 	}
 	// The same from two Explorer processes.
 	e, f, del = ownSetup(t)
 	f.images[4100] = explorerExe
 	del(4000, bobSID, desktopBait)
-	del(4100, bobSID, awsBait)
-	if len(f.desktop) == 0 || e.OwnDeleted("desktop-passwords") || e.OwnDeleted("aws") {
+	del(4100, bobSID, discordBait)
+	if len(f.desktop) == 0 || e.OwnDeleted("desktop-passwords") || e.OwnDeleted("discord") {
 		t.Fatalf("two Explorer processes: popups %v", f.desktop)
 	}
 }
