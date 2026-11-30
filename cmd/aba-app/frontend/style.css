@@ -1128,3 +1128,7 @@ html:not([data-gfx=full]) .h-shield{-webkit-backdrop-filter:none;backdrop-filter
 .wl-lists li:not(.on) .tile{filter:grayscale(.85) brightness(.6)}
 .wl-lists .tile.t-sm{width:28px;height:28px;border-radius:9px}
 .wl-lists .tog{transform:scale(.7);transform-origin:right center}
+/* macOS: the window's own traffic lights sit over the title bar (Wails'
+   hidden-inset title bar): room for them, and none of the page's buttons. */
+body[data-os="darwin"] .titlebar .brand{padding-left:calc(88px / var(--k, 1))}
+body[data-os="darwin"] .wc{display:none}

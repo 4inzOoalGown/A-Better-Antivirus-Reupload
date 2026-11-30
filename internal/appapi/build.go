@@ -2,6 +2,7 @@ package appapi
 
 import (
 	"fmt"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -262,6 +263,19 @@ var presetWords = map[string]PresetOption{
 	"strict":   {ID: "strict", Name: "Strict", Says: "Also takes the whole PC offline.", Does: []string{"alert", "freeze", "cut", "offline"}},
 }
 
+// machineWord is what this system calls the machine in the app's words:
+// "PC" on Windows, "Mac" on a Mac, "computer" on Linux (the fixtures are
+// Windows').
+var machineWord = map[string]string{"darwin": "Mac", "linux": "computer"}[runtime.GOOS]
+
+// onThisMachine says "PC" this system's way.
+func onThisMachine(s string) string {
+	if machineWord == "" || machineWord == "PC" {
+		return s
+	}
+	return strings.ReplaceAll(s, "PC", machineWord)
+}
+
 func presetView(cfg *config.Config) PresetView {
 	switch cfg.Preset {
 	case "alert":
@@ -269,7 +283,7 @@ func presetView(cfg *config.Config) PresetView {
 	case "balanced":
 		return PresetView{ID: "balanced", Name: "Balanced", Says: "On a catch: freeze it, cut its internet"}
 	case "strict":
-		return PresetView{ID: "strict", Name: "Strict", Says: "On a catch: freeze it, take the PC offline"}
+		return PresetView{ID: "strict", Name: "Strict", Says: onThisMachine("On a catch: freeze it, take the PC offline")}
 	}
 	return PresetView{ID: "custom", Name: "Custom", Says: "Your own responses (set with aba configure)"}
 }
@@ -803,7 +817,9 @@ func (s *Source) Settings() *Settings {
 		Miners: Switchable{On: cfg.MinerTrap, Supported: s.MinersSupported}, Phone: Phone{On: s.PhoneVia != "", Via: s.PhoneVia},
 		Update: s.updateView(), Learning: cfg.Learning(s.Now), Absent: []string{}}
 	for _, id := range []string{"alert", "balanced", "strict"} {
-		out.Presets = append(out.Presets, presetWords[id])
+		p := presetWords[id]
+		p.Says = onThisMachine(p.Says)
+		out.Presets = append(out.Presets, p)
 	}
 	out.NetShield = s.NetShield()
 	s.moreSettings(out)

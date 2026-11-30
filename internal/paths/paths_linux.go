@@ -8,6 +8,7 @@ package paths
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 
 	"golang.org/x/sys/unix"
@@ -16,7 +17,11 @@ import (
 const (
 	CLIExe     = "aba"     // what people type; /usr/local/bin/aba links to it
 	ServiceExe = "famsvc"  // identical copy the service runs from
-	AppExe     = "aba-app" // no desktop app on Linux yet
+	AppExe     = "aba-app" // the desktop app (cmd/aba-app; optional, docs/app-unix.md)
+
+	// AppOffName, in the program folder, says the app was left out on
+	// purpose (ABA_NO_APP=1 at install): updates don't bring it back.
+	AppOffName = "aba-app.off"
 
 	// Linux file systems tell File.txt and file.txt apart.
 	foldCase = false
@@ -25,6 +30,35 @@ const (
 // InstallDir holds the program. Only root can write there, so the root
 // service can never be made to run someone else's code.
 func InstallDir() string { return "/usr/local/lib/file-access-monitor" }
+
+func installedApp() string { return filepath.Join(InstallDir(), AppExe) }
+
+// AppOffFile marks an install that was asked to leave the app out.
+func AppOffFile() string { return filepath.Join(InstallDir(), AppOffName) }
+
+// AppDesktopEntry is the app's entry in the desktop's list of applications,
+// and AppIcon its icon (both root's, beside the program in /usr/local).
+func AppDesktopEntry() string { return "/usr/local/share/applications/aba.desktop" }
+func AppIcon() string         { return "/usr/local/share/icons/hicolor/256x256/apps/aba.png" }
+
+// AppSocketDir holds the service's socket for the desktop app (root's;
+// docs/app-unix.md).
+func AppSocketDir() string { return "/run/file-access-monitor-app" }
+
+// AppGrantProgram is what the app runs through pkexec (an administrator's
+// password) to get its ticket: a tiny program of its own that does only
+// that (`aba app grant`), so polkit's action for it, with ABA's own words,
+// covers nothing else.
+func AppGrantProgram() string { return filepath.Join(InstallDir(), "aba-grant") }
+
+// PolkitAction is ABA's entry in polkit's list of actions: what the
+// administrator prompt says when the app (or a popup's answer) runs aba
+// through pkexec. polkit reads only /usr/share/polkit-1/actions.
+func PolkitAction() string { return "/usr/share/polkit-1/actions/com.fileaccessmonitor.aba.policy" }
+
+// PackagedApp is where the .deb and .rpm put the app; `aba install` copies
+// it into the program folder.
+func PackagedApp() string { return "/usr/lib/a-better-antivirus/aba-app" }
 
 // DataDir holds config, state, alerts and the log. Only root can read them:
 // they list every bait and every program you trusted, which is exactly what a

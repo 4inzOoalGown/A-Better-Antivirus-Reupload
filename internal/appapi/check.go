@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -16,9 +17,9 @@ import (
 )
 
 // The actions of PARITY.md beyond the first screens': how each is checked
-// and what it runs. Paths, patterns and addresses are Windows' (the app is
-// Windows only); the checks are plain string work, so they're tested on
-// every system.
+// and what it runs. Paths and patterns are this system's: Windows' (C:\…)
+// or macOS's and Linux's (/…, docs/app-unix.md). The checks are plain
+// string work, so both kinds are tested on every system.
 
 // maxArg is the most an ID or argument may be.
 const maxArg = 8 << 10
@@ -115,8 +116,14 @@ func localPath(what, p string, wild bool) error {
 	return nil
 }
 
+// unixPaths: this system's paths are macOS's and Linux's (tests switch it).
+var unixPaths = runtime.GOOS != "windows"
+
 // CustomBaitPath reports what's wrong with making file p a bait.
 func CustomBaitPath(p string) error {
+	if unixPaths {
+		return customBaitPathUnix(p)
+	}
 	if err := localPath("the file", p, false); err != nil {
 		return err
 	}
@@ -152,6 +159,9 @@ func CustomBaitPath(p string) error {
 // IgnorePattern reports what's wrong with trusting programs matching
 // pattern (a glob on the program's full path: * within a folder, ** across).
 func IgnorePattern(pattern string) error {
+	if unixPaths {
+		return ignorePatternUnix(pattern)
+	}
 	what := "the program's path"
 	if strings.HasPrefix(pattern, `**\`) {
 		if err := plainText(what, pattern, 400); err != nil {

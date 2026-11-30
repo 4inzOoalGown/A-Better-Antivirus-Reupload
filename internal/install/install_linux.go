@@ -19,7 +19,6 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/fanwatch"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/people"
-	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/selinux"
 )
@@ -188,20 +187,6 @@ func deleteProgramFiles() (string, error) {
 // scheduleDelete deletes p (see deleteProgramFiles: now always works).
 func scheduleDelete(p string) { os.Remove(p) }
 
-// appSteps put ABA where people look for an installed program (on Windows,
-// the "Installed apps" list and the Start menu), with an entry that runs
-// `aba uninstall`. removeAppSteps undo it on uninstall. Linux has no such
-// list for a program installed this way; a package (.deb, .rpm) will be what
-// lists it, and a desktop entry is for a later milestone.
-func appSteps(version string) []Step { return nil }
-func removeAppSteps() []Step         { return nil }
-
-// RefreshApp runs after an update: wherever the system lists ABA as an
-// installed program, it now shows the new version.
-func RefreshApp(version string) error {
-	return platform.Unsupported("listing ABA as an installed program")
-}
-
 // permissionSteps run once the service is started: whatever the person at
 // the screen has to allow for it to protect (on macOS, Full Disk Access).
 // Nothing has to be allowed on Linux, but a security policy can still stop
@@ -233,6 +218,3 @@ func permissionSteps() []Step {
 
 // tidyAfterData: the data folder has nothing around it of ABA's to remove.
 func tidyAfterData() {}
-
-// appAsks: no ABA app here yet, so no welcome tour to leave anything to.
-func appAsks() bool { return false }

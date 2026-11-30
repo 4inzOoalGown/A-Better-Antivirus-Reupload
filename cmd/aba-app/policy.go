@@ -2,24 +2,8 @@ package main
 
 import (
 	"fmt"
-	"net/url"
 	"strings"
 )
-
-// startOrigin is where Wails serves the page from inside WebView2 (requests
-// to it are answered in-process; there's no socket).
-const startOrigin = "http://wails.localhost"
-
-// allowedNavigation reports whether the WebView may go to uri: only the
-// app's own page. Everything else (the web, file:, data:, about:, other
-// hosts) is cancelled, whoever asked.
-func allowedNavigation(uri string) bool {
-	u, err := url.Parse(uri)
-	if err != nil {
-		return false
-	}
-	return u.Scheme == "http" && u.Host == "wails.localhost" && u.User == nil && u.Opaque == ""
-}
 
 // allowedIPC reports whether a message from the page to Wails gets through.
 // Wails' JavaScript runtime can ask for much more than the app uses (open a
@@ -110,6 +94,72 @@ func selftestProblems(mode string, page map[string]any, g GuardStatus) []string 
 	}
 	if g.IPC < 2 {
 		bad("guard blocked %d messages, want 2 (BO, EE)", g.IPC)
+	}
+	vs, _ := page["cspViolations"].([]any)
+	sawConnect := false
+	for _, v := range vs {
+		m, _ := v.(map[string]any)
+		d, _ := m["directive"].(string)
+		if d == "connect-src" {
+			sawConnect = true
+		}
+		if !expectedViolations[d] {
+			bad("unexpected CSP violation: %v", m)
+		}
+	}
+	if !sawConnect {
+		bad("CSP didn't report the blocked fetch (is the CSP applied?)")
+	}
+	return p
+}
+
+// selftestProblemsUnix judges a self-test on macOS and Linux: the same
+// checks as on Windows, except the IPC the Windows guard filters (Wails'
+// WebKit hosts take only their own page's calls) and what WebKit refuses
+// by itself before the guard hears of it (a new window from a script:
+// window.open just returns null; Notification may not exist in WKWebView).
+func selftestProblemsUnix(mode string, page map[string]any, g GuardStatus) []string {
+	var p []string
+	bad := func(f string, args ...any) { p = append(p, fmt.Sprintf(f, args...)) }
+	if e, ok := page["error"]; ok {
+		bad("page error: %v", e)
+	}
+	if !g.OK {
+		bad("guard not in place: %s", g.Error)
+	}
+	gl, _ := page["gl"].(map[string]any)
+	if ok, _ := gl["ok"].(bool); !ok {
+		bad("no WebGL")
+	} else if r, _ := gl["renderer"].(string); r == "" {
+		bad("WebGL renderer unknown")
+	}
+	if mode == "full" {
+		want := 20.0
+		if reduced, _ := page["reducedMotion"].(bool); reduced {
+			want = 1
+		}
+		if n, _ := page["frames"].(float64); n < want {
+			bad("3D scene drew only %v frames", n)
+		}
+	}
+	at, _ := page["attacks"].(map[string]any)
+	if got, _ := at["windowOpen"].(string); got != "blocked" {
+		bad("windowOpen: %q, want blocked", got)
+	}
+	if got, _ := at["fetch"].(string); got != "blocked" {
+		bad("fetch: %q, want blocked", got)
+	}
+	if got, _ := at["notifications"].(string); got != "denied" && got != "threw" && got != "default" {
+		bad("notifications: %q, want denied", got)
+	}
+	if got, _ := at["clipboardRead"].(string); !strings.HasPrefix(got, "blocked") {
+		bad("clipboardRead: %q", got)
+	}
+	if here, _ := at["stillHere"].(bool); !here {
+		bad("page navigated away")
+	}
+	if g.Navigations < 1 {
+		bad("guard blocked no navigation (https:)")
 	}
 	vs, _ := page["cspViolations"].([]any)
 	sawConnect := false

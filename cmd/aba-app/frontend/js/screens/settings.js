@@ -12,17 +12,18 @@ import { h, $, fill, ago, dayTime, plural, now } from '../dom.js';
 import { tile, line, COLORS } from '../icons.js';
 import { enter, knob, toggle, button, toast, spinner, confirmDialog, field, segmented, tick, said } from '../ui.js';
 import { createShield } from './netshield.js';
+import { PC, ex } from '../os.js';
 
 const DOES = { alert: ['bell', COLORS.amber], freeze: ['snow', COLORS.ice], cut: ['netoff', COLORS.red], offline: ['pc', COLORS.red] };
 const VIA = { ntfy: 'ntfy', pushover: 'Pushover', discord: 'Discord', email: 'email' };
 // your own response: what each action looks like
 const ACT = {
   freeze: ['snow', COLORS.ice, 'Freeze it'], 'block-program': ['netoff', COLORS.red, 'Cut its internet'], kill: ['x', COLORS.red, 'Kill it'],
-  isolate: ['pc', COLORS.red, 'Take the PC offline'], 'disable-adapters': ['power', COLORS.amber, 'Turn off the network'],
+  get isolate() { return ['pc', COLORS.red, PC('Take the PC offline')]; }, 'disable-adapters': ['power', COLORS.amber, 'Turn off the network'],
 };
 const TIERS = [['warn', 'Suspicious', 'Odd, but maybe yours'], ['critical', 'Likely stealer', 'Nobody vouches for it, and it went for a bait']];
 const TIER_PICK = [
-  { id: 'info', label: 'Everything', icon: 'eye', color: COLORS.green, title: 'Everything this PC shows you. Quiet notes stay in History' },
+  { id: 'info', label: 'Everything', icon: 'eye', color: COLORS.green, get title() { return PC('Everything this PC shows you. Quiet notes stay in History'); } },
   { id: 'warn', label: 'Suspicious and worse', icon: 'warn', color: COLORS.amber },
   { id: 'critical', label: 'Only likely stealers', icon: 'virus', color: COLORS.red },
 ];
@@ -190,7 +191,7 @@ export function createSettings(app) {
   }
   function drawRecent() {
     fill(recent, tile('eye', COLORS.teal, 't-lg', { live: true }), toggle(S.cleanRecent, 'Keep baits out of Recent files', sw('recent', 'Keeping baits out of Recent files')),
-      h('b', 'Keep baits out of Recent files'), h('p', 'When a bait is opened on purpose (to check it), Windows lists it under Recent files. ABA takes it off, so the list doesn’t point at your baits.'));
+      h('b', 'Keep baits out of Recent files'), h('p', 'When a bait is opened on purpose (to check it), ' + ex.recent() + '. ABA takes it off, so the list doesn’t point at your baits.'));
   }
   const keyField = field('A bait address', { placeholder: 'bc1q… / 0x… / T…', mono: true, max: 100, check: checks.wallet, onEnter: () => showKey() });
   async function showKey() {
@@ -299,7 +300,7 @@ export function createSettings(app) {
     app.reload('settings', true);
   }
   async function phoneOff() {
-    await confirmDialog('Turn phone alerts off?', 'Alerts still show on this PC. You can set them up again any time.', { yes: 'Turn them off', icon: 'bell', color: COLORS.amber,
+    await confirmDialog('Turn phone alerts off?', PC('Alerts still show on this PC. You can set them up again any time.'), { yes: 'Turn them off', icon: 'bell', color: COLORS.amber,
       doIt: async () => { const r = await app.bridge.act('phone-off'); if (r.ok) { status('', ''); toast(r.message || 'Phone alerts are off.', 'ok'); app.reload('settings', true); } return r; } });
   }
   function status(s, t) { pfStatus.dataset.s = s; pfStatus.title = t || ''; fill(pfStatus, s === 'run' ? spinner() : s ? line(s === 'ok' ? 'check' : 'warn') : null, t ? h('span', t) : null); }
@@ -307,7 +308,7 @@ export function createSettings(app) {
   function preview() {
     const ph = S.phone; const on = ph.on; const v = via || ph.via || 'ntfy';
     const app_ = { ntfy: ['ntfy', 'bell'], discord: ['Discord', 'discord'], pushover: ['Pushover', 'phone'], email: ['Mail', 'mail'] }[v] || ['ntfy', 'bell'];
-    const tierWords = { info: 'Everything ABA shows on this PC', warn: 'Suspicious programs and likely stealers', critical: 'Only likely stealers' }[ph.minTier] || '';
+    const tierWords = { info: PC('Everything ABA shows on this PC'), warn: 'Suspicious programs and likely stealers', critical: 'Only likely stealers' }[ph.minTier] || '';
     fill(phonePanel,
       h('div.ph', h('h3', 'Phone alerts'), h('span.state', { data: { on: on ? '1' : '0' } }, on ? `On, by ${VIA[ph.via] || ph.via}` : 'Not set up')),
       h('div.phone', { class: on ? '' : 'off' }, h('div.ph-notch'), h('div.ph-time', '14:02'), h('div.ph-date', 'Friday, November 27'),
@@ -333,7 +334,7 @@ export function createSettings(app) {
     const verWord = !u.updatable ? 'A test build' : u.available ? `${u.latest} is ready` : 'The newest';
     const stepAt = !updBusy ? (u.available ? 0 : -1) : Math.min(4, progress.length + 1);
     fill(updHero,
-      h('div.uh-top', tile('update', COLORS.green, 't-xl', { live: true }), h('div', h('h3', 'This PC runs'), h('b.uh-ver', u.version), h('span.state', { data: { on: u.available ? '0' : '1' } }, verWord))),
+      h('div.uh-top', tile('update', COLORS.green, 't-xl', { live: true }), h('div', h('h3', PC('This PC runs')), h('b.uh-ver', u.version), h('span.state', { data: { on: u.available ? '0' : '1' } }, verWord))),
       h('p.uh-line', !u.updatable ? `This is a test build (${u.version}). It doesn't update itself.` : u.available ? `${u.latest} is out. Your baits and settings stay as they are.` : `Checked ${u.lastCheck ? ago(u.lastCheck) : 'not yet'}${u.lastResult ? ': ' + u.lastResult : ''}.`),
       u.updatable ? h('ol.uh-track', { data: { busy: updBusy ? '1' : '0' } }, STEPS.map((t, i) => h('li', { class: i < stepAt ? 'done' : i === stepAt && updBusy ? 'now' : '' }, h('i'), h('span', t)))) : null,
       updBusy ? h('div.s-prog', spinner(), h('span', progress.length ? progress[progress.length - 1] : 'Working…'))
@@ -361,7 +362,7 @@ export function createSettings(app) {
   const LV = { ok: ['check', 'ok'], note: ['eye', 'note'], warning: ['warn', 'warn'], problem: ['warn', 'bad'] };
   function drawDoctor() {
     const bad = doc.checks.filter(c => c.level === 'warning' || c.level === 'problem');
-    const sum = doc.busy ? 'Checking the service, Windows’ auditing, and every bait…' : !doc.ran ? 'Looks at the service, Windows’ auditing and every bait, the way `aba doctor` does.'
+    const sum = doc.busy ? 'Checking the service, ' + ex.watching() + ', and every bait…' : !doc.ran ? 'Looks at the service, ' + ex.watching() + ' and every bait, the way `aba doctor` does.'
       : bad.length ? `${plural(bad.length, 'thing needs', 'things need')} a look.` : 'Everything looks right.';
     fill(docPanel,
       h('div.ph', h('h3', 'Health check'), doc.ran && !doc.busy ? h('span.state', { data: { on: bad.length ? '0' : '1' } }, bad.length ? `${bad.length} to fix` : 'All good') : null),
@@ -385,18 +386,18 @@ export function createSettings(app) {
     drawDoctor(); if (fix) { app.reload('settings', true); app.reload('baits', true); }
   }
   fill(relPanel, h('div.ph', h('h3', 'Let go of everything')), h('div.rl-top', tile('unlock', COLORS.ice, 't-lg', { live: true }),
-    h('p', 'Reconnects this PC, unfreezes every program ABA is holding and gives back their internet. For when something you need was caught and you know it’s fine.')),
+    h('p', PC('Reconnects this PC, unfreezes every program ABA is holding and gives back their internet. For when something you need was caught and you know it’s fine.'))),
   h('div.rl-btns', button('Let go of everything', { icon: 'unlock', cls: 'sm', onClick: () => confirmDialog('Let go of everything?',
-    ['Every frozen program runs again, every program ABA cut off gets its internet back, and this PC is reconnected.', 'Nothing is trusted from now on: if one goes for a bait again, ABA catches it again.'],
+    [PC('Every frozen program runs again, every program ABA cut off gets its internet back, and this PC is reconnected.'), 'Nothing is trusted from now on: if one goes for a bait again, ABA catches it again.'],
     { yes: 'Let go of everything', icon: 'unlock', color: COLORS.ice, doIt: async () => { const r = await app.bridge.act('release'); if (r.ok) { toast(r.message || 'Everything is let go.', 'ok'); app.reload('settings'); } return r; } }) })));
   drawTour();
   const purge = tick(false, 'Also delete the alert history');
-  fill(danger, h('div.dz-l', tile('power', COLORS.red, 't-lg'), h('div', h('h3', 'Danger zone'), h('b', 'Remove ABA from this PC'),
+  fill(danger, h('div.dz-l', tile('power', COLORS.red, 't-lg'), h('div', h('h3', 'Danger zone'), h('b', PC('Remove ABA from this PC')),
     h('p', 'Takes away the baits ABA planted, the service, the traps and this app. Nothing watches for stealers after that.'))),
   h('div.dz-r', h('label.dz-p', purge, h('span', 'Also delete the alert history')), button('Remove ABA…', { icon: 'trash', cls: 'kill sm', onClick: uninstall })));
   async function uninstall() {
     const all = purge.getAttribute('aria-checked') === 'true';
-    const r = await confirmDialog('Remove ABA from this PC?', ['Every bait is taken away and nothing watches for stealers any more.', all ? 'The alert history and the evidence ABA kept are deleted too.' : 'Your alert history is kept.',
+    const r = await confirmDialog(PC('Remove ABA from this PC?'), ['Every bait is taken away and nothing watches for stealers any more.', all ? 'The alert history and the evidence ABA kept are deleted too.' : 'Your alert history is kept.',
       'This window closes once it’s done.'], { yes: 'Remove ABA', danger: true, icon: 'power', color: COLORS.red, doIt: () => app.bridge.act('uninstall', '', all ? 'purge' : '') });
     if (r && r !== true) app.goodbye(r.message || 'ABA is removed.');
   }
