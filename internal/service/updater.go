@@ -89,6 +89,10 @@ func recordUpdate(latest, result string) {
 func (s *server) checkForUpdate(ctx context.Context) {
 	s.mu.Lock()
 	on := s.cfg != nil && s.cfg.AutoUpdate
+	channel := update.Stable
+	if s.cfg != nil {
+		channel = update.Channel(s.cfg.UpdateChannel)
+	}
 	s.mu.Unlock()
 	if !on || !update.Updatable(Version) {
 		return
@@ -101,9 +105,9 @@ func (s *server) checkForUpdate(ctx context.Context) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	rel, err := update.Latest(ctx)
+	rel, err := update.Find(ctx, channel)
 	if err != nil {
-		s.log.Printf("update check: %v", err)
+		s.log.Printf("update check (%s): %v", channel, err)
 		recordUpdate("", "check failed: "+err.Error())
 		return
 	}
@@ -111,7 +115,7 @@ func (s *server) checkForUpdate(ctx context.Context) {
 		recordUpdate(rel.Tag, "up to date")
 		return
 	}
-	s.log.Printf("update: %s is available (running %s); downloading", rel.Tag, Version)
+	s.log.Printf("update: %s is available on %s (running %s); downloading", rel.Tag, channel, Version)
 	exe, err := update.Download(ctx, rel, update.Dir())
 	if err != nil {
 		s.log.Printf("update: %v", err)

@@ -102,6 +102,7 @@
       case 'instant': case 'recorder': await wait(350); settings[kind] = arg === 'on'; snap.traps[kind] = arg === 'on'; return { ok: true, message: '' };
       case 'clipboard': case 'miners': await wait(350); settings[kind].on = arg === 'on'; snap.traps[kind].on = arg === 'on'; return { ok: true, message: '' };
       case 'auto-update': await wait(350); settings.update.auto = snap.update.auto = arg === 'on'; return { ok: true, message: `Updates ${arg === 'on' ? 'install themselves' : 'wait for you'} now.` };
+      case 'update-channel': { await wait(350); if (arg !== 'beta' && arg !== 'stable') break; settings.update.beta = snap.update.beta = arg === 'beta'; return { ok: true, message: arg === 'beta' ? 'This PC gets betas now: new versions a few days early, signed and checked like every release.' : 'Releases only.', details: { channel: arg } }; }
       case 'preset': { await wait(450); const p = settings.presets.find(x => x.id === arg); if (!p) break; settings.preset = arg; snap.preset = { id: p.id, name: p.name, says: { alert: 'On a catch: tell you, stop nothing', balanced: 'On a catch: freeze it, cut its internet', strict: 'On a catch: freeze it, take this PC offline' }[arg] }; return { ok: true, message: `Protection level: ${p.name}.` }; }
       case 'bait-show': {
         await wait(300); const b = baits.items.find(x => x.id === id); if (!b) break;

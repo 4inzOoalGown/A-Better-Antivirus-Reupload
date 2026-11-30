@@ -72,6 +72,7 @@ command line (where any program on the PC can read them).
 | `aba update` | `Settings().update` | `update` | |
 | `aba update --check` | | `update-check` | |
 | `aba update auto on/off`, setup's "Keep it up to date" | `Settings().update.auto` | `auto-update` | |
+| `aba update channel stable/beta` | `Settings().update.beta` | `update-channel` | new: betas a few days early (docs/beta.md) |
 | `aba phone test` | | `phone-test` | |
 | setup's phone alerts: ntfy (topic, server, token) | `Settings().phone.ntfy` (topic masked) | `phone-set` (arg: JSON, see CONTRACT.md) | new: `aba phone set` reads the same JSON on standard input |
 | setup's phone alerts: Discord webhook | `Settings().phone.discord` (only that it's set) | `phone-set` | |

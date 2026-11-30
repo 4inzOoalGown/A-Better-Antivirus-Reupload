@@ -145,6 +145,7 @@ type UpdateView struct {
 	Latest     string     `json:"latest,omitempty"` // newest release seen
 	Available  bool       `json:"available"`        // Latest is newer than Version
 	Auto       bool       `json:"auto"`             // updates install themselves
+	Beta       bool       `json:"beta"`             // on the beta channel: betas too, a few days early
 	Updatable  bool       `json:"updatable"`        // a release build (a dev build never updates)
 	LastCheck  *time.Time `json:"lastCheck,omitempty"`
 	LastResult string     `json:"lastResult,omitempty"`
