@@ -285,7 +285,7 @@ func newWizard(in WizardInput) *wizard {
 	undoUnasked := ex != nil && ex.Version < config.UndoAskedSince
 	keepUndo := ex == nil || undoUnasked || ex.Undo.On
 	undoAsked := func() bool { return undoOK && (mode != modeKeep || undoUnasked) }
-	undoField := huh.NewConfirm().Title(undoTitle).Description(Good.Render("Recommended.")+" "+undoWhy).
+	undoField := huh.NewConfirm().Title(undoTitle).Description(Good.Render("Recommended.") + " " + undoWhy).
 		Affirmative("Yes, keep copies").Negative("No").Value(&keepUndo)
 	trapGroup := trapFields
 	if len(trapGroup) == 0 {
