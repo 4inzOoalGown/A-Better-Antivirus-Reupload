@@ -100,7 +100,6 @@ func TestCSP(t *testing.T) {
 var allowedAddressLiterals = []string{
 	`'http://www.w3.org/2000/svg'`, `xmlns="http://www.w3.org/2000/svg"`,
 	`'https://ntfy.sh'`, `'A plain address, like https://ntfy.sh.'`,
-	`'https://discord.com/api/webhooks/…'`, `'Paste the whole webhook address: https://discord.com/api/webhooks/…'`,
 }
 
 func TestNoDangerousCalls(t *testing.T) {
