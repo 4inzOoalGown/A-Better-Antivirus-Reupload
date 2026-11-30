@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "serve": "node server.mjs",
-    "test": "node --test --test-concurrency=1 ui.test.mjs parity.test.mjs",
+    "test": "node --test --test-concurrency=1 ui.test.mjs parity.test.mjs netshield.test.mjs",
     "shots": "node capture.mjs shots",
     "videos": "node capture.mjs videos"
   },

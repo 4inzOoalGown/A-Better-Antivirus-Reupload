@@ -11,6 +11,7 @@
 import { h, $, fill, ago, dayTime, plural, now } from '../dom.js';
 import { tile, line, COLORS } from '../icons.js';
 import { enter, knob, toggle, button, toast, spinner, confirmDialog, field, segmented, tick, said } from '../ui.js';
+import { createShield } from './netshield.js';
 
 const DOES = { alert: ['bell', COLORS.amber], freeze: ['snow', COLORS.ice], cut: ['netoff', COLORS.red], offline: ['pc', COLORS.red] };
 const VIA = { ntfy: 'ntfy', pushover: 'Pushover', discord: 'Discord', email: 'email' };
@@ -31,7 +32,7 @@ const CHANNELS = [
   { id: 'pushover', label: 'Pushover', icon: 'phone', color: COLORS.amber, sub: 'The Pushover app' },
   { id: 'email', label: 'Email', icon: 'mail', color: COLORS.teal, sub: 'From your own mail account' },
 ];
-const TABS = [['protection', 'Protection', 'shield'], ['traps', 'Traps', 'hook'], ['phone', 'Phone alerts', 'phone'], ['updates', 'Updates', 'update'], ['upkeep', 'Upkeep', 'wrench']];
+const TABS = [['protection', 'Protection', 'shield'], ['traps', 'Traps', 'hook'], ['netshield', 'NetShield', 'netshield'], ['phone', 'Phone alerts', 'phone'], ['updates', 'Updates', 'update'], ['upkeep', 'Upkeep', 'wrench']];
 
 // The page's own checks, for a quick answer (ABA checks everything again).
 const isEmail = v => /^[^\s@<>()",;:]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(v);
@@ -56,7 +57,7 @@ export function createSettings(app) {
   const tabs = h('div.s-tabs', { role: 'tablist', 'aria-label': 'Settings' }, tabBtns);
   tabBtns.forEach((b, i) => {
     b.addEventListener('click', () => show(b.dataset.tab, true));
-    b.addEventListener('keydown', e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d) return; e.preventDefault(); const n = tabBtns[(i + d + tabBtns.length) % tabBtns.length]; n.focus(); show(n.dataset.tab, true); });
+    b.addEventListener('keydown', e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d) return; e.preventDefault(); const vis = tabBtns.filter(x => !x.hidden); const k = vis.indexOf(b); const n = vis[(k + d + vis.length) % vis.length]; n.focus(); show(n.dataset.tab, true); });
   });
   const panes = {};
   for (const [id] of TABS) panes[id] = h('div.s-pane', { id: 'sp-' + id, role: 'tabpanel', 'aria-labelledby': 'st-' + id, data: { pane: id } });
@@ -201,6 +202,9 @@ export function createSettings(app) {
   fill(wkey, h('div.ph', h('h3', 'A bait wallet’s key')), h('div.wk-top', tile('key', COLORS.amber, 't-lg', { live: true }),
     h('p', 'The clipboard bait’s addresses are real, and ABA holds their keys. Should money ever be sent to one, get it back here.')),
   keyField.el, h('div.wk-btns', button('Show its key', { icon: 'lock', cls: 'sm', onClick: showKey })), h('p.fine', 'The key is shown in a window of ABA’s own, never in this page.'));
+
+  /* ================ NetShield (netshield.js) ================ */
+  const shield = createShield(app, panes.netshield);
 
   /* ================ Phone alerts ================ */
   let via = '';
@@ -420,6 +424,11 @@ export function createSettings(app) {
     traps.dataset.n = cards.length; fill(traps, cards);
     wkey.hidden = !st.clipboard.supported;
     drawCanary(); drawRecent();
+    // NetShield (its tab only where it works)
+    const ns = st.netshield;
+    const nsTab = tabBtns.find(b => b.dataset.tab === 'netshield');
+    nsTab.hidden = !(ns && ns.supported);
+    if (ns && ns.supported) shield.update(ns); else if (tab === 'netshield') show('protection');
     // phone
     const ph = st.phone;
     if (!via || (ph.on && !document.activeElement.closest('.s-pform'))) { via = ph.on ? ph.via : via; chan.set(via); }

@@ -82,6 +82,22 @@ func Run(console bool) error {
 		case <-time.After(25 * time.Second):
 		}
 		sdNotify("READY=1")
+		// The watchdog (WatchdogSec=20 in the unit): alive every 5 seconds,
+		// as long as NetShield's resolver answers whenever it's switched in.
+		t := time.NewTicker(5 * time.Second)
+		defer t.Stop()
+		for {
+			if s.dnsAlive() {
+				sdNotify("WATCHDOG=1")
+			} else {
+				s.log.Printf("netshield: its resolver didn't answer: not telling systemd it's alive")
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
 	}()
 	for {
 		select {
@@ -191,6 +207,13 @@ func (s *server) initWatchers() {}
 func (s *server) prepare() {
 	// Whatever the service writes (its log, the alerts) is root's alone.
 	unix.Umask(0o077)
+	// An update replaces the program, not the unit: bring the unit up to
+	// date (NetShield relies on its ExecStopPost to fail open).
+	if self, err := os.Executable(); err == nil && paths.Same(self, paths.InstalledService()) {
+		if changed, err := svcctl.RefreshUnit(paths.InstalledService()); changed || err != nil {
+			s.log.Printf("service unit brought up to date (%v)", err)
+		}
+	}
 	// Network cut-offs and isolation on record come back first: after a
 	// reboot nothing is in place, and the service's own control group (which
 	// isolation lets through) is new after every start.

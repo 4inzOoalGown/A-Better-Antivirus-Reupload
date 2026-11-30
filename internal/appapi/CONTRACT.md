@@ -70,7 +70,9 @@ report fills in as `report.pending` turns false).
 - `preset`: {id `alert|balanced|strict|custom`, name "Balanced", says "On a
   catch: freeze it, cut its internet"}.
 - `traps`: {baits (count), instant, recorder, clipboard {on, supported},
-  miners {on, supported}}. Hide an unsupported trap.
+  miners {on, supported}, netshield (below)}. Hide an unsupported trap.
+  `netshield`: {supported, on, filtering, paused, blockedToday, byCategory[]
+  {id, label, count} most first, lists (how many on)}: Home's capsule.
 - `update`: see UpdateView below.
 - `waiting[]`: AlertRows waiting for an answer, newest first. When the app
   opens without an alert and this isn't empty, go to the Caught screen of
@@ -187,8 +189,18 @@ discord server cloud key git`.
 
 `preset` (`alert|balanced|strict|custom`), `presets[]` {id, name, says,
 does[] of `alert|freeze|cut|offline`}, `instant`, `recorder`, `clipboard`
-{on, supported}, `miners` {on, supported}, `phone` (below), `update`
-(UpdateView), `learning`.
+{on, supported}, `miners` {on, supported}, `netshield` (below), `phone`
+(below), `update` (UpdateView), `learning`.
+
+`netshield` (docs/netshield.md): `supported` (`why` when not: hide the tab),
+`on`, `filtering` (lookups go through it now; `problem` says why not),
+`pausedUntil`, `names` (sites the lists that are on block), `lists[]` {id
+(for `netshield-list`), label, says, caveat, on, recommended, names (0: not
+downloaded), updated, problem (the last download was refused or failed: the
+copy in use stays), blockedToday}, `allow[]` (sites unblocked), `maxAllow`,
+`today` {blocked, answered, avgMs}, `recent[]` {time, name, listed, category,
+count} newest first (names come from lookups programs made: text only),
+`source` (who makes the lists, and their license).
 
 The rest of `aba configure` (PARITY.md has every step):
 
@@ -291,6 +303,12 @@ string holding a JSON object (unknown fields are refused, 8 KB at most).
 | `clipboard-key` | a bait wallet address | | the app shows its private key in its own window | |
 | `miners-test` | | | the miner test | |
 | `uninstall` | | `""` or `purge` (also delete alert history) | remove ABA (`aba uninstall --from-app`: the CLI leaves the calling app open, if it really is the installed app, so it can show the canary tokens' links in its own window); the app closes 8 s after, deleting its own WebView2 profile | |
+| `netshield` | | `on`/`off` | NetShield on or off | |
+| `netshield-list` | a list's ID | `on`/`off` | block that list or not | |
+| `netshield-allow` `netshield-unallow` | | a site (`example.com`, or an address with one) | unblock it (and everything under it), or let the lists block it again | |
+| `netshield-pause` | | `1`–`1440` (minutes) or `off` | block nothing until then | |
+| `netshield-update` | | | fetch the lists now (up to ~10 min) | |
+| `netshield-forget` | | | clear the recent blocks | |
 
 `phone-set` takes `{"kind": "ntfy"|"discord"|"pushover"|"email", "minTier"?:
 "info"|"warn"|"critical"}` plus the channel's own object:

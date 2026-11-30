@@ -11,6 +11,8 @@
 #
 # Pass other arguments with ABA_ARGS, e.g. for a throwaway test machine:
 #   curl -fsSL …/install.sh | ABA_ARGS='install --yes --preset strict --learning 0' sh
+# NetShield's block lists for an unattended install (with --yes in ABA_ARGS):
+#   ABA_NETSHIELD=malware,ads   (or default, all, off)
 #
 # For testing a local copy of a release (only from this machine, never from
 # the internet): ABA_RELEASE_URL=http://127.0.0.1:PORT (or file:///dir), with
@@ -114,6 +116,11 @@ fi
 # on the terminal instead, when there is one.
 IN=/dev/null
 if (exec </dev/tty) 2>/dev/null; then IN=/dev/tty; fi
+SHIELD=""
+if [ -n "${ABA_NETSHIELD:-}" ]; then
+  case "$ABA_NETSHIELD" in *[!a-z,]*) stop "ABA_NETSHIELD must be lists separated by commas, like malware,ads (or default, all, off)." "" ;; esac
+  SHIELD="--netshield=$ABA_NETSHIELD"
+fi
 # Everything above ran as you, in a folder that is yours: any program running
 # as you could swap the files there between those checks and sudo. So, as
 # root: copy them into a folder only root can change, check the signature and
@@ -150,7 +157,7 @@ done
 "$R/aba" "$@"'
 set +e
 # shellcheck disable=SC2086 # ABA_ARGS is a list of words on purpose
-$SUDO sh -c "$AS_ROOT" sh "$RELEASE_KEY" "$NAME" "$SUMS" "$DIR" ${ABA_ARGS:-install} <"$IN"
+$SUDO sh -c "$AS_ROOT" sh "$RELEASE_KEY" "$NAME" "$SUMS" "$DIR" ${ABA_ARGS:-install} $SHIELD <"$IN"
 CODE=$?
 set -e
 printf '\n'

@@ -40,6 +40,8 @@ func TestAppCommandsParse(t *testing.T) {
 		{"canary-on", "", `{"email":"a@b.co"}`, ""},
 		{"clipboard-test", "", "", ""}, {"clipboard-key", "TJCnKsPa7y5okkXvQAidZBzqx3QyQ6sxMW", "", "TJCnKsPa7y5okkXvQAidZBzqx3QyQ6sxMW"},
 		{"miners-test", "", "", ""}, {"uninstall", "", "", ""}, {"uninstall", "", "purge", ""},
+		{"netshield", "", "on", "on"}, {"netshield-list", "adult", "on", "on"}, {"netshield-allow", "", "example.com", "example.com"},
+		{"netshield-unallow", "", "example.com", "example.com"}, {"netshield-pause", "", "60", "60"}, {"netshield-update", "", "", ""}, {"netshield-forget", "", "", ""},
 	}
 	for _, c := range cases {
 		inv, err := appapi.Prepare(c.kind, c.id, c.arg, ex)

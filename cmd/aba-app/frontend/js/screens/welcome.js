@@ -1,15 +1,18 @@
 // The welcome tour: the first time ABA opens after it's installed (and from
 // Settings › Upkeep any time). Five steps over the bait web: what ABA does,
 // phone alerts (a quick ntfy setup, optional), the clipboard and miner
-// traps, automatic updates, then the safe test with its live freeze.
+// traps, NetShield's lists (where it works), automatic updates, then the safe
+// test with its live freeze.
 // Skippable at every step; seen or skipped, it doesn't come up by itself
 // again (WelcomeDone).
 import { h, $, fill, plural } from '../dom.js';
 import { tile, line, COLORS } from '../icons.js';
 import { button, toggle, toast, field, said } from '../ui.js';
 import { checks } from './settings.js';
+import { kindIcon, short } from './netshield.js';
 
-const STEPS = ['web', 'phone', 'traps', 'updates', 'test'];
+const ALL_STEPS = ['web', 'phone', 'traps', 'shield', 'updates', 'test'];
+let STEPS = ALL_STEPS.filter(x => x !== 'shield');
 
 // A topic nobody will guess (the ntfy topic works like a password).
 function newTopic() {
@@ -19,7 +22,7 @@ function newTopic() {
 
 export function createWelcome(app) {
   const el = $('#welcome');
-  const dots = h('ol.wl-dots', { 'aria-hidden': 'true' }, STEPS.map(() => h('li', h('i'))));
+  const dots = h('ol.wl-dots', { 'aria-hidden': 'true' });
   const count = h('span.wl-count');
   const body = h('div.wl-body', { 'aria-live': 'polite' }), hero = h('div.wl-hero', { 'aria-hidden': 'true' });
   const backB = button('Back', { icon: 'back', cls: 'sm ghost', onClick: async () => go(i - 1) });
@@ -37,6 +40,8 @@ export function createWelcome(app) {
     if (open) return; open = true; i = 0; prevFocus = document.activeElement;
     [st, sn] = await Promise.all([app.bridge.settings().catch(() => null), app.bridge.snapshot().catch(() => null)]);
     topic.value = newTopic();
+    STEPS = ALL_STEPS.filter(x => x !== 'shield' || (st && st.netshield && st.netshield.supported));
+    fill(dots, STEPS.map(() => h('li', h('i'))));
     el.hidden = false; document.body.classList.add('touring');
     for (const s of document.querySelectorAll('#rail, #stage, #wc')) s.inert = s.id !== 'wc';
     app.sceneGo('welcome');
@@ -79,7 +84,7 @@ export function createWelcome(app) {
     count.textContent = `${i + 1} of ${STEPS.length}`;
     backB.hidden = i === 0;
     nextB.querySelector('span').textContent = i === STEPS.length - 1 ? 'Finish' : i === 0 ? 'Show me around' : 'Next';
-    const s = { web, phone, traps, updates, test }[step]();
+    const s = { web, phone, traps, shield, updates, test }[step]();
     fill(body, s.body); fill(hero, s.hero || null);
     if (anim) { for (const x of [body, hero]) { x.classList.remove('in'); void x.offsetWidth; x.classList.add('in'); } }
     const first = body.querySelector('h2'); if (first) { first.tabIndex = -1; first.focus({ preventScroll: true }); }
@@ -133,7 +138,27 @@ export function createWelcome(app) {
     };
   }
 
-  /* ---- 4: updates ---- */
+  /* ---- 4: NetShield ---- */
+  function shield() {
+    const n = st.netshield;
+    const setList = id => async on => {
+      const r = await app.bridge.act('netshield-list', id, on ? 'on' : 'off');
+      if (!r.ok) toast(r.message || "Couldn't change it.", 'bad');
+      st = await app.bridge.settings().catch(() => st); app.reload('settings', true); draw(false);
+      return r.ok;
+    };
+    return {
+      body: [h('p.wl-kick', 'Recommended: malware and ads on'), h('h2', 'Block bad sites'),
+        h('p.wl-text', 'NetShield keeps every app on this PC away from sites on public block lists: malware and scams, ads and trackers, and more if you like. If ABA ever stops, your internet works as before.'),
+        h('div.wl-trap', tile('netshield', COLORS.green, 't-xl', { live: true }), h('div', h('b', 'NetShield'), h('p', n.on ? `On: ${n.lists.filter(l => l.on).map(l => short(l.label).toLowerCase()).join(', ')}.` : 'Off.')),
+          toggle(n.on, 'NetShield', async on => { const ok = await sw('netshield', 'NetShield')(on); draw(false); return ok; })),
+        h('ul.wl-lists', n.lists.map(l => { const [ic, c] = kindIcon(l.id);
+          return h('li', { class: l.on ? 'on' : '', title: l.says }, tile(ic, c, 't-sm'), h('span', short(l.label)), toggle(l.on, l.label, setList(l.id))); }))],
+      hero: h('div.wl-orbs', tile('netshield', COLORS.green, 't-xl o1', { live: true }), tile('megaphone', COLORS.amber, 't-xl o2', { live: true }), tile('virus', COLORS.red, 't-xl o3', { live: true })),
+    };
+  }
+
+  /* ---- 5: updates ---- */
   function updates() {
     const u = st && st.update;
     return {
@@ -145,7 +170,7 @@ export function createWelcome(app) {
     };
   }
 
-  /* ---- 5: the safe test ---- */
+  /* ---- 6: the safe test ---- */
   function test() {
     const run = h('button.play.big', { type: 'button', 'aria-label': 'Run the safe test', on: { click: () => close(() => app.runTest()) } }, line('play'));
     return {

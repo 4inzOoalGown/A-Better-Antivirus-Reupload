@@ -74,7 +74,12 @@ type Trap struct {
 	OnCatch func(Catch)
 	// OnQuery, if set, hears about every DNS question answered.
 	OnQuery func(Query)
-	Logf    func(format string, a ...any)
+	// ExternalDNS, when set, is the address of a DNS listener someone else
+	// runs (ABA's service shares one between the trap and NetShield): the
+	// trap opens none, and that listener answers pool names with Answer and
+	// tells the trap with Heard.
+	ExternalDNS string
+	Logf        func(format string, a ...any)
 
 	mu       sync.Mutex
 	closers  []io.Closer
@@ -120,7 +125,11 @@ func (t *Trap) Start() error {
 	host := t.Addr.String()
 
 	dnsPort := strconv.Itoa(t.DNSPort)
-	if pc, err := net.ListenPacket("udp4", net.JoinHostPort(host, dnsPort)); err != nil {
+	if t.ExternalDNS != "" {
+		t.mu.Lock()
+		t.dnsAt = t.ExternalDNS
+		t.mu.Unlock()
+	} else if pc, err := net.ListenPacket("udp4", net.JoinHostPort(host, dnsPort)); err != nil {
 		t.fail("DNS (udp " + dnsPort + "): " + err.Error())
 	} else {
 		at := pc.LocalAddr().String()
@@ -256,7 +265,7 @@ func (t *Trap) dnsUDP(pc net.PacketConn) {
 		if err != nil {
 			continue
 		}
-		t.heard(q)
+		t.Heard(q)
 		pc.WriteTo(resp, from)
 	}
 }
@@ -276,7 +285,7 @@ func (t *Trap) dnsTCP(c net.Conn) {
 		if err != nil {
 			return
 		}
-		t.heard(q)
+		t.Heard(q)
 		out := binary.BigEndian.AppendUint16(nil, uint16(len(resp)))
 		if _, err := c.Write(append(out, resp...)); err != nil {
 			return
@@ -284,8 +293,8 @@ func (t *Trap) dnsTCP(c net.Conn) {
 	}
 }
 
-// heard notes a question, to say later which pool a plain connection wanted.
-func (t *Trap) heard(q Query) {
+// Heard notes a question, to say later which pool a plain connection wanted.
+func (t *Trap) Heard(q Query) {
 	if t.OnQuery != nil {
 		t.OnQuery(q)
 	}
