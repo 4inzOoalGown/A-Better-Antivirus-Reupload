@@ -21,6 +21,8 @@ button:disabled{cursor:default}
 b,strong{font-weight:600}
 ul,ol{list-style:none}
 [hidden]{display:none!important}
+/* for screen readers only */
+.sr{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
 .sel{user-select:text;-webkit-user-select:text;cursor:text}
 :focus{outline:none}
 :focus-visible{outline:2px solid var(--ice);outline-offset:3px;border-radius:8px}
@@ -1293,3 +1295,93 @@ body[data-os="darwin"] .wc{display:none}
 :root[data-theme=light] body.whatsnew .rail,:root[data-theme=light] body.whatsnew .stage .screen{filter:blur(3px) brightness(.94)}
 :root[data-theme=light] .flash{mix-blend-mode:multiply;background:radial-gradient(circle at var(--fx,50%) var(--fy,50%),rgba(61,143,214,.55) 0,rgba(61,143,214,.25) 22%,transparent 70%)}
 :root[data-theme=light] .dlg-wrap{background:rgba(28,44,36,.32)}
+
+/* longer words (other languages) */
+#caught h1.long{font-size:84px}#caught:not([data-tone=ice]) h1.long{font-size:76px}
+.pill em{white-space:normal;text-align:center;line-height:1.15;overflow-wrap:anywhere;hyphens:auto;padding:0 2px 4px}
+.s-tabs button span{white-space:nowrap}
+.s-tabs.tight button .tile{display:none}.s-tabs.tight button{padding:0 14px}
+.s-tabs.tighter button{padding:0 10px;font-size:14px}
+
+/* ---------- Windows High Contrast (forced colors): the system's colours, borders instead of shades ---------- */
+@media (forced-colors: active){
+  :root{--focus:Highlight}
+  .window,.stage,.atmo,.locked{background:Canvas!important}
+  .atmo,.flash,.wn-glow,.wl-shade,.wn-shade{display:none!important}
+  #caught h1,#home .h-status h1 span,.uh-ver,.st.ice b{background:none!important;-webkit-text-fill-color:CanvasText;color:CanvasText!important;filter:none!important;text-shadow:none!important}
+  .panel,.dlg,.wl-card,.wn-card,.btag,.held,.hw,.toast,.notice,.c-verdict,.push,.pill,.fl-src,.fl-card,.r-todo li,.rq-i,.row.sel,.chip,.state,.c-out,.res{border:1px solid CanvasText!important;background:Canvas!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+  .btn,.play,.lnk,.tog,.tick,.seg button,.s-tabs button,.rail button,.cu-a,.lv-opts>button,.nl-puck,.cat-tabs button,.tch-m,.cell,.num,.na-x,.dlg-x,.wn-x,.wc button{forced-color-adjust:auto;background:ButtonFace!important;color:ButtonText!important;border:1px solid ButtonText!important;box-shadow:none!important;filter:none!important}
+  .btn.kill{border:2px solid ButtonText!important}
+  .lnk{border:0!important;background:none!important;color:LinkText!important;text-decoration:underline}
+  .rail button.on,.s-tabs button.on,.seg button.on,.cat-tabs button.on,.lv-opts>button.on,.cu-a.on,.nl-puck.on,.tick.on,.cell.sel{background:Highlight!important;color:HighlightText!important;border-color:Highlight!important}
+  .tog i{background:ButtonText!important;box-shadow:none!important}
+  .tog.on{background:Highlight!important}.tog.on i{background:HighlightText!important}
+  .tick.on .ic{color:HighlightText}
+  :focus-visible{outline:3px solid Highlight!important;outline-offset:2px}
+  .tile{background:Canvas!important;box-shadow:none!important;border:1px solid CanvasText}
+  .live,.live::after,.bd-dot,.lg,.ev u,.btag u{forced-color-adjust:none;background:CanvasText!important;border-color:CanvasText!important;box-shadow:none!important}
+  .dial .d-ticks,.dial .d-arc,.dial .d-chan{forced-color-adjust:none}
+  .bars u{border:1px solid CanvasText;background:Canvas!important}.bars u::after{forced-color-adjust:none;background:CanvasText!important;box-shadow:none!important}
+  .ct-free,.ct-ice,.rt-free,.rt-ice{background:none!important;box-shadow:none!important;border-left:2px solid CanvasText}
+  .ct-line i{forced-color-adjust:none;background:CanvasText!important;box-shadow:none!important}
+  .dlg-wrap{background:Canvas!important}
+  .sel{forced-color-adjust:auto}
+}
+
+/* ---------- Settings › Display ---------- */
+.s-display{left:48px;top:126px;width:900px;max-width:calc(100% - 76px);padding:28px 32px;display:flex;flex-direction:column;gap:26px}
+.dp-row{display:grid;grid-template-columns:260px minmax(0,1fr);gap:24px;align-items:start}
+.dp-l h3{font:600 20px var(--disp);color:var(--ink)}
+.dp-l p{color:var(--ink2);font-size:14px;margin-top:6px;line-height:1.45}
+.dp-row .seg{flex-wrap:wrap;justify-self:start}
+.dp-lang>button{font-size:15px}
+.dp-note{margin:0;min-height:1.2em}
+
+/* ---------- bigger text (Settings › Display, Ctrl +): the screens become one scrolling column ---------- */
+body.narrow .screen{overflow-y:auto;overflow-x:hidden;padding:22px 20px 48px 22px;display:flex;flex-direction:column;align-items:stretch;gap:16px;scrollbar-width:thin}
+body.narrow .screen>*,body.narrow .s-pane>*,body.narrow .hi-right>*,body.narrow .t-right>*,body.narrow .c-left>*{position:relative!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;width:auto!important;max-width:100%!important;transform:none!important;margin-left:0;margin-right:0}
+body.narrow .s-pane,body.narrow .hi-right,body.narrow .t-right{position:static!important;display:flex;flex-direction:column;gap:16px;inset:auto!important}
+body.narrow .s-pane[hidden]{display:none!important}
+body.narrow .c-left{display:flex;flex-direction:column}
+body.narrow .h-status h1,body.narrow h1{font-size:46px!important}
+body.narrow .hd h1{font-size:44px!important}
+body.narrow #caught h1{font-size:64px!important}
+body.narrow .h-sub,body.narrow .h-probs,body.narrow .h-wait{padding-left:0;margin-left:0;width:auto}
+body.narrow .h-subrow{flex-wrap:wrap}
+body.narrow .h-activity,body.narrow .h-level,body.narrow .h-traps{height:auto!important;min-height:0}
+body.narrow .h-level{min-height:300px}
+body.narrow .floaty{height:auto!important;perspective:none}
+body.narrow .tilt{position:relative!important;inset:auto!important;transform:none!important;min-height:200px}
+body.narrow #tags,body.narrow #held,body.narrow #intruder,body.narrow .atmo{display:none}
+body.narrow .c-verdict,body.narrow .c-result{width:auto;max-width:100%}
+body.narrow .c-actions{flex-wrap:wrap}
+body.narrow .c-time{min-height:190px;flex:none}
+body.narrow .r-wrap{padding:0}
+body.narrow #report{display:block}
+body.narrow .r-two,body.narrow .r-two.b,body.narrow .r-two.c{grid-template-columns:1fr}
+body.narrow .flow{grid-template-columns:1fr;height:auto}
+body.narrow .flow .fl-svg{display:none}
+body.narrow .r-time{overflow-x:auto}
+body.narrow .hi-cal{min-height:520px}
+body.narrow #cal{grid-template-columns:30px repeat(12,minmax(0,1fr));grid-template-rows:22px repeat(7,auto);gap:5px}
+body.narrow .hi-stats{height:auto}
+body.narrow .hi-list{max-height:none;flex:none}
+body.narrow .b-health{height:auto!important;flex-wrap:wrap;padding:18px 22px}
+body.narrow .bh-checks{margin-left:0}
+body.narrow .s-tabs,body.narrow .cat-tabs{flex-wrap:wrap}
+body.narrow .s-tabs{left:auto!important}
+body.narrow .s-level,body.narrow .s-custom,body.narrow .s-learn,body.narrow .s-test,body.narrow .s-canary,body.narrow .s-recent,body.narrow .s-wkey,body.narrow .s-pform,body.narrow .s-phone,body.narrow .s-uhero,body.narrow .s-uhow,body.narrow .s-doctor,body.narrow .s-release,body.narrow .s-tour,body.narrow .s-danger,body.narrow .ns-hero,body.narrow .ns-recent,body.narrow .ns-lists,body.narrow .ns-allow,body.narrow .t-rules{height:auto!important;min-height:0}
+body.narrow .s-traps{height:auto!important;grid-template-columns:1fr 1fr!important}
+body.narrow .lv{grid-template-columns:1fr}
+body.narrow .lv-opts{grid-template-columns:1fr}
+body.narrow .seg.chan{grid-template-columns:1fr 1fr}
+body.narrow .pf-row{flex-wrap:wrap}
+body.narrow .s-phone{min-height:640px}
+body.narrow .s-danger{flex-wrap:wrap}
+body.narrow .dp-row{grid-template-columns:1fr;gap:12px}
+body.narrow .cat-grid{grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}
+body.narrow .hd-btns{flex-wrap:wrap}
+body.narrow .wl-card,body.narrow .wn-card{left:16px!important;right:16px;width:auto!important;top:16px!important;bottom:16px!important;transform:none!important;min-height:0!important;max-height:none!important;overflow-y:auto}
+body.narrow .wl-hero,body.narrow .wn-main .wn-hero{display:none}
+body.narrow #gl{opacity:.35}
+.hs-t span:not(.hs-bar){white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25}

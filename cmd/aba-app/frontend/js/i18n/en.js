@@ -1044,5 +1044,8 @@ export default {
  "catch.cutoff": "{what} cut off",
  "catch.stopped": "{what} stopped",
  "catch.letgo": "{what} let go",
- "catch.caught": "{what} caught"
+ "catch.caught": "{what} caught",
+ "a11y.scene": "The bait web: {n, plural, one {# bait} other {# baits}}, {healthy} in place.{frozen, select, yes { {program} is frozen in ice on it.} other {}}",
+ "a11y.caughtFrozen": "ABA caught {program} and froze it. It is waiting for your answer.",
+ "a11y.caught": "ABA caught {program}."
 };

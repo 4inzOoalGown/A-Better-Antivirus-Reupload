@@ -685,7 +685,7 @@ export default {
  "tab.protection": "Protección",
  "tab.traps": "Trampas",
  "tab.netshield": "NetShield",
- "tab.phone": "Alertas en el móvil",
+ "tab.phone": "Móvil",
  "tab.updates": "Actualizaciones",
  "tab.upkeep": "Mantenimiento",
  "tab.display": "Pantalla",
@@ -1176,5 +1176,8 @@ export default {
  "catch.cutoff": "{what} sin internet",
  "catch.stopped": "{what} detenido",
  "catch.letgo": "{what} soltado",
- "catch.caught": "{what} atrapado"
+ "catch.caught": "{what} atrapado",
+ "a11y.scene": "La red de cebos: {n, plural, one {# cebo} other {# cebos}}, {healthy} en su sitio.{frozen, select, yes { {program} está congelado en el hielo.} other {}}",
+ "a11y.caughtFrozen": "ABA atrapó {program} y lo congeló. Espera tu respuesta.",
+ "a11y.caught": "ABA atrapó {program}."
 };

@@ -18,7 +18,7 @@ export function dayWords(d, today) {
 }
 
 export function createTouchChart(app) {
-  const plot = h('div.tch-plot', { role: 'img' });
+  const plot = h('div.tch-plot', { role: 'group' }); // (a group: its catches are buttons)
   const svg = s('svg', { class: 'tch-svg', viewBox: `0 0 ${W0} ${H0}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' });
   const before = h('div.tch-bef', { 'aria-hidden': 'true' });
   const marks = h('div.tch-marks'), axis = h('div.tch-axis', { 'aria-hidden': 'true' });

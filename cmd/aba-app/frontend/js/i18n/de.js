@@ -107,7 +107,7 @@ export default {
  "home.pill.recorder": "Rekorder",
  "home.quietRow": "{bait}. {line}",
  "ns.cap.off": "NetShield ist aus",
- "ns.cap.offSub": "Malware-Seiten, Werbung und Tracker sperren",
+ "ns.cap.offSub": "Malware, Werbung und Tracker sperren",
  "ns.cap.paused": "NetShield ist pausiert",
  "ns.cap.pausedSub": "Vorerst wird nichts gesperrt",
  "ns.cap.starting": "NetShield startet",
@@ -685,7 +685,7 @@ export default {
  "tab.protection": "Schutz",
  "tab.traps": "Fallen",
  "tab.netshield": "NetShield",
- "tab.phone": "Handy-Benachrichtigungen",
+ "tab.phone": "Handy",
  "tab.updates": "Updates",
  "tab.upkeep": "Wartung",
  "tab.display": "Anzeige",
@@ -1176,5 +1176,8 @@ export default {
  "go:Turn on 2FA with an authenticator app (not SMS) for important accounts.": "Schalten Sie für wichtige Konten 2FA mit einer Authenticator-App ein (nicht per SMS).",
  "go:Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.": "Führen Sie eine Offlineüberprüfung mit Microsoft Defender aus und erwägen Sie ernsthaft, Windows zurückzusetzen: Datendiebe hinterlassen oft weitere Malware.",
  "go:Strongly consider erasing the Mac and reinstalling macOS (back up your documents, not your apps): stealers often drop more malware. At the least, remove anything you don't recognise from System Settings > General > Login Items.": "Erwägen Sie ernsthaft, den Mac zu löschen und macOS neu zu installieren (sichern Sie Ihre Dokumente, nicht Ihre Apps): Datendiebe hinterlassen oft weitere Malware. Entfernen Sie mindestens alles Unbekannte unter Systemeinstellungen > Allgemein > Anmeldeobjekte.",
- "go:Strongly consider reinstalling the system: stealers often drop more malware. At the least, look for anything you don't recognise in your crontab (crontab -l), ~/.config/autostart and your systemd user units (systemctl --user list-unit-files).": "Erwägen Sie ernsthaft, das System neu zu installieren: Datendiebe hinterlassen oft weitere Malware. Suchen Sie mindestens in Ihrer crontab (crontab -l), in ~/.config/autostart und in Ihren systemd-Benutzereinheiten (systemctl --user list-unit-files) nach allem Unbekannten."
+ "go:Strongly consider reinstalling the system: stealers often drop more malware. At the least, look for anything you don't recognise in your crontab (crontab -l), ~/.config/autostart and your systemd user units (systemctl --user list-unit-files).": "Erwägen Sie ernsthaft, das System neu zu installieren: Datendiebe hinterlassen oft weitere Malware. Suchen Sie mindestens in Ihrer crontab (crontab -l), in ~/.config/autostart und in Ihren systemd-Benutzereinheiten (systemctl --user list-unit-files) nach allem Unbekannten.",
+ "a11y.scene": "Das Ködernetz: {n, plural, one {# Köder} other {# Köder}}, {healthy} an Ort und Stelle.{frozen, select, yes { {program} ist darin im Eis eingefroren.} other {}}",
+ "a11y.caughtFrozen": "ABA hat {program} erwischt und eingefroren. Es wartet auf Ihre Antwort.",
+ "a11y.caught": "ABA hat {program} erwischt."
 };
