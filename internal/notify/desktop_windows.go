@@ -13,22 +13,24 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 )
 
-// toastScript shows a notification with the title and body it finds in the
-// ABA_TOAST_TITLE and ABA_TOAST_BODY environment variables, under the app ID
-// in ABA_TOAST_APP (who it's from) with the sound in ABA_TOAST_SOUND. It is
-// the same text every time, in plain sight on PowerShell's command line:
-// what an alert says reaches it only as data (XML text nodes and an
-// attribute's value, so nothing in it is markup or code), never as part of
-// the command.
-const toastScript = `[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]; ` +
-	`[void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]; ` +
-	`$x = New-Object Windows.Data.Xml.Dom.XmlDocument; ` +
-	`$x.LoadXml('<toast><visual><binding template=''ToastGeneric''><text/><text/></binding></visual><audio/></toast>'); ` +
-	`$t = $x.GetElementsByTagName('text'); ` +
-	`[void]$t.Item(0).AppendChild($x.CreateTextNode($env:ABA_TOAST_TITLE)); ` +
-	`[void]$t.Item(1).AppendChild($x.CreateTextNode($env:ABA_TOAST_BODY)); ` +
-	`$x.GetElementsByTagName('audio').Item(0).SetAttribute('src', $env:ABA_TOAST_SOUND); ` +
-	`[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($env:ABA_TOAST_APP).Show([Windows.UI.Notifications.ToastNotification]::new($x))`
+// toastScript is the PowerShell that shows a notification with the title
+// and body it finds in the ABA_TOAST_TITLE and ABA_TOAST_BODY environment
+// variables, from app ID appID with sound: the same script as ever (PR #49),
+// whose only parts that vary are two literals, each one of a fixed few
+// (powershellAppID or paths.ToastAppID; soundAlarm or soundNote). What an
+// alert says reaches it only as data (XML text nodes, so nothing in it is
+// markup or code), never as part of the command.
+func toastScript(appID, sound string) string {
+	return `[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]; ` +
+		`[void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]; ` +
+		`$x = New-Object Windows.Data.Xml.Dom.XmlDocument; ` +
+		`$x.LoadXml('<toast><visual><binding template=''ToastGeneric''><text/><text/></binding></visual><audio src=''` + sound + `''/></toast>'); ` +
+		`$t = $x.GetElementsByTagName('text'); ` +
+		`[void]$t.Item(0).AppendChild($x.CreateTextNode($env:ABA_TOAST_TITLE)); ` +
+		`[void]$t.Item(1).AppendChild($x.CreateTextNode($env:ABA_TOAST_BODY)); ` +
+		`$id = '` + appID + `'; ` +
+		`[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show([Windows.UI.Notifications.ToastNotification]::new($x))`
+}
 
 // The sounds a notification can make: a catch's alarm, or Windows' usual
 // chime for news.
@@ -72,9 +74,11 @@ func toast(title, body, sound string) {
 
 // toastCmd is the PowerShell run that shows one notification.
 func toastCmd(title, body, sound string) *exec.Cmd {
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", toastScript)
-	cmd.Env = append(os.Environ(), "ABA_TOAST_TITLE="+oneLine(title), "ABA_TOAST_BODY="+oneLine(body),
-		"ABA_TOAST_APP="+toastAppID(), "ABA_TOAST_SOUND="+sound)
+	if sound != soundNote {
+		sound = soundAlarm
+	}
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", toastScript(toastAppID(), sound))
+	cmd.Env = append(os.Environ(), "ABA_TOAST_TITLE="+oneLine(title), "ABA_TOAST_BODY="+oneLine(body))
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	return cmd
 }
