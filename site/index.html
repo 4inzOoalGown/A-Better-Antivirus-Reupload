@@ -61,7 +61,7 @@
         </a>
         <a class="btn btn-lg btn-ghost" href="#demo">See the demo</a>
       </div>
-      <p class="cta-note">Free and open source. Windows 10 and 11. Also for <a href="#download">macOS and Linux</a>, with the same app (newer there).</p>
+      <p class="cta-note">Free and open source. Windows 10 and 11. Early versions for <a href="#download">macOS and Linux</a>.</p>
       <p class="defender"><strong>Keep Windows Defender on.</strong> ABA doesn't replace it. Defender tries to stop malware before it runs; ABA catches the stealers that get past it.</p>
     </div>
     <figure class="hero-shot">
@@ -89,7 +89,7 @@
       <li class="step">
         <span class="node node-red" aria-hidden="true"></span>
         <h3><span class="step-n">2</span>A stealer reads one</h3>
-        <p>For example, your fake crypto wallet file. Windows tells ABA which program opened it.</p>
+        <p>For example, your fake crypto wallet file. The operating system tells ABA which program opened it.</p>
       </li>
       <li class="step">
         <span class="node node-ice" aria-hidden="true"></span>
@@ -181,7 +181,7 @@
               <li>Change your Discord password, then log out all other sessions.</li>
             </ol>
             <h4>Where it was sending</h4>
-            <p>A Discord webhook, found in its memory: the thief's mailbox.</p>
+            <p>A Discord webhook, found in its memory. The thief reads whatever is sent there.</p>
             <p class="dp-code"><code>https://discord.com/api/webhooks/1180000000000000000/EXAMPLE-not-real</code></p>
             <h4>The zip it was packing</h4>
             <ul>
@@ -299,7 +299,7 @@
       </details>
       <details>
         <summary>Will it slow my PC down?</summary>
-        <p>No. It uses about 0.4% of one CPU core while idle (measured). There's no kernel driver and no file scanning: Windows tells ABA when a bait is opened.</p>
+        <p>No. On Windows it uses about 0.4% of one CPU core while idle (measured). There's no kernel driver and no file scanning: the operating system tells ABA when a bait is opened.</p>
       </details>
       <details>
         <summary>What if it freezes one of my own apps?</summary>
