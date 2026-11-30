@@ -542,6 +542,70 @@ func RenameBaits(cfg *config.Config) (string, error) {
 	return fmt.Sprintf("%d baits renamed", moved), nil
 }
 
+// ReplantBait plants bait id again with fresh fake content: the same fake
+// person as every bait, new passwords, keys and tokens, under the same
+// names. It's taken away and planted again the way any bait is (package
+// baits' guard: each file through the person's own folders, never over a
+// file that isn't ABA's), so only a bait whose files are all ABA's, as ABA
+// left them, is replanted (baits.Replantable). Baits that live inside it
+// (a wallet inside a fake browser) are replanted with it.
+func ReplantBait(cfg *config.Config, id string) (string, error) {
+	listed := false
+	for _, b := range cfg.Baits {
+		listed = listed || b.ID == id
+	}
+	if !listed {
+		return "", fmt.Errorf("no bait %q", id)
+	}
+	var names []string
+	err := config.UpdateState(func(st *config.State) error {
+		people.FillOwners(st, cfg.User)
+		bs := st.Baits[id]
+		if why := baits.Replantable(bs); why != "" {
+			return fmt.Errorf("%s wasn't replanted: %s", id, why)
+		}
+		order := []string{}
+		for oid, obs := range st.Baits {
+			spec, ok := baits.ByID(oid)
+			if oid == id || !ok || len(spec.RequiresAny) == 0 || obs.Status == "retired" || len(obs.Files) == 0 {
+				continue
+			}
+			for _, d := range bs.CreatedDirs {
+				if paths.Under(obs.Files[0].Path, d) {
+					if why := baits.Replantable(obs); why != "" {
+						return fmt.Errorf("%s wasn't replanted: %s, which lives inside it: %s", id, oid, why)
+					}
+					order = append(order, oid)
+					break
+				}
+			}
+		}
+		order = append(order, id)
+		for _, x := range order {
+			if err := baits.Remove(st.Baits[x], st.OwnerOf(st.Baits[x], cfg.User)); err != nil {
+				return fmt.Errorf("couldn't take %s away to plant it again (%v); it stays as it was", x, err)
+			}
+			names = append(names, st.Baits[x].Name)
+			delete(st.Baits, x)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if _, err := SyncBaits(cfg); err != nil {
+		return "", err
+	}
+	st, err := config.LoadState()
+	if err != nil {
+		return "", err
+	}
+	if bs := st.Baits[id]; bs == nil || bs.Status != "ok" {
+		return "", fmt.Errorf("%s was taken away but couldn't be planted again: aba doctor --fix tries once more", id)
+	}
+	return "planted again with fresh fake content: " + strings.Join(names, ", "), nil
+}
+
 // SyncBaits makes the planted baits match cfg.Baits (create new, remove deselected).
 func SyncBaits(cfg *config.Config) (string, error) {
 	sec, err := config.LoadSecrets()
