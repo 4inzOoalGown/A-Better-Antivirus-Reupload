@@ -3,6 +3,7 @@ package undo
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"syscall"
@@ -59,6 +60,11 @@ func listDir(dir string) ([]Meta, error) {
 		return nil, &fs.PathError{Op: "open", Path: dir, Err: err}
 	}
 	defer windows.CloseHandle(h)
+	serial := uint32(0)
+	var dinfo windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(h, &dinfo) == nil {
+		serial = dinfo.VolumeSerialNumber
+	}
 	var out []Meta
 	// 8-byte aligned, as the call wants.
 	words := make([]uint64, listBuf/8)
@@ -99,6 +105,9 @@ func listDir(dir string) ([]Meta, error) {
 					Size:   int64(binary.LittleEndian.Uint64(e[40:])),
 					Dir:    attrs&windows.FILE_ATTRIBUTE_DIRECTORY != 0,
 					Skip:   skipWhy(attrs),
+				}
+				if fid := binary.LittleEndian.Uint64(e[96:]); fid != 0 && serial != 0 {
+					m.ID = fmt.Sprintf("%08x%08x%08x", serial, uint32(fid>>32), uint32(fid))
 				}
 				m.Regular = !m.Dir && attrs&attrReparse == 0
 				out = append(out, m)

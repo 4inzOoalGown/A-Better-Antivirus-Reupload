@@ -37,6 +37,7 @@ type Env struct {
 	// Readers: each copy the plan uses, opened (by copy ID).
 	Readers map[string]Reader
 	Bait    func(path string) bool
+	BaitIDs map[string]bool
 	// Unsure: also restore the files that changed while it ran without
 	// looking encrypted.
 	Unsure bool

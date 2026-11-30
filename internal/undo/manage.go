@@ -568,7 +568,7 @@ func PlanFor(sys System, cfg *config.Config, st *config.State, req Request) (*Pl
 		return c, rd
 	}
 	bait := BaitTest(st)
-	MakePlan(Input{Roots: roots, Skip: skip, Bait: bait, From: p.From, To: p.To, Manual: p.Manual, Only: req.Only, Open: open}, p)
+	MakePlan(Input{Roots: roots, Skip: skip, Bait: bait, BaitIDs: BaitIDs(st), From: p.From, To: p.To, Manual: p.Manual, Only: req.Only, Open: open}, p)
 	if len(p.Copies) == 0 {
 		op.Close()
 		if len(failed) > 0 {
@@ -606,6 +606,40 @@ func BaitTest(st *config.State) func(string) bool {
 		}
 		return false
 	}
+}
+
+// BaitIDs is the identity of every bait file, and of every bait that was
+// moved away (State.FormerFileIDs), found from the folder listings alone:
+// nothing is opened. A restore never reads or writes any of them, under
+// whatever name it has now.
+func BaitIDs(st *config.State) map[string]bool {
+	ids := map[string]bool{}
+	if st == nil {
+		return ids
+	}
+	for id := range st.FormerFileIDs {
+		ids[strings.ToLower(id)] = true
+	}
+	byDir := map[string][]string{}
+	for _, bs := range st.Baits {
+		for _, f := range bs.Files {
+			byDir[filepath.Dir(f.Path)] = append(byDir[filepath.Dir(f.Path)], filepath.Base(f.Path))
+		}
+	}
+	for dir, names := range byDir {
+		ms, err := listDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, m := range ms {
+			for _, n := range names {
+				if m.ID != "" && strings.EqualFold(m.Name, n) {
+					ids[m.ID] = true
+				}
+			}
+		}
+	}
+	return ids
 }
 
 // Record writes what a restore did to ABA's data folder (undo/).
