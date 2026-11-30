@@ -18,8 +18,12 @@ You need Go (see `go.mod`). ABA runs on Windows and Linux (see [Platforms](#plat
 ```
 go vet ./...
 go test ./...
+go run ./scripts/winres     # Windows icons, the app's manifest, file properties: made, not kept in git
 go build -o dist/aba.exe ./cmd/aba
 ```
+
+`scripts/winres` writes `cmd/aba/rsrc_windows_*.syso` and `cmd/aba-app/rsrc_windows_*.syso` (from the
+`winres/winres.json` next to them). Run it before building the app (`cmd/aba-app`): without them it has no manifest.
 
 Some tests touch real Windows security features (audit rules, the Security log, WFP filters) and need an
 elevated shell:
