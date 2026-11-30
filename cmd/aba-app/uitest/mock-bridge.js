@@ -41,6 +41,8 @@
   // what a person typed as a secret reaches only phone-set / canary-on (the tests look)
   const secretsSent = [];
   if (Q.has('empty')) { snap.baits.tags = []; snap.baits.total = snap.baits.healthy = 0; snap.traps.baits = 0; snap.recentQuiet = []; history.items = []; history.counts = { total: 0, caught: 0, frozen: 0, killed: 0, trusted: 0, quiet: 0, tests: 0 }; baits.items = []; baits.total = baits.healthy = 0; }
+  // macOS and Linux have neither trap (yet)
+  if (Q.get('os') === 'darwin' || Q.get('os') === 'linux') for (const o of [snap.traps, settings]) { o.clipboard.supported = false; o.miners.supported = false; }
   if (Q.has('nosupport')) { for (const o of [snap.traps, settings]) { o.clipboard.supported = false; o.miners.supported = false; } settings.netshield.supported = snap.traps.netshield.supported = false; }
   const NS = settings.netshield;
   // what a first install leaves off until the tour turns it on
@@ -137,12 +139,12 @@
         for (const x of picked) trusted.rules.push({ id: x.id.split('').reverse().join(''), path: x.path, signer: x.signer, baits: x.baits, tricks: false, says: x.says });
         trusted.suggestions = trusted.suggestions.filter(x => !ids.includes(x.id)); return { ok: true, message: `Trusted ${picked.length} program${picked.length === 1 ? '' : 's'}.` }; }
       case 'ignore-add': { await wait(500); let j; try { j = JSON.parse(arg); } catch { break; }
-        if (!/^([A-Za-z]:\\|\*\*\\)/.test(j.path || '')) return { ok: false, message: 'The pattern must be a full path, like C:\\Program Files\\Backup\\*.exe.' };
+        if (!(Q.get('os') && Q.get('os') !== 'windows' ? /^(\/|\*\*\/)/ : /^([A-Za-z]:\\|\*\*\\)/).test(j.path || '')) return { ok: false, message: 'The pattern must be a full path, like C:\\Program Files\\Backup\\*.exe.' };
         trusted.rules.push({ id: 'c0ffee' + String(trusted.rules.length).padStart(6, '0'), path: j.path, signer: j.signer || '', baits: [], tricks: !!j.allowTricks, note: j.note || '', says: (j.signer ? 'signed by ' + j.signer + '; ' : '') + 'all baits' + (j.allowTricks ? '; also when it reads in ways that look like evasion' : '') });
         return { ok: true, message: 'ABA leaves it alone from now on.' }; }
       case 'ignore-remove': { await wait(400); const i = trusted.rules.findIndex(r => r.id === id); if (i < 0) break; trusted.rules.splice(i, 1); return { ok: true, message: 'Taken back. ABA watches it again.' }; }
       case 'bait-add': { await wait(900); const c = catalog.items.find(x => x.id === id); if (!c || c.planted || !c.available) break; plant(c); return { ok: true, message: `Planted ${c.label}.` }; }
-      case 'bait-add-file': { await wait(900); if (!/^[A-Za-z]:\\[^*?"<>|]+$/.test(arg) || arg.includes('..')) return { ok: false, message: "That isn't a file ABA can use: give the full path, like C:\\Users\\sam\\Desktop\\bank logins.txt." };
+      case 'bait-add-file': { await wait(900); if (!(Q.get('os') && Q.get('os') !== 'windows' ? /^\/[^*?\\]+[^/]$/ : /^[A-Za-z]:\\[^*?"<>|]+$/).test(arg) || arg.includes('..')) return { ok: false, message: "That isn't a file ABA can use: give the full path, like C:\\Users\\sam\\Desktop\\bank logins.txt." };
         const name = arg.split('\\').pop(); const c = { id: 'custom-' + (0xa11 + baits.items.length).toString(16), label: name, icon: 'doc', name, category: 'Custom', kind: 'file', description: 'Your own file' };
         plant(c, arg, true); return { ok: true, message: `${name} is a bait now.` }; }
       case 'bait-remove': { await wait(700); const i = baits.items.findIndex(x => x.id === id); if (i < 0) break; const [b] = baits.items.splice(i, 1);
@@ -175,7 +177,7 @@
 
   const full = fn => (...a) => mode === 'full' ? fn(...a) : Promise.reject(new Error('this needs administrator rights: use Open ABA'));
   const API = {
-    Info: async () => ({ mode, elevated: mode === 'full', version: snap.version, alert: Q.has('open') ? (pick ? pick.id : snap.waiting[0] ? snap.waiting[0].id : '') : '', runtime: 'mock', guard: { ok: true }, selftest: false, probe: Q.has('probe'), welcome: mode === 'full' && tourLeft.length > 0 && !welcomed, tour: mode === 'full' ? tourLeft.slice() : [] }),
+    Info: async () => ({ mode, elevated: mode === 'full', version: snap.version, alert: Q.has('open') ? (pick ? pick.id : snap.waiting[0] ? snap.waiting[0].id : '') : '', runtime: 'mock', guard: { ok: true }, selftest: false, probe: Q.has('probe'), welcome: mode === 'full' && tourLeft.length > 0 && !welcomed, tour: mode === 'full' ? tourLeft.slice() : [], os: Q.get("os") || "windows" }),
     Snapshot: full(async () => { if (Q.has('nodata')) throw new Error('open C:\\ProgramData\\FileAccessMonitor\\config.json: Access is denied.'); return clone(snap); }),
     Alert: full(async id => { calls.push(['Alert', id]); if (!alerts[id]) throw new Error('no alert ' + id); return clone(alerts[id]); }),
     History: full(async () => clone(history)),

@@ -83,6 +83,10 @@ type Step struct {
 	Soft bool                   // failure is a warning, not fatal
 }
 
+// InstalledVersion is the version of this aba (the CLI sets it): what the
+// macOS app bundle it makes says.
+var InstalledVersion = "dev"
+
 // CustomID derives a stable ID for a custom bait path.
 func CustomID(path string) string {
 	h := sha1.Sum([]byte(strings.ToLower(filepath.Clean(path))))
