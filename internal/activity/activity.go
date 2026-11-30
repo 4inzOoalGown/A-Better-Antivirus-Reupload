@@ -70,8 +70,8 @@ type Log struct {
 // File is where the log is.
 func File() string { return filepath.Join(paths.DataDir(), "activity.json") }
 
-// DayOf is t's day, in local time.
-func DayOf(t time.Time) string { return t.Local().Format("2006-01-02") }
+// DayOf is t's day, in t's own time zone (the service counts in local time).
+func DayOf(t time.Time) string { return t.Format("2006-01-02") }
 
 // Load reads the log at path (os.ErrNotExist when there's none).
 func Load(path string) (*Log, error) {
@@ -132,9 +132,9 @@ func Seed(list []*alerts.Alert, now time.Time) *Log {
 			continue // about ABA itself, not a bait
 		}
 		if a.Status == alerts.StatusNoted {
-			l.Add(a.Time, n, 0)
+			l.Add(a.Time.In(now.Location()), n, 0)
 		} else {
-			l.Add(a.Time, 0, n)
+			l.Add(a.Time.In(now.Location()), 0, n)
 		}
 	}
 	l.Seeded = true
@@ -289,9 +289,9 @@ func (r *Recorder) Touch(t time.Time, quiet bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if quiet {
-		r.log.Add(t, 1, 0)
+		r.log.Add(t.Local(), 1, 0)
 	} else {
-		r.log.Add(t, 0, 1)
+		r.log.Add(t.Local(), 0, 1)
 	}
 	r.dirty = true
 }
@@ -322,7 +322,7 @@ func (r *Recorder) Flush() {
 	if !r.dirty {
 		return
 	}
-	r.log.tidy(time.Now())
+	r.log.tidy(time.Now().Local())
 	if err := Save(r.path, r.log); err != nil {
 		r.errf("activity log: %v", err)
 		return
