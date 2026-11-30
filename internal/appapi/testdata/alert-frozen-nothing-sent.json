@@ -140,7 +140,9 @@
         "kind": "read",
         "label": "Read your real Chrome cookies",
         "detail": "Cookies",
-        "bad": true
+        "bad": true,
+        "what": "cookies",
+        "who": "Chrome"
       },
       {
         "at": "2026-11-27T14:02:05.4Z",
@@ -148,21 +150,25 @@
         "kind": "send",
         "label": "Sent 310 bytes to ip-api.com",
         "detail": "208.95.112.1:80",
-        "bad": false
+        "bad": false,
+        "bytes": 310,
+        "host": "ip-api.com"
       },
       {
         "at": "2026-11-27T14:02:07Z",
         "offsetMs": 0,
         "kind": "bait",
         "label": "Opened the Discord login bait",
-        "bad": false
+        "bad": false,
+        "bait": "Discord login"
       },
       {
         "at": "2026-11-27T14:02:07.12Z",
         "offsetMs": 120,
         "kind": "frozen",
         "label": "Frozen",
-        "bad": false
+        "bad": false,
+        "what": "frozen"
       }
     ],
     "reads": [

@@ -12,6 +12,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { buildVirus } from './icons3d.js';
 import { tile, baitColor, tickIcons } from './icons.js';
 import { h, clamp, lerp } from './dom.js';
+import { t } from './i18n.js';
 
 const ease = k => { k = clamp(k); return k * k * k * (k * (k * 6 - 15) + 10); };
 const easeOut = k => 1 - Math.pow(1 - clamp(k), 3);
@@ -207,7 +208,7 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
     C.a = at0.a; C.r = at0.r; CP.set(at0.x, CUBE_Y, at0.z);
     C.crawl = crawlTo({ a: at0.a, r: at0.r, x: at0.x, z: at0.z });
     cube.position.copy(CP); moteG.position.copy(CP); iceL.position.set(CP.x + 1.4, 2.2, CP.z + 2);
-    els.intruder.querySelector('.in-l').textContent = C.program || 'A program';
+    els.intruder.querySelector('.in-l').textContent = C.program || t('scene.aProgram');
     if (POSE_NOW) setPoseTargets();
   }
   function newCatch(info) {

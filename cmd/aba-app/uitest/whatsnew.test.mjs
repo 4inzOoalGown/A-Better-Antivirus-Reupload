@@ -74,7 +74,7 @@ test('whats-new: after an update, the card walks through the app and NetShield; 
   await o.click('Turn on');
   assert.deepEqual(await o.calls(['Act']), ['Act netshield-list malware on', 'Act netshield-list ads on']);
   assert.equal(await o.step(), 'done');
-  assert.match(await o.card().innerText(), /3 of 3[\s\S]*up to date[\s\S]*NetShield is on: malware, ads\./i);
+  assert.match(await o.card().innerText(), /3 of 3[\s\S]*up to date[\s\S]*NetShield is on: malware and ads\./i);
   const ns = await o.page.evaluate(() => window.__abaDev.state().settings.netshield);
   assert.ok(ns.on && ns.lists.find(l => l.id === 'malware').on && ns.lists.find(l => l.id === 'ads').on && !ns.lists.find(l => l.id === 'adult').on);
   await o.click('Done');

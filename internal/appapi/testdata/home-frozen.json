@@ -211,6 +211,7 @@
       "title": "Likely infostealer: NitroGen-Free.exe opened your bait",
       "line": "Stealer. Opened the Discord login bait.",
       "bait": "Discord login",
+      "access": "read",
       "icon": "stealer",
       "test": false
     }
@@ -241,6 +242,7 @@
       "title": "SearchProtocolHost.exe read a bait (looks legitimate)",
       "line": "Looked legitimate. Noted quietly.",
       "bait": "Password list",
+      "access": "read",
       "icon": "quiet",
       "test": false
     },
@@ -255,6 +257,7 @@
       "title": "MsMpEng.exe read a bait (looks legitimate)",
       "line": "Looked legitimate. Noted quietly.",
       "bait": "Recovery phrase",
+      "access": "read",
       "icon": "quiet",
       "test": false
     }
