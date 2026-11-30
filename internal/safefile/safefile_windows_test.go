@@ -267,9 +267,8 @@ func TestLookWOFCompressed(t *testing.T) {
 		if out, err := exec.Command("compact", "/c", "/exe:xpress4k", p).CombinedOutput(); err != nil {
 			t.Fatalf("compact: %v %s", err, out)
 		}
-		if _, _, _, _, filtered := openF(p); !filtered {
-			t.Skipf("%s isn't a WOF reparse point after compact (this Windows didn't compress it)", p)
-		}
+		_, _, _, _, filtered := openF(p)
+		t.Logf("%s compacted: a WOF reparse point = %v (newer Windows compress without one)", filepath.Base(p), filtered)
 		sum := sha256.Sum256(b)
 		f := Look(p, Options{MaxHash: 64 << 20})
 		if f.Skip != "" || f.SHA256 != hex.EncodeToString(sum[:]) || f.Signature == nil || !f.Signature.Valid {

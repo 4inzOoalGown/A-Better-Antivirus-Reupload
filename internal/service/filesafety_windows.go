@@ -187,6 +187,7 @@ func (s *server) hashFile(p string) string {
 // try that fails is tried again next time).
 var self struct {
 	sync.Mutex
+	of                string // which files (selfExe|cliExe) it's about
 	known             bool
 	selfID, cliID     string
 	selfSize, cliSize int64
@@ -196,6 +197,9 @@ var self struct {
 func (s *server) ownFiles() (selfID, cliID string, selfSize, cliSize int64, selfHash, cliHash string) {
 	self.Lock()
 	defer self.Unlock()
+	if of := s.selfExe + "|" + s.cliExe; self.of != of {
+		self.of, self.known = of, false
+	}
 	if !self.known {
 		a, b := statOf(s.selfExe), statOf(s.cliExe)
 		ha, hb := lookHash(s.selfExe).SHA256, lookHash(s.cliExe).SHA256
