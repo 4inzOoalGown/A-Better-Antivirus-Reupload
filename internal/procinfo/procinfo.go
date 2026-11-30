@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"io"
 	"os"
 	"sort"
@@ -156,7 +157,8 @@ func KillTree(pid uint32) error {
 
 // FileSHA256 hashes a file (used on the reader's executable, never on baits).
 func FileSHA256(path string) (string, error) {
-	f, err := os.Open(path)
+	// (Never a device or a pipe the path was made to lead to: see paths.OpenRegular.)
+	f, err := paths.OpenRegular(path)
 	if err != nil {
 		return "", err
 	}
