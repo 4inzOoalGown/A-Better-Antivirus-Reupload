@@ -93,15 +93,6 @@ type resolved struct {
 	links       []*resolvedLink
 }
 
-type resolvedLink struct {
-	index        int32
-	name         string
-	defaultRoute bool
-	dot          string
-	servers      []netip.AddrPort
-	domains      []string // routing and search domains ("." for ~.)
-}
-
 func resolvedState() (*resolved, error) {
 	conn, err := dbus.SystemBus()
 	if err != nil {
@@ -187,16 +178,11 @@ func resolvedState() (*resolved, error) {
 		}
 		l := link(d.Index)
 		l.domains = append(l.domains, name)
+		if name == "." && d.Route {
+			l.routeAll = true
+		}
 	}
 	return st, nil
-}
-func dropIn() string {
-	return "# A Better Antivirus: NetShield. Sends DNS lookups to ABA's filter on this\n" +
-		"# computer, which asks this computer's own DNS servers. Removed whenever ABA's\n" +
-		"# service stops, by `aba netshield off`, `aba uninstall`, and every restart.\n" +
-		"# The empty DNS= first: a DNS server set for the whole system (resolved.conf)\n" +
-		"# would otherwise come before ABA's. NetShield asks it instead.\n" +
-		"[Resolve]\nDNS=\nDNS=" + Addr + "\nDomains=~.\n"
 }
 
 // Engage puts the drop-in in place (or repairs it).
@@ -204,7 +190,15 @@ func Engage(fallback []netip.Addr) (bool, error) {
 	if !svcctl.HasNetShieldGuard() {
 		return false, errors.New("the service unit doesn't take NetShield out when it stops yet (reinstall or update ABA)")
 	}
-	want := dropIn()
+	claimed := false
+	if st, err := resolvedState(); err == nil {
+		for _, l := range st.links {
+			if l.routeAll && len(l.servers) > 0 {
+				claimed = true
+			}
+		}
+	}
+	want := resolvedDropIn(claimed, currentRouteTLDs())
 	if b, err := os.ReadFile(paths.NetShieldDropIn); err == nil && string(b) == want {
 		if fi, err := os.Stat(paths.NetShieldDropIn); err == nil && fi.Mode().Perm()&0o044 == 0o044 {
 			return false, nil
@@ -272,13 +266,12 @@ func Engaged() (bool, string) {
 	return true, Addr
 }
 
-// Discover reads where lookups went before NetShield: the servers set for
-// the whole system (in resolved.conf, which NetShield's drop-in sets aside,
-// and resolved's own global ones), then the servers of every network that's
-// a default route for names (resolved's DefaultRoute). A network's own
-// domains go to that network's servers first (a VPN's company names); a
-// network that only serves its own domains (a split VPN) is never asked
-// about anything else. Without resolved's D-Bus interface: its uplinks file.
+// Discover reads where lookups went before NetShield, the way resolved
+// itself picks (resolvedUpstreams): the servers set for the whole system
+// (in resolved.conf, which NetShield's drop-in sets aside, and resolved's
+// own global ones) and those of every network that's a default route for
+// names; or, when a network claims every name ("~.": a full-tunnel VPN),
+// only that network's. Without resolved's D-Bus interface: its uplinks file.
 func Discover() (Upstreams, error) {
 	var u Upstreams
 	add := func(l *[]netip.AddrPort, a netip.AddrPort) {
@@ -300,25 +293,7 @@ func Discover() (Upstreams, error) {
 		}
 	}
 	if st, err := resolvedState(); err == nil {
-		for _, a := range st.global {
-			add(&u.Default, a)
-		}
-		for _, l := range st.links {
-			if len(l.servers) == 0 {
-				continue
-			}
-			if l.defaultRoute {
-				for _, a := range l.servers {
-					add(&u.Default, a)
-				}
-			}
-			for _, d := range l.domains {
-				if d != "." {
-					u.ByDomain = append(u.ByDomain, DomainServers{Suffix: d, Servers: l.servers})
-				}
-			}
-		}
-		return u, nil
+		return resolvedUpstreams(u.Default, st.global, st.links, internetInterface()), nil
 	}
 	f, err := os.Open(resolvedUplinks)
 	if err != nil {

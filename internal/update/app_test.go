@@ -5,17 +5,23 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vulnix0x4/a-better-antivirus/internal/install"
 )
 
 // fakeApp switches the desktop app on (whatever this system is) and installs
 // it into a folder of the test's own.
 func fakeApp(t *testing.T, wanted bool) (target string, installs *int) {
 	t.Helper()
-	oldHas, oldTarget, oldWanted, oldInstall := hasApp, appTarget, appWanted, appInstall
-	t.Cleanup(func() { hasApp, appTarget, appWanted, appInstall = oldHas, oldTarget, oldWanted, oldInstall })
+	oldHas, oldTarget, oldWanted, oldInstall, oldRestore := hasApp, appTarget, appWanted, appInstall, appRestore
+	t.Cleanup(func() {
+		hasApp, appTarget, appWanted, appInstall, appRestore = oldHas, oldTarget, oldWanted, oldInstall, oldRestore
+	})
+	appRestore = func(backup string) error { return install.CopyFile(backup, appTarget()) }
 	target = filepath.Join(t.TempDir(), "aba-app.exe")
 	n := 0
 	hasApp = true
@@ -34,7 +40,7 @@ func fakeApp(t *testing.T, wanted bool) (target string, installs *int) {
 
 func TestAppAssetName(t *testing.T) {
 	fakeApp(t, true)
-	if got := AppAssetName("v1.2.3"); !strings.HasPrefix(got, "aba-app_v1.2.3_") || !strings.HasSuffix(got, ".exe") {
+	if got := AppAssetName("v1.2.3"); !strings.HasPrefix(got, "aba-app_v1.2.3_") || strings.HasSuffix(got, ".exe") != (runtime.GOOS == "windows") {
 		t.Errorf("AppAssetName = %q", got)
 	}
 	hasApp = false
@@ -219,5 +225,28 @@ func TestEnsureAppChecksAgainBeforeInstalling(t *testing.T) {
 	}
 	if _, err := os.Stat(target); err == nil {
 		t.Error("installed an app this PC left out meanwhile")
+	}
+}
+
+// AppArrives: the "ABA has an app now" notification is owed only when an
+// update brings the app to a PC that should have it and doesn't.
+func TestAppArrives(t *testing.T) {
+	target, _ := fakeApp(t, true)
+	if !AppArrives() {
+		t.Error("no app yet, wanted: it arrives")
+	}
+	os.WriteFile(target, []byte("app"), 0o755)
+	if AppArrives() {
+		t.Error("the app is there already")
+	}
+	os.Remove(target)
+	appWanted = func() bool { return false }
+	if AppArrives() {
+		t.Error("left out (aba-app.off): nothing arrives")
+	}
+	appWanted = func() bool { return true }
+	hasApp = false
+	if AppArrives() {
+		t.Error("no app on this system")
 	}
 }

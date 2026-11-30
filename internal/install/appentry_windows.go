@@ -46,6 +46,9 @@ type appEntry struct {
 	exe     string // the installed aba.exe
 	app     string // the installed desktop app (aba-app.exe)
 	dir     string // the program folder
+	// toastKey is the notifications' app ID key under root (registerToast;
+	// "" in tests: nothing is registered).
+	toastKey string
 }
 
 func systemAppEntry() (appEntry, error) {
@@ -57,12 +60,13 @@ func systemAppEntry() (appEntry, error) {
 		return appEntry{}, fmt.Errorf("find the Start menu folder: %v", err)
 	}
 	return appEntry{
-		root:    registry.LOCAL_MACHINE,
-		keyPath: uninstallKeyPath,
-		menuDir: menu,
-		exe:     paths.InstalledCLI(),
-		app:     paths.InstalledApp(),
-		dir:     paths.InstallDir(),
+		root:     registry.LOCAL_MACHINE,
+		keyPath:  uninstallKeyPath,
+		menuDir:  menu,
+		exe:      paths.InstalledCLI(),
+		app:      paths.InstalledApp(),
+		dir:      paths.InstallDir(),
+		toastKey: toastKeyPath,
 	}, nil
 }
 
@@ -154,7 +158,7 @@ func (e appEntry) registered() bool {
 	return true
 }
 
-func (e appEntry) register(version string) error {
+func (e appEntry) registerEntries(version string) error {
 	if err := e.writeKey(version); err != nil {
 		return err
 	}
@@ -196,9 +200,9 @@ func (e appEntry) removeTerminalShortcuts() error {
 	return errors.Join(errs...)
 }
 
-func (e appEntry) refresh(version string) error {
+func (e appEntry) refreshEntries(version string) error {
 	if !e.registered() {
-		return e.register(version)
+		return e.registerEntries(version)
 	}
 	if err := e.writeKey(version); err != nil {
 		return err
@@ -275,7 +279,7 @@ func (e appEntry) writeKey(version string) error {
 }
 
 func (e appEntry) unregister() error {
-	var errs []error
+	errs := []error{e.unregisterToast()}
 	if err := registry.DeleteKey(e.root, e.keyPath); err != nil && !errors.Is(err, registry.ErrNotExist) {
 		errs = append(errs, err)
 	}
@@ -401,4 +405,22 @@ func createShortcut(lnk, target, args, workDir, description string) error {
 		return fmt.Errorf("create shortcut %s: %w", lnk, err)
 	}
 	return nil
+}
+
+// register and refresh also name ABA's notifications (registerToast). That
+// failing doesn't undo the rest (the notifications fall back to PowerShell's
+// name), but it's said.
+func (e appEntry) register(version string) error {
+	return withToast(e.registerEntries(version), e.registerToast())
+}
+
+func (e appEntry) refresh(version string) error {
+	return withToast(e.refreshEntries(version), e.registerToast())
+}
+
+func withToast(err, toast error) error {
+	if toast != nil {
+		return errors.Join(err, fmt.Errorf("naming ABA's notifications: %w", toast))
+	}
+	return err
 }

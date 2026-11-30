@@ -90,9 +90,11 @@ func updateCmd() *cobra.Command {
 				{Name: "Installing and restarting the service", Run: func() (string, error) {
 					step("Installing and restarting the service")
 					log := logx.New(paths.LogFile(), false)
+					arrives := update.AppArrives()
 					if err := update.Apply(exe, log.Printf); err != nil {
 						return "", err
 					}
+					oweAppNews(arrives)
 					log.Printf("update: %s -> %s (aba update)", Version, rel.Tag)
 					recordUpdated(Version, rel.Tag)
 					return "", nil
@@ -123,6 +125,7 @@ func updateApplyCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			log := logx.New(paths.LogFile(), false)
 			time.Sleep(time.Second) // let the service finish logging the hand-over
+			arrives := update.AppArrives()
 			if err := update.Apply(file, log.Printf); err != nil {
 				log.Printf("update to %s failed: %v", Version, err)
 				config.UpdateState(func(st *config.State) error {
@@ -136,12 +139,29 @@ func updateApplyCmd() *cobra.Command {
 			}
 			log.Printf("update: %s -> %s (automatic)", from, Version)
 			recordUpdated(from, Version)
+			oweAppNews(arrives)
 			return nil
 		},
 	}
 	c.Flags().StringVar(&file, "file", "", "verified update to install")
 	c.Flags().StringVar(&from, "from", "", "version being replaced")
 	return c
+}
+
+// oweAppNews: the update that just went in brings the desktop app to a PC
+// that didn't have it (it came along, or the new service fetches it): the
+// service says so once, in a notification (see service.appNewsCheck). The
+// app's "What's new" card does the rest the first time it opens.
+func oweAppNews(arrives bool) {
+	if !arrives {
+		return
+	}
+	config.UpdateState(func(st *config.State) error {
+		if st.AppNews == "" {
+			st.AppNews, st.AppNewsSince = config.AppNewsOwed, time.Now()
+		}
+		return nil
+	})
 }
 
 func recordUpdated(from, to string) {

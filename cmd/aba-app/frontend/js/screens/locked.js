@@ -1,7 +1,9 @@
 // The locked view: what anyone may see when the app runs without
-// administrator rights. One button, which asks Windows to open ABA properly.
+// administrator rights. One button, which asks for an administrator's
+// password (UAC on Windows) to open ABA properly.
 import { h, $, fill } from '../dom.js';
 import { glyph as line } from '../glyphs.js';
+import { PC } from '../os.js';
 
 export function createLocked(app) {
   const el = $('#locked');
@@ -19,9 +21,9 @@ export function createLocked(app) {
     const frozen = !!(l && l.somethingFrozen), waiting = frozen || !!alertId || (l && l.openAlerts > 0);
     el.dataset.state = l ? l.state : 'unknown';
     cube.hidden = !frozen;
-    title.textContent = frozen ? 'Something is frozen' : alertId || (l && l.openAlerts > 0) ? 'ABA caught something' : l && (l.state === 'stopped' || l.state === 'attention') ? l.headline : 'ABA is protecting this PC';
+    title.textContent = frozen ? 'Something is frozen' : alertId || (l && l.openAlerts > 0) ? 'ABA caught something' : l && (l.state === 'stopped' || l.state === 'attention') ? l.headline : PC('ABA is protecting this PC');
     text.textContent = waiting ? 'An administrator needs to decide what happens to it. Open ABA to see what it is.'
-      : l && l.isolated ? 'This PC was taken offline after a catch. An administrator can reconnect it in ABA.'
+      : l && l.isolated ? PC('This PC was taken offline after a catch. An administrator can reconnect it in ABA.')
         : 'Only an administrator can see the details and change anything.';
     const rows = [];
     if (l) {

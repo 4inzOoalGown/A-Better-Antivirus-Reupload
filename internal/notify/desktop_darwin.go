@@ -103,3 +103,6 @@ func askReport(title, headline, text string, icon uint32) bool {
 	}, title, headline+"\n\n"+text)
 	return err == nil && out == showReportLabel
 }
+
+// Note shows a notification that's only news (here: the same as Toast).
+func Note(title, body string) { Toast(title, body) }
