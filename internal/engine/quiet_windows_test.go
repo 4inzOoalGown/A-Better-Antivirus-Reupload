@@ -30,11 +30,12 @@ func TestLegitimateReadIsNotedQuietly(t *testing.T) {
 	if len(f.saved) != 2 || len(f.desktop) != 0 || len(f.phone) != 0 {
 		t.Fatalf("again: alerts %d, popups %v, phone %v", len(f.saved), f.desktop, f.phone)
 	}
-	// Someone who asked for every alert on their phone still gets it there.
+	// Nor on a phone set to "Everything": the phone gets what the PC shows
+	// you (see TestPhoneGetsWhatThePCShowsFromItsTier).
 	e.cfg.PhoneMinTier = config.TierInfo
 	f.images[3200] = edgeExe
 	e.HandleAccess(ev(3200, edgeExe, desktopBait, 1))
-	if len(f.desktop) != 0 || len(f.phone) != 1 {
+	if len(f.desktop) != 0 || len(f.phone) != 0 {
 		t.Fatalf("\"Everything\" on the phone: popups %v, phone %v", f.desktop, f.phone)
 	}
 }

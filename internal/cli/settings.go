@@ -15,6 +15,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/doctor"
 	"github.com/vulnix0x4/a-better-antivirus/internal/install"
+	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/trust"
 	"github.com/vulnix0x4/a-better-antivirus/internal/ui"
@@ -165,7 +166,7 @@ func phoneSet(in config.PhoneSetting, test bool) error {
 func tierWords(t config.Tier) string {
 	switch t {
 	case config.TierInfo:
-		return "every alert"
+		return "every alert this " + platform.PC + " shows you"
 	case config.TierCritical:
 		return "critical alerts only"
 	}
@@ -217,7 +218,7 @@ func phoneTierCmd() *cobra.Command {
 			}
 			t := config.Tier(strings.ToLower(args[0]))
 			if !config.ValidTier(t) {
-				return exitf("use `aba phone tier info` (everything), `warn` (suspicious and critical) or `critical`")
+				return exitf("use `aba phone tier info` (everything this " + platform.PC + " shows you), `warn` (suspicious and critical) or `critical`")
 			}
 			cfg.PhoneMinTier = t
 			if err := config.SaveConfig(cfg); err != nil {

@@ -26,6 +26,23 @@
 - **Don't want it?** Install with the PowerShell command and `$env:ABA_NO_APP = '1'` first: you get ABA without the
   app (and the two old Start menu entries), and updates leave it out too.
 
+**Phone alerts match what your PC shows**
+
+- **A program that looks legitimate no longer reaches your phone.** With phone alerts set to "Everything", Copilot
+  (or Edge) reading the password list on your Desktop after every start sent a phone alert each time, while the PC,
+  rightly, only noted it quietly in `aba alerts`. Now your phone gets exactly what your PC shows you, from the level
+  you chose: everything ABA froze, cut off or popped up about, and nothing it only noted or already told you about
+  in the last 12 hours.
+
+**Easier to tell it's ABA**
+
+- `aba.exe`, `famsvc.exe` (the copy the File Access Monitor service runs) and the ABA app now say what they are in
+  their file properties (Properties → Details): A Better Antivirus, its makers, the project's address and the
+  version. People found `famsvc.exe` in Task Manager and took it for malware.
+- `aba doctor` names the service and the exact program it runs, and if the service was ever set to run something
+  else, says so and puts ABA's own program back with `aba doctor --fix`.
+- The README answers "What is famsvc.exe?" and "Does ABA slow down my PC?".
+
 **Security**
 
 - ABA run as administrator (the app, `aba` in an admin terminal, setup) now finds Windows, Program Files and
