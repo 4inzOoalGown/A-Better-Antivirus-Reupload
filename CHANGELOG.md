@@ -34,10 +34,12 @@
   and backup programs' copies are never touched. Turned off, ABA's copies age out by themselves and ABA warns that
   undo went off (whatever turned it off can't take the copies along); uninstalling deletes them. Windows' shadow
   storage limit, shared with System Restore, is never made smaller than what the person, System Restore or Windows
-  had set: ABA raises it by its own cap (so its copies never push restore points out), leaves an unlimited one
-  alone, lowers what it raised only when the copies fit well under the new limit (Windows would delete copies
-  otherwise), leaves it once an administrator changes it, and puts it back afterwards. ABA's cap counts only its
-  own share.
+  had set: ABA raises it by its own cap (so its copies never push restore points out; this includes a limit
+  already above the cap, such as an administrator's 12 %, which becomes 15 %), leaves an unlimited one alone, lowers
+  what it raised only when the copies fit well under the new limit (Windows would delete copies otherwise), leaves
+  it once an administrator changes it, and puts it back only once ABA's last copy on that disk is gone (turned off,
+  ABA's copies stay up to 3 days, and the limit with them) and the copies left fit well under it. If ABA's state
+  can't be read or saved, the limit isn't touched. ABA's cap counts only its own share.
 - After a catch, the copy its restore would use is kept 14 days whatever the "keep" setting; after a stealer's catch
   one more copy is taken (ransomware often comes second). If ABA's copies vanish without ABA (ransomware with
   administrator rights deletes them first), a critical alert says so at once; Windows dropping them itself (a full

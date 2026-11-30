@@ -710,4 +710,3 @@ func TestCapLoweredFromTheOldDefault(t *testing.T) {
 		t.Fatalf("left alone before: %d %v", tg, ch)
 	}
 }
-

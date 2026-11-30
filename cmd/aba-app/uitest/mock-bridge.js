@@ -45,6 +45,7 @@
   // macOS and Linux have neither trap (yet)
   if (Q.get('os') === 'darwin' || Q.get('os') === 'linux') for (const o of [snap.traps, settings]) { o.clipboard.supported = false; o.miners.supported = false; }
   snap.traps.undo = { on: settings.undo.on, supported: settings.undo.supported };
+  if (Q.get('undocap')) settings.undo.capPercent = +Q.get('undocap'); // (a cap chosen before 3% was the default: 10, 15, 20)
   if (Q.has('noundo')) { settings.undo.supported = snap.traps.undo.supported = false; settings.undo.why = "ransomware undo isn't available on Linux"; }
   if (Q.has('nosupport')) { for (const o of [snap.traps, settings]) { o.clipboard.supported = false; o.miners.supported = false; } settings.netshield.supported = snap.traps.netshield.supported = false; }
   const NS = settings.netshield;

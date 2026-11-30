@@ -62,7 +62,8 @@ does; ABA's baits do), it only gives a catch a way back.
     ABA's cap** (5 % becomes 8 %), so ABA's copies get their own room on top and never push System Restore's points
     out sooner. What it was is remembered;
   - **unlimited, or half the disk or more:** left alone (remembered as it is): there's room, and ABA's own pruning
-    keeps its share at the cap;
+    keeps its share at the cap. (An unlimited one ABA created counts as larger than any cap: it's lowered only
+    once the copies fit, like any other lowering.);
   - **none yet:** client Windows doesn't let programs create the area (`AddDiffArea` answers "not implemented"), so
     Windows makes it at ABA's first copy with its own default (10 % in the lab). That one is ABA's: right after the
     first copy (when it holds only that copy) it's set to the cap;
@@ -74,15 +75,23 @@ does; ABA's baits do), it only gives a catch a way back.
   - **someone changed it since ABA set it or looked** (an administrator in System Protection, lowering or raising
     it): it's theirs. ABA marks it so, never changes it again (and never puts it "back"), and `aba doctor` and
     Settings say so.
-  **Once undo is off and ABA's last copy is gone, or ABA is uninstalled, it's put back** to what it was, unless the
-  copies now hold more than that (then it stays and ABA says so, rather than have Windows delete System Restore
-  points to fit). A maximum ABA created or left alone has nothing to put back.
+  - **ABA's state can't be read or saved** (a scanner holding `state.json`): nothing changes that check. The record
+    of what the maximum was before ABA is saved *before* the maximum is changed, and if Windows refuses the change
+    the record goes back; so ABA never takes the maximum it set itself for the person's own.
+  **Once undo is off and ABA's last copy on that disk is gone, or ABA is uninstalled, it's put back** to what it
+  was. Not while ABA's copies are still there (turned off, they stay up to "keep"): putting it back then would leave
+  them pushing System Restore's points out. The service puts it back at its first check after the last one goes.
+  And only if what the copies left hold is at least half a percent of the disk under it; else it stays and ABA
+  says so, rather than have Windows delete System Restore points to fit. A maximum ABA created or left alone has
+  nothing to put back.
 - **From the old 10 % default** (before 2026-12-01; only test machines had undo then): a config that never chose a
   cap gets 3 % from the next start. ABA stops taking copies while its share is over 3 % and lets go of its own
   oldest one per check (one at a time; copies also age out after 3 days); the maximum it had raised comes down to
   what it was before plus 3 %, or to 3 % where ABA created it, once the copies fit under that with room to spare,
   never sooner. Nothing of System Restore's is touched. A cap chosen explicitly then (`--cap 10`, `15`, `20`) is
-  kept as it is, though no longer offered.
+  kept as it is, though no longer offered (Settings › Undo shows it as one more choice, "10 % (your earlier
+  choice)", until another is picked). A maximum the old rule left alone because it was already above the cap (an
+  administrator's 12 %) is now raised by the cap like any other (12 % becomes 15 %), and put back to 12 % later.
 - **Free-space floor.** No new copy while less than 10 % of the disk is free; ABA lets go of its own oldest copies
   first. (Windows also drops the oldest copies by itself when the storage area can't grow.)
 - **At most 32 of ABA's copies per disk.** Windows keeps at most 64 copies per volume and drops the oldest
@@ -147,7 +156,8 @@ days, 5 % is a click away.
 - **Not "just before the freeze":** ABA doesn't know ransomware is coming before it touches a bait, and a copy takes
   a second or more; any copy taken at the catch is after the damage.
 - **Turned off** (the app, `aba undo off`, Setup's `/UNDO=0`), ABA takes no new copies, and **its copies stay until
-  they're older than "keep"**, when the service lets them go: whatever turns undo off (a program clicking in the
+  they're older than "keep"** (and Windows' shadow storage limit stays where ABA set it until the last is gone),
+  when the service lets them go: whatever turns undo off (a program clicking in the
   app) can't take the copies with it. The service says once that undo went off, as a warning on the desktop and
   the phone. Only `aba uninstall`, or `aba undo off --delete-copies` typed at a terminal (it asks first), deletes them
   at once.

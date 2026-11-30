@@ -1229,6 +1229,7 @@ export default {
  "ud.daily": "Uma vez por dia",
  "ud.days": "{n, plural, one {# dia} other {# dias}}",
  "ud.pct": "{n}%",
+ "ud.pctEarlier": "{n}% (sua escolha anterior)",
  "ud.every": "Uma cópia a cada",
  "ud.keep": "Guardar cópias por",
  "ud.cap": "Espaço em disco no máximo",
