@@ -179,6 +179,20 @@ func Send(sig Signal) error {
 	return unix.Kill(pid, s)
 }
 
+// Show is one property of the service's unit, as systemd has it (MainPID...).
+func Show(prop string) (string, error) {
+	out, err := systemctl("show", "-p", prop, "--value", Unit)
+	return firstLine(out), err
+}
+
+// Restart stops and starts the service, waiting until it's protecting again.
+func Restart() error {
+	if _, err := systemctl("restart", Unit); err != nil {
+		return fmt.Errorf("%w (see %s, and `journalctl -u %s`)", err, paths.LogFile(), Unit)
+	}
+	return nil
+}
+
 // Name is how the service is listed: its systemd unit.
 func Name() string { return Unit }
 

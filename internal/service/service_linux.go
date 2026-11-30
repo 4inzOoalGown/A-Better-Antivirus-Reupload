@@ -35,6 +35,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
 	"github.com/vulnix0x4/a-better-antivirus/internal/recorder"
+	"github.com/vulnix0x4/a-better-antivirus/internal/selinux"
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
 )
 
@@ -59,6 +60,17 @@ func Run(console bool) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	s := newServer(console)
+	if !console && relabelled(s.log.Printf) {
+		// Started from a file SELinux didn't know as a program, systemd kept
+		// the service in its own domain, which may not watch home folders.
+		// Labelled now: the program starts itself again, in the same process
+		// (systemd still waits for it to say it's ready), and the system
+		// policy moves it into the domain of an ordinary service on the way.
+		if exe, err := os.Executable(); err == nil {
+			err = unix.Exec(exe, os.Args, os.Environ())
+			s.log.Printf("SELinux: starting again under the new label failed: %v", err)
+		}
+	}
 	ctl := make(chan svcctl.Signal, 4)
 	done := make(chan error, 1)
 	go func() { done <- s.run(ctx, ctl) }()
@@ -108,6 +120,38 @@ func Run(console bool) error {
 	}
 }
 
+// relabelled gives the program files the label SELinux starts an ordinary
+// service from, if they lost it (an install from before ABA labelled them, a
+// full relabel of the system without ABA's rule), and reports whether the
+// service should start again to run under it.
+func relabelled(logf func(string, ...any)) bool {
+	bad := selinux.Mislabelled(paths.InstallDir())
+	if len(bad) == 0 {
+		return false
+	}
+	dom := selinux.ProcessType(os.Getpid())
+	how, err := selinux.LabelProgramDir(paths.InstallDir())
+	if err != nil {
+		logf("SELinux: %s isn't labelled %s, and labelling it failed: %v (the service runs as %s)", bad[0], selinux.ProgramType, err, dom)
+		return false
+	}
+	logf("SELinux: the program files weren't labelled %s (the service runs as %s); %s", selinux.ProgramType, dom, how)
+	return dom == "init_t"
+}
+
+// policyHint explains a "permission denied" from the kernel, when SELinux is
+// the likely cause.
+func policyHint() string {
+	if !selinux.Enabled() {
+		return ""
+	}
+	dom := selinux.ProcessType(os.Getpid())
+	if len(selinux.Mislabelled(paths.InstallDir())) > 0 || dom == "init_t" {
+		return fmt.Sprintf("SELinux runs the service as %s, not as an ordinary service, because its program files aren't labelled %s: run `sudo aba doctor --fix`", dom, selinux.ProgramType)
+	}
+	return "SELinux (the service runs as " + dom + ") or another security policy refused it: `sudo ausearch -m avc -ts recent` shows what"
+}
+
 // sdNotify tells systemd about the service's state (Type=notify).
 func sdNotify(state string) {
 	name := os.Getenv("NOTIFY_SOCKET")
@@ -136,6 +180,9 @@ type watchers struct {
 
 	repairMu sync.Mutex
 	repairT  *time.Timer
+
+	watchMu  sync.Mutex
+	watchErr error // why the last bait that couldn't be marked wasn't
 }
 
 func (s *server) initWatchers() {}
@@ -162,7 +209,11 @@ func (s *server) prepare() {
 		// through it (see baits.SetTripwire).
 		baits.Watch, baits.Watched = w.Watch, w.Watched
 		if !w.Held() {
-			s.log.Printf("this kernel has no fanotify permission events: bait opens are reported after the fact, not held")
+			if fanwatch.Denied(w.HoldErr()) {
+				s.log.Printf("the system refused ABA fanotify permission events (%v), so bait opens are reported after the fact, not held. %s", w.HoldErr(), policyHint())
+			} else {
+				s.log.Printf("this kernel has no fanotify permission events (%v): bait opens are reported after the fact, not held", w.HoldErr())
+			}
 		}
 	}
 	if st, err := fanwatch.NewStores(); err != nil {
@@ -230,9 +281,16 @@ func (s *server) baitsChanged(st *config.State) {
 	if s.fan == nil {
 		return
 	}
-	for _, err := range s.fan.Sync(files) {
+	errs := s.fan.Sync(files)
+	for _, err := range errs {
 		s.log.Printf("watching baits: %v", err)
 	}
+	s.watchMu.Lock()
+	s.watchErr = nil
+	if len(errs) > 0 {
+		s.watchErr = errs[0]
+	}
+	s.watchMu.Unlock()
 }
 
 // onBaitGone hears from the kernel that a bait was deleted, renamed away or
@@ -387,18 +445,64 @@ func (s *server) onStoreOpen(o fanwatch.StoreOpen) {
 // detectionHealth reports what Linux needs for bait opens to be noticed, and
 // for a freeze to hold.
 func (s *server) detectionHealth(startup bool, add func(name string, ok bool, detail string)) {
-	switch {
-	case s.fan == nil:
-		add("Watching baits", false, fmt.Sprintf("this kernel won't let ABA watch files (%v)", s.fanErr))
-	case !s.fan.Held():
-		add("Watching baits", true, "on; this kernel can't stop a program inside its open, so readers are frozen a moment after")
-	default:
-		add("Watching baits", true, "on, the kernel stops whoever opens one until ABA has looked")
+	if s.fan == nil {
+		why := fmt.Sprintf("this kernel won't let ABA watch files (%v)", s.fanErr)
+		if fanwatch.Denied(s.fanErr) {
+			why = fmt.Sprintf("the system refused ABA a watch on files (%v)", s.fanErr)
+			if h := policyHint(); h != "" {
+				why += ": " + h
+			}
+		}
+		add("Watching baits", false, why)
 	}
+	// (Otherwise watchHealth says, once the baits have been checked and marked.)
 	if err := procinfo.FreezerStatus(); err != nil {
 		add("Freezer", false, fmt.Sprintf("frozen programs are only stopped, which a program of yours could undo (%v)", err))
 	} else {
 		add("Freezer", true, "on, nothing running as you can thaw what ABA freezes")
+	}
+}
+
+// watchHealth reports whether every bait file is watched, after the check of
+// the baits marked what's there now.
+func (s *server) watchHealth(add func(name string, ok bool, detail string)) {
+	if s.fan == nil {
+		return
+	}
+	armed, want := s.fan.Counts()
+	s.watchMu.Lock()
+	werr := s.watchErr
+	s.watchMu.Unlock()
+	how := "the kernel stops whoever opens one until ABA has looked"
+	if !s.fan.Held() {
+		how = "this kernel can't stop a program inside its open, so readers are frozen a moment after"
+		if fanwatch.Denied(s.fan.HoldErr()) {
+			how = "the system refused to let ABA stop a program inside its open, so readers are frozen a moment after"
+			if h := policyHint(); h != "" {
+				how += " (" + h + ")"
+			}
+		}
+	}
+	switch {
+	case want == 0:
+		add("Watching baits", false, "there are no bait files to watch")
+	case armed < want:
+		why := ""
+		if werr != nil {
+			why = " (" + werr.Error() + ")"
+			if fanwatch.Denied(werr) {
+				if h := policyHint(); h != "" {
+					why += ": " + h
+				}
+			}
+		}
+		if armed == 0 {
+			add("Watching baits", false, fmt.Sprintf("none of the %d bait files could be watched%s", want, why))
+		} else {
+			add("Watching baits", false, fmt.Sprintf("only %d of %d bait files are watched%s", armed, want, why))
+		}
+	default:
+		add("Watching baits", true, fmt.Sprintf("on, all %d bait files; %s", want, how))
 	}
 }
 

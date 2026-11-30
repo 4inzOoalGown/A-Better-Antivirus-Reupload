@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+**Linux and macOS**
+
+- **Fedora, RHEL, CentOS Stream and other systems with SELinux: ABA now works there** (#60). SELinux ran ABA's
+  service in systemd's own domain, which may not watch files in a home folder, so no bait was watched and `aba test`
+  failed. Setup now labels the program folder as a program (`bin_t`, with a `semanage` rule when that tool is
+  installed, so a full relabel keeps it), and the service fixes the label itself when it starts from a wrong one.
+  Uninstalling removes the rule. **Already installed on Fedora?** Run `sudo aba update` once (or the install command
+  again): the broken install can't update itself.
+- `aba doctor` no longer says "Watching baits" is fine when baits aren't watched: it counts them, says how many
+  aren't and why, and on SELinux systems shows the label and the service's domain, with `sudo aba doctor --fix` to
+  put them right. Setup also waits for the service's first check and says if the baits aren't watched.
+- When the system refuses ABA the kernel's "hold the opener" events, the log now says it was refused (and points at
+  SELinux), instead of claiming the kernel can't do it.
+- A bait you open yourself is taken out of the desktop's recent-files lists (GNOME/GTK and KDE), as on Windows.
+- Custom baits (`aba bait add --file`) must be files of yours in your home folder, reached without links, as on
+  Windows; files ABA writes into your folders (`aba export-ioc --downloads`) are made with your rights.
+- Uninstalling no longer leaves behind an empty folder that ABA made for its baits (such as `~/.config` on a fresh
+  account).
+- macOS: a file you write and then make a bait yourself no longer gets the program that wrote it frozen (macOS
+  reports file events a moment late, and the write was taken for a write to the bait).
+- macOS: uninstalling an install made from the `.pkg` takes away its log and macOS's package record too, and with
+  `--purge` leaves no ABA folder behind.
+
 **The ABA app (Windows)**
 
 - ABA now has a window of its own. **Home** shows whether you're protected and what ABA did lately; **Caught** shows

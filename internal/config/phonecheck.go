@@ -161,7 +161,7 @@ func (p PhoneConfig) Check(partial bool) error {
 			return err
 		}
 		if !discordHosts[strings.ToLower(u.Hostname())] || u.Port() != "" || !discordPath.MatchString(u.Path) {
-			return errors.New("that isn't a Discord webhook (https://discord.com/api/webhooks/…)")
+			return errors.New("that isn't a Discord webhook address (in Discord: Server settings › Integrations › Webhooks › Copy URL)")
 		}
 	case "pushover":
 		for what, v := range map[string]string{"the Pushover application token": p.Pushover.AppToken, "the Pushover user key": p.Pushover.UserKey} {
