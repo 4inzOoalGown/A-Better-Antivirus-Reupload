@@ -104,7 +104,10 @@ names on disk.
 - Everything else is forwarded byte for byte with a new random ID; the answer
   must match ID and question (no spoofed answers). The next server is asked
   when one hasn't answered in 400 ms (all keep listening), SERVFAIL after
-  4 s. TCP questions are forwarded over TCP; a long answer to a plain UDP
+  4 s. A server that stayed silent while a later one answered is asked last
+  for 10 minutes (a network's IPv6 DNS server that never answers mustn't
+  cost every question 400 ms; found in the VM), and link-local IPv6 servers
+  start last. TCP questions are forwarded over TCP; a long answer to a plain UDP
   question is cut to TC so the asker comes back over TCP.
 - Unblocked sites (the allowlist, at most 500): the name and everything under
   it. "Unblock" on a recent block unblocks the listed name it was under.
@@ -271,4 +274,28 @@ checked) 0.12 µs. A question through the resolver vs straight to the same
 server, median of 2,000: +10–15 µs. The two defaults alone: 1.02 M names,
 9.2 MB.
 
-VM results (Windows, Linux) and their scripts: `~/aba-vm-lab/netshield/`.
+Real installs (scripts and logs: `~/aba-vm-lab/netshield/`):
+
+- **Windows 11 Arm (VMware, linked clone of the lab's clean snapshot)**,
+  installed with the real `ABA-Setup.exe` (NetShield page, Adult ticked):
+  ad and tracker hosts `0.0.0.0`, Edge gets `ERR_NAME_NOT_RESOLVED` for them
+  and loads normal sites; `use-application-dns.net` NXDOMAIN; Windows Update,
+  GitHub fine. Uncached lookups, median of 40: 173 ms on, 169 ms off (the
+  VM's NAT DNS; no difference). A split-DNS "VPN" (NRPT rule for
+  `.corp.test` to its own server) keeps answering. **Service killed**
+  (`Stop-Process -Force`): lookups kept working in 2-24 ms through the
+  fallback, unfiltered, for the ~2 s until Windows restarted the service,
+  then blocking resumed. **Service killed and disabled, PC restarted**: the
+  rule was gone after the restart, lookups normal. **Uninstall**: the NRPT
+  registry key byte-identical to before install, adapter DNS unchanged. Silent
+  `ABA-Setup.exe /VERYSILENT /NETSHIELD=malware,gambling` works; a malformed
+  `/NETSHIELD=` stops Setup (exit 1).
+- **Linux (Ubuntu 24.04, systemd 255 + systemd-resolved, in a privileged
+  container)**, installed with `aba install --yes --netshield=malware,ads`:
+  ad hosts `0.0.0.0`, normal sites and HTTPS fine, a split-DNS link
+  (`~corp.test` on its own server) still answered by its server. `kill -9`
+  of the service: the drop-in was gone within 250 ms and lookups kept working;
+  systemd restarted ABA after 2 s and blocking resumed. `systemctl stop` and
+  uninstall: resolved's settings back to exactly what they were. Also with a
+  DNS server set for the whole system in `resolved.conf`. Latency through
+  resolved: 114.7 ms vs 113.7 ms straight to the upstream (20 lookups each).
