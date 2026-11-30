@@ -44,7 +44,7 @@ export function createHome(app) {
   function setupNote(sn) {
     const left = app.tourLeft(), t = sn.traps, w = [];
     if (!left.length || sn.waiting.length) return null;
-    if (left.includes('phone')) w.push('phone alerts');
+    if (left.includes('phone') && !app.phoneOn()) w.push('phone alerts');
     const traps = ['clipboard', 'miners'].filter(it => left.includes(it) && t[it].supported && !t[it].on);
     if (traps.length) w.push(traps.length === 2 ? 'two more traps' : traps[0] === 'clipboard' ? 'the clipboard bait' : 'the miner trap');
     if (left.includes('netshield') && t.netshield.supported && !t.netshield.on) w.push('NetShield');

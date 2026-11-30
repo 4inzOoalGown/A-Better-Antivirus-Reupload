@@ -21,11 +21,13 @@ func TestWriteLeftClear(t *testing.T) {
 		t.Fatalf("left %v", got)
 	}
 	// Nothing left: no file at all.
-	if err := WriteAt(p, []string{"bogus"}, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Lstat(p); !os.IsNotExist(err) {
-		t.Fatalf("an empty tour leaves a file: %v", err)
+	for _, l := range [][]string{{"bogus"}, {Updates}, nil} {
+		if err := WriteAt(p, l, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(p); !os.IsNotExist(err) {
+			t.Fatalf("%v: a tour with nothing to ask leaves a file: %v", l, err)
+		}
 	}
 	if err := WriteAt(p, Items, time.Now()); err != nil {
 		t.Fatal(err)
@@ -44,6 +46,7 @@ func TestLeftIgnoresJunk(t *testing.T) {
 		"garbage": "not json",
 		"empty":   `{"left":[]}`,
 		"unknown": `{"left":["format-c"]}`,
+		"updates": `{"left":["updates"]}`,
 		"big":     `{"left":["phone"],"pad":"` + string(make([]byte, 5000)) + `"}`,
 	} {
 		p := filepath.Join(dir, name)

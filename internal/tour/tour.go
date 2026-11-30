@@ -54,14 +54,26 @@ func Clean(left []string) []string {
 	return out
 }
 
-// Write leaves what the tour is to ask; with nothing left, it removes the
-// file.
+// Asks reports whether left has anything worth a tour. Updates alone
+// aren't: they're on from the install, so there's nothing to turn on (the
+// tour still shows its step when it asks about something else).
+func Asks(left []string) bool {
+	for _, it := range Clean(left) {
+		if it != Updates {
+			return true
+		}
+	}
+	return false
+}
+
+// Write leaves what the tour is to ask; with nothing left (see Asks), it
+// removes the file.
 func Write(left []string) error { return WriteAt(paths.TourFile(), left, time.Now()) }
 
 // WriteAt is Write to path.
 func WriteAt(path string, left []string, now time.Time) error {
 	left = Clean(left)
-	if len(left) == 0 {
+	if !Asks(left) {
 		return ClearAt(path)
 	}
 	b, err := json.Marshal(file{Left: left, At: now.UTC()})
@@ -93,7 +105,7 @@ func LeftAt(path string) []string {
 	if json.Unmarshal(b, &f) != nil {
 		return nil
 	}
-	if l := Clean(f.Left); len(l) > 0 {
+	if l := Clean(f.Left); Asks(l) {
 		return l
 	}
 	return nil

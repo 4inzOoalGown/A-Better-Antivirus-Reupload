@@ -181,7 +181,7 @@ Check ((Test-Path $poolsFile) -and (Get-FileHash $poolsFile).Hash -eq (Get-FileH
 Check ((MachinePath) -contains $installDir) 'the program folder is on PATH'
 # Setup asks nothing: the app's welcome tour asks what no option decided.
 Check ((TourLeft) -eq 'clipboard,netshield') "the app's welcome tour is left the clipboard bait and NetShield, not what the options decided ($(TourLeft))"
-Check ((SetupLog 'install') -match 'Leaving the rest to the ABA app') 'aba install said so'
+Check ((SetupLog 'install') -match 'Optional extras') 'aba install said so'
 # What Setup ran, it ran from a folder of its own in Program Files (checked
 # against the hashes it was built with), and took that folder away after.
 Check ((SetupLog 'install') -match "Setup's own folder: .*\\ABA Setup \d+") 'Setup ran ABA from a folder of its own in Program Files'

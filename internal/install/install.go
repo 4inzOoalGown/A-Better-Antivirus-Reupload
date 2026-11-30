@@ -308,7 +308,7 @@ func Steps(o Options) []Step {
 	steps = append(steps, appSteps(o.Version)...)
 	if o.Tour != nil {
 		left := *o.Tour
-		steps = append(steps, Step{Name: "Leaving the rest to the ABA app", Soft: true, Run: func() (string, error) {
+		steps = append(steps, Step{Name: "Optional extras", Soft: true, Run: func() (string, error) {
 			return leaveTour(left)
 		}})
 	}

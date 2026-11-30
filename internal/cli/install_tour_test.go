@@ -1,6 +1,9 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 
@@ -32,8 +35,9 @@ func TestTourLeft(t *testing.T) {
 	}
 }
 
-// Setup's command lines (installer/aba.iss AbaArguments) parse into what
-// tourLeft reads: a flag counts as decided only when it was given.
+// Command lines like the ones Setup builds (TestSetupFlagsExist keeps its
+// flags real) parse into what tourLeft reads: a flag counts as decided only
+// when it was given.
 func TestInstallFlagsDecide(t *testing.T) {
 	all := support{true, true, true}
 	for _, c := range []struct {
@@ -54,6 +58,38 @@ func TestInstallFlagsDecide(t *testing.T) {
 		}
 		if l := tourLeft(got, all); !slices.Equal(l, c.want) {
 			t.Errorf("%v: left %v, want %v", c.args, l, c.want)
+		}
+	}
+}
+
+// Every flag ABA-Setup.exe passes to `aba install` (installer/aba.iss,
+// AbaArguments: literal " --flag" and OnOffArgument('flag', ...)) is one
+// `aba install` has: a renamed flag would fail every Setup.
+func TestSetupFlagsExist(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "installer", "aba.iss"))
+	if err != nil {
+		t.Skip(err)
+	}
+	src := string(b)
+	i := regexp.MustCompile(`(?m)^function AbaArguments`).FindStringIndex(src)
+	if i == nil {
+		t.Fatal("aba.iss has no AbaArguments")
+	}
+	body := src[i[0]:]
+	body = body[:regexp.MustCompile(`(?m)^end;`).FindStringIndex(body)[1]]
+	var flags []string
+	for _, m := range regexp.MustCompile(` --([a-z-]+)|OnOffArgument\('([a-z-]+)'`).FindAllStringSubmatch(body, -1) {
+		flags = append(flags, m[1]+m[2])
+	}
+	for _, want := range []string{"yes", "keep-settings", "preset", "learning", "auto-update", "ntfy-topic", "clippers", "miners", "netshield", "canary-email", "baits", "user"} {
+		if !slices.Contains(flags, want) {
+			t.Errorf("AbaArguments doesn't pass --%s any more (found %v): update this test", want, flags)
+		}
+	}
+	cmd := newInstallCmd(func(installFlags) error { return nil })
+	for _, f := range flags {
+		if cmd.Flags().Lookup(f) == nil {
+			t.Errorf("Setup passes --%s, which aba install doesn't have", f)
 		}
 	}
 }

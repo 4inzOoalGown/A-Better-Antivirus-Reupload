@@ -49,7 +49,7 @@ an error.
 | `OpenElevated()` | string | locked view's "Open ABA": "" or why it didn't happen |
 | `Copy(text)` | bool | puts text (max 256 KB) on the clipboard (the page can't) |
 | `WelcomeDone()` | bool | the welcome tour was seen (or skipped): it doesn't come up by itself again |
-| `SetupDone()` | bool | the tour was gone through to its end: nothing is left for it to ask (no more "Finish setting up") |
+| `SetupLeft(left)` | bool | the tour was gone through to its end; `left` is what it still owes (a "Turn on" that failed), only items the install left count; nothing left: no more "Finish setting up" |
 | `Pending()` | string | an alert ID to show now ("" if none): set when ABA catches something while the app is open (poll every ~2 s) |
 
 In full mode the data methods read the files fresh on every call: call
