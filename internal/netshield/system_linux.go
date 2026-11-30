@@ -395,3 +395,5 @@ func ReleaseAddr(a netip.Addr) error { return nil }
 
 // RunGuard is macOS's guard process.
 func RunGuard() error { return errors.New("only on macOS") }
+
+var macSays map[string]string

@@ -88,6 +88,9 @@ func TestScutilPortAndNone(t *testing.T) {
 
 func TestScutilAddScript(t *testing.T) {
 	s := scutilAdd()
+	if strings.Contains(s, "remove") {
+		t.Fatal("remove in the session: it answers \"No such key\" when there's none")
+	}
 	for _, w := range []string{"d.add ServerAddresses * 127.97.98.97\n", "d.add SupplementalMatchDomains * \"\"\n", "add " + MacKey + " temporary\n"} {
 		if !strings.Contains(s, w) {
 			t.Fatalf("missing %q in %q", w, s)
@@ -117,6 +120,8 @@ func newFakeScutil() *fakeScutil {
 		for sc.Scan() {
 			l := sc.Text()
 			switch {
+			case l == "remove "+MacKey && !f.held.Load():
+				io.WriteString(outW, "  No such key\n")
 			case l == "add "+MacKey+" temporary":
 				f.held.Store(true)
 			case l == "show "+MacKey:
@@ -152,7 +157,7 @@ func startGuard(t *testing.T, probe func() error) *guardRun {
 		}
 	}()
 	go func() {
-		why, err := guardLoop(g.f.in, g.f.out, fromR, beatW, probe, 20*time.Millisecond, 3)
+		why, err := guardLoop(g.f.in, g.f.out, fromR, beatW, probe, func() bool { return g.f.held.Load() }, 20*time.Millisecond, 3)
 		if err != nil {
 			why = "error: " + err.Error()
 		}

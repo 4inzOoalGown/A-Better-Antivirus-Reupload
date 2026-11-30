@@ -268,10 +268,20 @@ func (s *server) shieldOffLocked(why string) {
 // checkPath looks the check name up the way every program does: through
 // the system. Three misses in a row and NetShield steps out of the way.
 func (s *server) checkPath() {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	addrs, err := net.DefaultResolver.LookupHost(ctx, netshield.CheckName)
-	ok := err == nil && slices.Contains(addrs, minertrap.Addr)
+	// A few tries, a second apart: right after switching in, the system may
+	// not use the new setting yet (macOS's mDNSResponder takes a moment).
+	var addrs []string
+	var err error
+	ok := false
+	for try := 0; try < 3 && !ok; try++ {
+		if try > 0 {
+			time.Sleep(time.Second)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		addrs, err = net.DefaultResolver.LookupHost(ctx, netshield.CheckName)
+		cancel()
+		ok = err == nil && slices.Contains(addrs, minertrap.Addr)
+	}
 	shield.Lock()
 	defer shield.Unlock()
 	shield.checking = false
@@ -285,7 +295,7 @@ func (s *server) checkPath() {
 	if shield.fails >= 3 && shield.engaged {
 		shield.backoff = time.Now().Add(30 * time.Minute)
 		shield.fails = 0
-		s.disengageLocked("lookups through the system didn't reach it (see the service log)")
+		s.disengageLocked(netshield.CheckFailed)
 	}
 }
 

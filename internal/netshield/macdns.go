@@ -21,6 +21,10 @@ import (
 // configd removes it the moment the guard's session ends, however it ended.
 const MacKey = "State:/Network/Service/ABA-NetShield/DNS"
 
+// CheckFailed is why NetShield stepped out of the way after three lookups
+// through the system didn't reach it (macOS says more: see system_darwin.go).
+var CheckFailed = "lookups through the system didn't reach it (see the service log)"
+
 // GuardLog is where macOS's guard's messages go (the service sets its log).
 var GuardLog = func(format string, a ...any) {}
 
@@ -153,22 +157,22 @@ func macHolds(rs []macResolver) bool {
 
 // scutilAdd is what the guard tells scutil: NetShield's resolver, for every
 // name (the empty match domain), as a temporary key (gone when the session
-// ends), then a read back.
+// ends). (A key someone left is removed beforehand, in a session of its
+// own: here, "remove" would answer "No such key" when there's none.)
 func scutilAdd() string {
 	return "d.init\n" +
 		"d.add ServerAddresses * " + Addr + "\n" +
 		"d.add SupplementalMatchDomains * \"\"\n" +
-		"remove " + MacKey + "\n" +
-		"add " + MacKey + " temporary\n" +
-		"show " + MacKey + "\n"
+		"add " + MacKey + " temporary\n"
 }
 
 // guardLoop is the guard's whole job, given its scutil session (in: what
 // it reads, out: what it prints), the service's pipe (from: EOF when the
 // service is gone, or "quit"), where it tells the service it's alive (beat),
-// and probe (asks ABA's resolver). It returns why it stopped; the caller
-// then ends the scutil session, which takes the key out.
-func guardLoop(sIn io.Writer, sOut io.Reader, from io.Reader, beat io.Writer, probe func() error, every time.Duration, misses int) (string, error) {
+// probe (asks ABA's resolver) and inUse (configd's resolver list has it).
+// It returns why it stopped; the caller then ends the scutil session,
+// which takes the key out.
+func guardLoop(sIn io.Writer, sOut io.Reader, from io.Reader, beat io.Writer, probe func() error, inUse func() bool, every time.Duration, misses int) (string, error) {
 	// The service's side: EOF or a line "quit".
 	gone := make(chan string, 1)
 	go func() {
@@ -198,6 +202,12 @@ func guardLoop(sIn io.Writer, sOut io.Reader, from io.Reader, beat io.Writer, pr
 		}
 	}()
 	show := func(wait time.Duration) (bool, error) {
+		// (An answer to an earlier "show" that came too late isn't this one's.)
+		for len(seen) > 0 {
+			if _, ok := <-seen; !ok {
+				return false, errors.New("scutil ended")
+			}
+		}
 		if _, err := io.WriteString(sIn, "show "+MacKey+"\n"); err != nil {
 			return false, err
 		}
@@ -228,11 +238,22 @@ func guardLoop(sIn io.Writer, sOut io.Reader, from io.Reader, beat io.Writer, pr
 	if !ok {
 		return "", errors.New("ABA's resolver doesn't answer")
 	}
-	if _, err := io.WriteString(sIn, strings.TrimSuffix(scutilAdd(), "show "+MacKey+"\n")); err != nil {
+	if _, err := io.WriteString(sIn, scutilAdd()); err != nil {
 		return "", err
 	}
 	if v, err := show(3 * time.Second); err != nil || !v {
 		return "", errors.New("configd didn't take NetShield's resolver")
+	}
+	// configd has the key; "ready" once its resolver list (what lookups
+	// use) has NetShield's resolver too.
+	if inUse != nil {
+		deadline := time.Now().Add(3 * time.Second)
+		for !inUse() {
+			if time.Now().After(deadline) {
+				return "", errors.New("configd didn't put NetShield's resolver in its list")
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
 	}
 	io.WriteString(beat, "ready\n")
 
