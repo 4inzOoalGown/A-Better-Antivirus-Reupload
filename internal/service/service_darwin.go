@@ -304,6 +304,9 @@ const settle = 300 * time.Millisecond
 // moment it exists.
 func (s *server) watchStores(stores []baits.Store) (why, gap map[string]string) {
 	why = map[string]string{}
+	if err := baits.StoreListErr(); err != nil && s.once("store-list", 6*time.Hour) {
+		s.log.Printf("flight recorder: %v; watching only the real files a bait stands in for", err)
+	}
 	var prefixes []string
 	for _, st := range stores {
 		prefixes = append(prefixes, st.Prefixes()...)
