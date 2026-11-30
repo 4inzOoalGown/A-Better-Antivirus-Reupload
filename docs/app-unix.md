@@ -267,6 +267,33 @@ apps from Launchpad/Spotlight without arguments (that now means
 `--elevate`); the window is sized to the screen; the traffic lights scale
 with the page.
 
+Security review of PR #72, re-tested in the same VMs (screenshots
+`~/aba-vm-lab/app-unix/linux/r*.png`, `mac/r10-mac-full.png`):
+
+- GNOME Wayland: a catch vouches for gnome-shell (logind's controller) and
+  opens the full view through the very connection the app checked. With
+  the real socket renamed, a fake listener at `wayland-0` and
+  `WAYLAND_DISPLAY`/`DISPLAY=:99` set in the person's systemd: the service
+  still picks the compositor's socket (the fake one is only probed). The
+  app started by hand with a ticket and the fake socket: refuses (exit 3)
+  before it uses the ticket. With no socket the compositor answers: locked
+  view and the popup, no ticket. A locked copy open: the popup, no second
+  start.
+- GNOME on Xorg: Xorg (the controller) vouched for through its abstract
+  socket; a planted `DISPLAY=:99` ignored.
+- polkit: `pkexec …/aba doctor` gets polkit's generic prompt; the launcher
+  (`aba-grant`) gets ABA's, and gives the full view.
+- Socket: one account flooding it holds at most 4 connections, dropped
+  after 2 s; root's `aba app grant` still answered.
+- macOS: the catch opens the full view (audit-token pid, proc_pidpath,
+  root-owned program on binding); an update swaps a new ABA.app in from the
+  root-only folder (new inode, valid signature, staging folder empty, the
+  open app keeps running); uninstall leaves nothing, folders included.
+- Residual (documented above): a program of the person's can still drive
+  an app that's open on the real screen (the owner's accepted case), and
+  can show the person an "Open ABA" password prompt of its own making on
+  Linux/macOS, as it could any admin prompt.
+
 Not done yet:
 
 - Fedora (SELinux: the app's unit is started in the person's own context,
