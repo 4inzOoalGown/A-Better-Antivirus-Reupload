@@ -8,10 +8,13 @@ package undo
 // read-only in a private folder of ABA's.
 
 import (
+	"strconv"
+
 	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"golang.org/x/sys/unix"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -158,11 +161,25 @@ func (sysDarwin) Open(c Copy) (Reader, error) {
 	if !validID(c.ID) {
 		return nil, fmt.Errorf("not a snapshot's date: %q", c.ID)
 	}
-	dir := filepath.Join(paths.DataDir(), "undo-mount", c.ID)
+	// A folder of this process's own (two looks at once never unmount each
+	// other's); those of processes that are gone are unmounted first.
+	base := filepath.Join(paths.DataDir(), "undo-mount")
+	if es, err := os.ReadDir(base); err == nil {
+		for _, e := range es {
+			_, pid, ok := strings.Cut(e.Name(), "@")
+			n, err := strconv.Atoi(pid)
+			if !ok || err != nil || n == os.Getpid() || unix.Kill(n, 0) == nil {
+				continue
+			}
+			d := filepath.Join(base, e.Name())
+			run(time.Minute, umountCmd, d)
+			os.Remove(d)
+		}
+	}
+	dir := filepath.Join(base, c.ID+"@"+strconv.Itoa(os.Getpid()))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	run(time.Minute, umountCmd, dir) // left mounted by a run that stopped halfway
 	if _, err := run(2*time.Minute, mountAPFS, "-o", "rdonly,nobrowse", "-s", "com.apple.TimeMachine."+c.ID+".local", dataVolume, dir); err != nil {
 		os.Remove(dir)
 		if strings.Contains(err.Error(), "ermission") || strings.Contains(err.Error(), "not permitted") {
@@ -209,3 +226,7 @@ func ServiceProblem() string { return "" }
 
 // DiskName is how people know a disk.
 func DiskName(string) string { return "this Mac's disk" }
+
+// Evicted: macOS drops local snapshots by itself (after a day, or when
+// space runs low) and says nothing; the Mac never alarms on it.
+func (sysDarwin) Evicted(time.Time) bool { return true }

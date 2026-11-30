@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -145,26 +144,6 @@ func metaOf(fi fs.FileInfo) Meta {
 		}
 	}
 	return m
-}
-
-// openRead opens a file to read it, never through a link or junction at its
-// end, with backup rights (an administrator reads what's in a copy as it is).
-func openRead(path string) (*os.File, error) {
-	p, err := windows.UTF16PtrFromString(longPath(path))
-	if err != nil {
-		return nil, err
-	}
-	h, err := windows.CreateFile(p, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
-		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_SEQUENTIAL_SCAN, 0)
-	if err != nil {
-		return nil, &fs.PathError{Op: "open", Path: path, Err: err}
-	}
-	var info windows.ByHandleFileInformation
-	if err := windows.GetFileInformationByHandle(h, &info); err == nil && info.FileAttributes&(attrReparse|windows.FILE_ATTRIBUTE_DIRECTORY) != 0 {
-		windows.CloseHandle(h)
-		return nil, &fs.PathError{Op: "open", Path: path, Err: errors.New("not a plain file")}
-	}
-	return os.NewFile(uintptr(h), path), nil
 }
 
 // longPath lets paths past 260 characters through (and leaves device paths

@@ -20,7 +20,10 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc/mgr"
+
+	"github.com/vulnix0x4/a-better-antivirus/internal/evtlog"
 )
 
 var (
@@ -531,4 +534,24 @@ func DiskName(volume string) string {
 		return strings.TrimSuffix(name, `\`)
 	}
 	return volume
+}
+
+// Evicted: see System.Evicted.
+func (sysWindows) Evicted(since time.Time) bool {
+	q := fmt.Sprintf("*[System[Provider[@Name='volsnap'] and (EventID=25 or EventID=33 or EventID=35 or EventID=36) and TimeCreated[@SystemTime>='%s']]]",
+		since.UTC().Add(-time.Minute).Format("2006-01-02T15:04:05.000Z"))
+	if n, err := evtlog.Count("System", q, 1); err == nil && n > 0 {
+		return true
+	}
+	// A feature update installs Windows anew (its InstallDate moves) and
+	// drops every shadow copy.
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	if d, _, err := k.GetIntegerValue("InstallDate"); err == nil && int64(d) >= since.Unix()-60 {
+		return true
+	}
+	return false
 }

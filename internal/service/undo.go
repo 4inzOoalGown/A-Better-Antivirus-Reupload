@@ -14,6 +14,7 @@ import (
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
+	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"github.com/vulnix0x4/a-better-antivirus/internal/undo"
 )
 
@@ -73,15 +74,42 @@ func (s *server) undoLoop(ctx context.Context) {
 }
 
 // undoMaintain prunes ABA's copies, notes each disk's room, and takes a
-// copy when one is due.
+// copy when one is due. Off, it only lets ABA's copies age out (and puts
+// the storage limit back once none is left), and says once that it went
+// off: something that turns undo off can't take the copies with it.
 func (s *server) undoMaintain() {
-	cfg := s.undoCfg()
+	s.mu.Lock()
+	cfg := s.cfg
+	s.mu.Unlock()
 	if cfg == nil {
 		return
 	}
 	s.undoMu.Lock()
 	defer s.undoMu.Unlock()
+	unlock, err := undo.Lock(30 * time.Second)
+	if err != nil {
+		return // the CLI is at work on them: next time
+	}
+	defer unlock()
 	sys, now := undo.Sys(), time.Now()
+	s.undoNoticeOff(cfg)
+	if !cfg.Undo.On {
+		undo.Reconcile(sys)
+		if st, _ := config.LoadState(); st != nil && st.Undo != nil && len(st.Undo.Copies) > 0 {
+			s.undoWatchLocked(cfg)
+			if drops, err := undo.PruneNow(sys, cfg, now); err == nil {
+				for _, d := range drops {
+					s.log.Printf("ransomware undo (off): let go of ABA's copy %s from %s: %s", d.Copy.ID, d.Copy.Created.Local().Format(time.DateTime), d.Why)
+				}
+			}
+			s.undoDisks(cfg)
+		} else if st != nil && st.Undo != nil && len(st.Undo.Storage) > 0 {
+			for _, l := range undo.PutLimitsBack(sys) {
+				s.log.Printf("ransomware undo (off): %s", l)
+			}
+		}
+		return
+	}
 	undo.Reconcile(sys)
 	s.undoWatchLocked(cfg)
 	if drops, err := undo.PruneNow(sys, cfg, now); err != nil {
@@ -95,6 +123,30 @@ func (s *server) undoMaintain() {
 		s.undoTake(cfg, "scheduled")
 	}
 	s.undoDisks(cfg)
+}
+
+// undoNoticeOff says, once, that undo went off (the app, the terminal,
+// Setup's /UNDO=0): a warning on the desktop and the phone, so a program
+// that switched it off is noticed.
+func (s *server) undoNoticeOff(cfg *config.Config) {
+	var was bool
+	config.UpdateState(func(st *config.State) error {
+		if st.Undo == nil {
+			st.Undo = &config.UndoState{}
+		}
+		was = st.Undo.WasOn
+		st.Undo.WasOn = cfg.Undo.On
+		return nil
+	})
+	if !was || cfg.Undo.On {
+		return
+	}
+	n := len(undo.Copies())
+	keep := undo.PolicyOf(cfg.Undo).Keep
+	summary := fmt.Sprintf("ABA takes no new copies of your disk. Its %d cop%s stay until they're %d days old, so files can still be put back meanwhile. "+
+		"If you didn't turn it off, something else did: turn it back on in Settings › Undo, and check this %s.", n, plural(n), int(keep.Hours()/24), platform.PC)
+	s.log.Printf("ransomware undo: turned off; %d copies left to age out", n)
+	s.eng.SystemAlert(alerts.KindTamper, config.TierWarn, "Ransomware undo was turned off", summary, nil)
 }
 
 func (s *server) undoTake(cfg *config.Config, why string) {
@@ -114,14 +166,21 @@ func (s *server) undoTake(cfg *config.Config, why string) {
 func (s *server) undoDisks(cfg *config.Config) { undo.NoteDisks(undo.Sys(), cfg) }
 
 func (s *server) undoWatch() {
-	cfg := s.undoCfg()
-	if cfg == nil {
+	s.mu.Lock()
+	cfg := s.cfg
+	s.mu.Unlock()
+	if cfg == nil || len(undo.Copies()) == 0 {
 		return
 	}
 	if !s.undoMu.TryLock() {
 		return // a copy job is running: it may be deleting ABA's own
 	}
 	defer s.undoMu.Unlock()
+	unlock, err := undo.Lock(0)
+	if err != nil {
+		return // the CLI is at work on them (it may be deleting ABA's own)
+	}
+	defer unlock()
 	s.undoWatchLocked(cfg)
 }
 
@@ -139,7 +198,12 @@ func (s *server) undoWatchLocked(cfg *config.Config) {
 		ids = append(ids, g.ID)
 	}
 	if evicted {
-		s.log.Printf("ransomware undo: the system removed ABA's oldest cop%s to make room: %s", plural(len(gone)), strings.Join(ids, ", "))
+		s.log.Printf("ransomware undo: the system removed ABA's cop%s itself (to make room, or a feature update): %s", plural(len(gone)), strings.Join(ids, ", "))
+		if runtime.GOOS == "windows" {
+			// Told quietly: a note in History, no popup, nothing to the phone.
+			s.eng.SystemAlert(alerts.KindTamper, config.TierInfo, fmt.Sprintf("Windows removed %d of ABA's restore copies", len(gone)),
+				"Windows dropped them itself: its records say it deleted shadow copies to make room (the disk or the copies' storage was full), or a feature update was installed. ABA takes a new copy at its next check.", nil)
+		}
 		return
 	}
 	s.log.Printf("ransomware undo: ABA's cop%s vanished without ABA: %s", plural(len(gone)), strings.Join(ids, ", "))
@@ -167,21 +231,19 @@ func (s *server) undoOnAlert(a *alerts.Alert) {
 	if a == nil || a.Test || a.Tier != config.TierCritical || a.Kind == alerts.KindTamper {
 		return
 	}
-	cfg := s.undoCfg()
-	if cfg == nil {
-		return
-	}
 	if _, done := s.undoSeen.LoadOrStore(a.ID, true); done {
 		return
 	}
 	// Ransomware mostly reads a file before it rewrites it: a reader's
-	// catch holds the copies from before it too.
-	if undo.Offer(a) {
+	// catch holds the copy from before it too (on or off: a copy left to age
+	// out after undo went off is worth keeping for it).
+	if undo.Offer(a) && len(undo.Copies()) > 0 {
 		undo.HoldCopies(a, time.Now())
 		s.log.Printf("ransomware undo: holding ABA's copies from before %s for alert %s", a.Time.Local().Format(time.DateTime), a.ID)
 	}
-	if undo.Ransomware(a) {
-		return // a copy now would hold the damage
+	cfg := s.undoCfg()
+	if cfg == nil || undo.Ransomware(a) {
+		return // off, or a copy now would hold the damage
 	}
 	switch a.Kind {
 	case alerts.KindRead, alerts.KindClipper, alerts.KindMiner:
@@ -191,6 +253,11 @@ func (s *server) undoOnAlert(a *alerts.Alert) {
 	go s.safe("ransomware undo (catch)", func() {
 		s.undoMu.Lock()
 		defer s.undoMu.Unlock()
+		unlock, err := undo.Lock(time.Minute)
+		if err != nil {
+			return
+		}
+		defer unlock()
 		st, _ := config.LoadState()
 		if st != nil && st.Undo != nil && time.Since(st.Undo.LastCatchCopy) < undo.CatchEvery {
 			return

@@ -105,22 +105,42 @@ func TestPrune(t *testing.T) {
 }
 
 func TestHold(t *testing.T) {
-	own := []config.UndoCopy{cp("a", t0.Add(-5*time.Hour)), cp("b", t0.Add(-time.Hour)), cp("c", t0.Add(time.Hour))}
+	own := []config.UndoCopy{cp("a", t0.Add(-5*time.Hour)), cp("b", t0.Add(-time.Hour)), cp("c", t0.Add(time.Hour)),
+		{ID: "d", Volume: "D", Created: t0.Add(-2 * time.Hour)}}
+	// Only the copy a restore would use, per disk: the newest from before.
 	held := Hold(own, t0, "x", t0.Add(HoldFor))
-	if !held[0].Held.Equal(t0.Add(HoldFor)) || !held[1].Held.Equal(t0.Add(HoldFor)) || !held[2].Held.IsZero() {
+	if !held[0].Held.IsZero() || !held[1].Held.Equal(t0.Add(HoldFor)) || !held[2].Held.IsZero() || !held[3].Held.Equal(t0.Add(HoldFor)) {
 		t.Fatalf("held %+v", held)
 	}
 	held = Hold(held, t0, "y", t0.Add(time.Hour))
-	if len(held[0].HeldFor) != 2 || !held[0].Held.Equal(t0.Add(HoldFor)) {
-		t.Fatalf("second catch: %+v", held[0])
+	if len(held[1].HeldFor) != 2 || !held[1].Held.Equal(t0.Add(HoldFor)) {
+		t.Fatalf("second catch: %+v", held[1])
 	}
 	held = Release(held, "x")
-	if held[0].Held.IsZero() {
+	if held[1].Held.IsZero() {
 		t.Fatal("still held for y")
 	}
 	held = Release(held, "y")
-	if !held[0].Held.IsZero() || len(held[0].HeldFor) != 0 {
-		t.Fatalf("released: %+v", held[0])
+	if !held[1].Held.IsZero() || len(held[1].HeldFor) != 0 {
+		t.Fatalf("released: %+v", held[1])
+	}
+}
+
+// ABA's cap counts only ABA's share: System Restore's copies (the baseline
+// before ABA had any) don't starve it.
+func TestRoomCountsOnlyABA(t *testing.T) {
+	p := PolicyOf(config.Undo{On: true})
+	sp := Space{Total: 1000, Free: 500, Known: true, Used: 150, Others: 120}
+	if why := Room(p, sp); why != "" {
+		t.Errorf("ABA uses 30 of 1000: %q", why)
+	}
+	sp.Used = 230
+	if why := Room(p, sp); why == "" {
+		t.Error("ABA uses 110 of 1000: over its 10%")
+	}
+	own := []config.UndoCopy{cp("a", t0.Add(-3*time.Hour)), cp("b", t0.Add(-time.Hour))}
+	if d := Prune(p, own, "C", Space{Total: 1000, Free: 500, Known: true, Used: 150, Others: 120}, t0); len(d) != 0 {
+		t.Errorf("not over: %+v", d)
 	}
 }
 
@@ -492,7 +512,11 @@ func TestRenamedBaitIsLeftAlone(t *testing.T) {
 	in := l.input(func(p string) bool { return p == bait })
 	in.BaitPaths = []string{bait}
 	peeked := map[string]bool{}
-	in.Peek = func(p string) ([]byte, error) { peeked[filepath.Base(p)] = true; return peek(p) }
+	in.Peek = func(p string) ([]byte, error) {
+		peeked[filepath.Base(p)] = true
+		b, err := os.ReadFile(p)
+		return b[:min(len(b), PeekSize)], err
+	}
 	var p Plan
 	MakePlan(in, &p)
 	if peeked["aaa.locked"] || peeked["passwords.txt"] {
@@ -558,5 +582,66 @@ func TestRestoreRootSwapped(t *testing.T) {
 	out = Restore(&p, Env{Readers: map[string]Reader{"copy1": dirReader{l.live + ".old", l.copy}}})
 	if len(out.Failed) != 1 || !strings.Contains(out.Failed[0].Err, "isn't the folder the preview looked at") {
 		t.Fatalf("%+v", out)
+	}
+}
+
+func TestFitLimit(t *testing.T) {
+	const G = int64(1) << 30
+	want := 6 * G // 10% of 60 GB
+	sp := func(used, max int64) Space { return Space{Known: true, Total: 60 * G, Used: used, Max: max} }
+	// First look, smaller than the cap (System Restore's own): raised, and
+	// what it was remembered.
+	if tg, ch, r := FitLimit(nil, sp(G/2, G), want); !ch || tg != want || r.Before != G || r.Set != want {
+		t.Fatalf("raise: %d %v %+v", tg, ch, r)
+	}
+	// Bigger or unlimited: left alone, and remembered as it is.
+	if _, ch, r := FitLimit(nil, sp(G, 9*G), want); ch || r == nil || r.Before != 9*G || r.Set != 9*G {
+		t.Fatalf("bigger: %v %+v", ch, r)
+	}
+	if _, ch, r := FitLimit(&config.UndoStorage{Before: Unlimited, Set: Unlimited}, sp(G, Unlimited), want); ch || r.Theirs {
+		t.Fatal("unlimited")
+	}
+	rec := &config.UndoStorage{Before: G, Set: want}
+	// The cap lowered: down to it, never below what it was before ABA, never
+	// below what the copies hold.
+	if tg, ch, r := FitLimit(rec, sp(G/2, want), 3*G); !ch || tg != 3*G || r.Set != 3*G || r.Before != G {
+		t.Fatalf("lower: %d %v %+v", tg, ch, r)
+	}
+	if tg, ch, _ := FitLimit(rec, sp(G/2, want), G/2); !ch || tg != G {
+		t.Fatalf("not below before: %d %v", tg, ch)
+	}
+	if _, ch, _ := FitLimit(rec, sp(4*G, want), 3*G); ch {
+		t.Fatal("below what it holds")
+	}
+	// The cap raised: up, Before kept.
+	if tg, ch, r := FitLimit(rec, sp(G, want), 12*G); !ch || tg != 12*G || r.Before != G {
+		t.Fatalf("raise again: %d %v %+v", tg, ch, r)
+	}
+	// An administrator lowered it since: theirs, and never raised again.
+	_, ch, r := FitLimit(rec, sp(G/2, 2*G), want)
+	if ch || r == nil || !r.Theirs || r.Set != 2*G {
+		t.Fatalf("theirs: %v %+v", ch, r)
+	}
+	if _, ch, r2 := FitLimit(r, sp(G/2, 2*G), want); ch || !r2.Theirs {
+		t.Fatal("raised again after an administrator's change")
+	}
+	if ok, why := LimitBack(*r, sp(0, 2*G)); ok || why != nil {
+		t.Fatal("theirs is never put back")
+	}
+	// Putting it back.
+	if ok, why := LimitBack(*rec, sp(G/2, want)); !ok || why != nil {
+		t.Fatal("back")
+	}
+	if ok, why := LimitBack(*rec, sp(2*G, want)); ok || why != ErrStorageGrew {
+		t.Fatal("grew")
+	}
+	if ok, _ := LimitBack(*rec, sp(G/2, 8*G)); ok {
+		t.Fatal("changed since")
+	}
+	if ok, _ := LimitBack(config.UndoStorage{Created: true, Set: want}, sp(0, want)); ok {
+		t.Fatal("none before")
+	}
+	if ok, _ := LimitBack(config.UndoStorage{Before: 9 * G, Set: 9 * G}, sp(0, 9*G)); ok {
+		t.Fatal("left alone: nothing to put back")
 	}
 }

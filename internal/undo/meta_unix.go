@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"syscall"
 )
 
@@ -36,11 +35,6 @@ func metaOf(fi fs.FileInfo) Meta {
 		m.Dir = false
 	}
 	return m
-}
-
-// openRead opens a file to read it, never through a link at its end.
-func openRead(path string) (*os.File, error) {
-	return os.OpenFile(filepath.Clean(path), os.O_RDONLY|oNoFollow, 0)
 }
 
 func fileID(fi fs.FileInfo) string {

@@ -179,8 +179,8 @@
       case 'clipboard-key': await wait(300); if (!/^(bc1|[13]|0x|T)[A-Za-z0-9]{20,}$/.test(id)) return { ok: false, message: `${id} isn't an address ABA put out as a bait.` }; return { ok: true, message: 'Shown in a window of its own.' };
       // ransomware undo: the plan is a real `aba undo preview --json` (testdata/undo-plan.json)
       case 'undo': { await wait(600); if (arg !== 'on' && arg !== 'off') break; const u = settings.undo; u.on = arg === 'on'; snap.traps.undo.on = u.on;
-        if (u.on) { u.copies = Math.max(1, u.copies); u.newest = u.newest || snap.now; u.oldest = u.oldest || snap.now; } else { u.copies = 0; u.held = 0; }
-        return { ok: true, message: u.on ? 'Ransomware undo on. Copy taken.' : "Ransomware undo off: deleted ABA's copies" }; }
+        if (u.on) { u.copies = Math.max(1, u.copies); u.newest = u.newest || snap.now; u.oldest = u.oldest || snap.now; }
+        return { ok: true, message: u.on ? 'Ransomware undo on. Copy taken.' : "Ransomware undo off: no new copies; ABA's copies stay until they age out" }; }
       case 'undo-now': await wait(800); settings.undo.copies++; settings.undo.newest = snap.now; return { ok: true, message: 'Copy taken.' };
       case 'undo-every': case 'undo-keep': case 'undo-cap': { await wait(300); const f = { 'undo-every': 'everyHours', 'undo-keep': 'keepDays', 'undo-cap': 'capPercent' }[kind];
         if (!settings.undo.choices[f].includes(+arg) || String(+arg) !== arg) break; settings.undo[f] = +arg; return { ok: true, message: '' }; }

@@ -1,5 +1,8 @@
 //go:build windows
 
+// (ABA ships Windows builds for amd64 and arm64 only: a 386 build has no
+// guidArg and doesn't compile, on purpose.)
+
 package undo
 
 import (

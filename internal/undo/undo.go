@@ -38,7 +38,13 @@ type Space struct {
 	Known bool  `json:"known"`
 	Used  int64 `json:"used"`
 	Max   int64 `json:"max"`
+	// Others: what of Used isn't ABA's (System Restore's copies, as they
+	// were when ABA had none here): ABA's cap counts the rest.
+	Others int64 `json:"others,omitempty"`
 }
+
+// abaUsed is what ABA's copies take (as near as Windows tells).
+func (sp Space) abaUsed() int64 { return max(0, sp.Used-sp.Others) }
 
 // Unlimited is a shadow storage maximum with no limit.
 const Unlimited = -1
@@ -66,6 +72,11 @@ type System interface {
 	// Resize sets the volume's shadow storage maximum (Windows; nothing
 	// elsewhere). See FitLimit for when.
 	Resize(volume string, max int64) error
+	// Evicted reports whether the system itself dropped copies since then:
+	// Windows' own records of deleting the oldest to make room or when the
+	// storage couldn't grow (volsnap events 25, 33, 35, 36), or a feature
+	// update (which drops them all).
+	Evicted(since time.Time) bool
 }
 
 // Reader is an open copy.
@@ -180,3 +191,7 @@ func key(name string) string {
 	}
 	return name
 }
+
+// ErrBusy: another job on ABA's copies is running (a copy being taken, a
+// restore).
+var ErrBusy = errors.New("ABA is busy with its copies (a copy is being taken, or a restore is running): try again in a minute")

@@ -275,7 +275,7 @@ func checkUndo(cfg *config.Config, st *config.State, add func(l Level, name, det
 	case !us.Supported:
 		return
 	case !us.On && us.Copies > 0:
-		add(Note, "Ransomware undo", fmt.Sprintf("off; ABA still has %d copies", us.Copies), "aba undo off")
+		add(Note, "Ransomware undo", fmt.Sprintf("off; ABA's %d copies are left to age out", us.Copies), "aba undo on")
 	case !us.On:
 		add(Note, "Ransomware undo", "off", "aba undo on")
 	case undo.ServiceProblem() != "":
@@ -288,6 +288,9 @@ func checkUndo(cfg *config.Config, st *config.State, add func(l Level, name, det
 		add(Note, "Ransomware undo", "on; the first copy is being taken", "aba undo now")
 	default:
 		add(OK, "Ransomware undo", fmt.Sprintf("on: %d copies, the newest from %s", us.Copies, us.Newest.Local().Format("Mon 15:04")), "")
+	}
+	for _, n := range us.Notes {
+		add(Note, "Ransomware undo", n, "")
 	}
 }
 
