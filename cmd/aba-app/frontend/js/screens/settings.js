@@ -39,7 +39,7 @@ export const checks = {
   email: v => !v ? 'Type an email address.' : isEmail(v) ? '' : 'That doesn’t look like an email address.',
   server: v => !v ? '' : /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?\/?$/.test(v) ? '' : 'A plain address, like https://ntfy.sh.',
   topic: v => !v ? 'Pick a topic: letters, digits, - and _.' : /^[A-Za-z0-9_-]{1,64}$/.test(v) ? (v.length < 12 ? 'Make it at least 12 characters: anyone who guesses it can read your alerts.' : '') : 'Only letters, digits, - and _ (up to 64).',
-  webhook: v => /^https:\/\/(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)\/api\/webhooks\/\d+\/[A-Za-z0-9_-]+$/.test(v) ? '' : 'Paste the whole webhook address: https://discord.com/api/webhooks/…',
+  webhook: v => /^https:\/\/(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)\/api\/webhooks\/\d+\/[A-Za-z0-9_-]+$/.test(v) ? '' : 'Paste the whole webhook address you copied from Discord.',
   pushKey: v => /^[A-Za-z0-9]{30}$/.test(v) ? '' : '30 letters and digits.',
   host: v => /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/.test(v) ? '' : 'A mail server’s name, like smtp.gmail.com.',
   port: v => /^\d{1,5}$/.test(v) && +v >= 1 && +v <= 65535 ? '' : 'A number from 1 to 65535.',
@@ -208,7 +208,7 @@ export function createSettings(app) {
     server: field('Server', { placeholder: 'https://ntfy.sh', value: 'https://ntfy.sh', max: 200, check: checks.server }),
     topic: field('Topic', { placeholder: 'aba-' + 'k3m9…', mono: true, max: 64, check: checks.topic, hint: 'Subscribe to it in the ntfy app. Long and hard to guess: it works like a password.' }),
     token: field('Access token (if your server needs one)', { secret: true, max: 200, placeholder: '' }),
-    webhook: field('Webhook address', { secret: true, max: 300, placeholder: 'https://discord.com/api/webhooks/…', hint: 'Discord: Server settings › Integrations › Webhooks › Copy URL.' }),
+    webhook: field('Webhook address', { secret: true, max: 300, placeholder: 'Paste the address you copied from Discord', hint: 'Discord: Server settings › Integrations › Webhooks › Copy URL.' }),
     appToken: field('Application token', { secret: true, max: 30 }),
     userKey: field('User key', { secret: true, max: 30 }),
     host: field('Mail server (SMTP)', { placeholder: 'smtp.gmail.com', max: 253, check: checks.host }),
@@ -241,7 +241,7 @@ export function createSettings(app) {
     const same = ph.on && ph.via === via;
     const keep = t => same ? `${t} (leave it empty to keep the one you have)` : t;
     f.token.input.placeholder = same && ph.ntfy && ph.ntfy.hasToken ? 'Leave empty to keep the one you have' : 'Leave empty if it has none';
-    f.webhook.input.placeholder = same ? 'Leave empty to keep the one you have' : 'https://discord.com/api/webhooks/…';
+    f.webhook.input.placeholder = same ? 'Leave empty to keep the one you have' : 'Paste the address you copied from Discord';
     f.appToken.input.placeholder = f.userKey.input.placeholder = same ? 'Leave empty to keep the one you have' : '30 letters and digits';
     f.pass.input.placeholder = same && ph.email && ph.email.hasPassword ? 'Leave empty to keep the one you have' : '';
     f.topic.input.placeholder = same ? 'Leave empty to keep your topic' : 'aba-…';
