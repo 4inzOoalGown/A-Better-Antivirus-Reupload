@@ -380,7 +380,7 @@ func reportHints(a *alerts.Alert) []string {
 			if len(out) >= 4 {
 				continue
 			}
-			out = append(out, fmt.Sprintf("The Discord webhook is the stealer's own mailbox, not yours. Shut it down (Discord lets whoever has its address delete it; nothing of yours is sent): aba ioc webhook-delete %s %d", id, i+1))
+			out = append(out, fmt.Sprintf("The Discord webhook is the stealer's own mailbox, not yours. Shut it down (Discord lets whoever has its address delete it; nothing of yours is sent): aba ioc webhook-delete %s %d. Or report it to Discord's Trust & Safety (dis.gd/request).", id, i+1))
 		case KindTelegram:
 			if len(out) >= 4 {
 				continue

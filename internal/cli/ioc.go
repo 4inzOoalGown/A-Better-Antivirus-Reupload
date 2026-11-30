@@ -67,11 +67,11 @@ func iocListCmd() *cobra.Command {
 				return nil
 			}
 			type row struct {
-				N        int               `json:"n"`
-				Kind     string            `json:"kind"`
-				Value    string            `json:"value"`
-				Where    string            `json:"where"`
-				Takedown *alerts.Takedown  `json:"takedown,omitempty"`
+				N        int              `json:"n"`
+				Kind     string           `json:"kind"`
+				Value    string           `json:"value"`
+				Where    string           `json:"where"`
+				Takedown *alerts.Takedown `json:"takedown,omitempty"`
 			}
 			var rows []row
 			id := alerts.ShortID(a.ID)
@@ -113,48 +113,64 @@ func webhookDeleteCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			n, ad, err := addressAt(a, args[1])
+			st, _ := config.LoadState()
+			isolated := st != nil && st.Isolation != nil
+			n, t, err := deleteWebhook(context.Background(), a, args[1], isolated, func(fn func(*alerts.Alert)) error {
+				_, err := alerts.Update(a.ID, fn)
+				return err
+			})
 			if err != nil {
 				return err
 			}
-			if ad.Kind != autopsy.KindDiscord {
-				if ad.Kind == autopsy.KindTelegram {
-					return exitf("address %d is a Telegram bot: nobody but Telegram can shut one down. aba ioc bot-report %s %d writes the report", n, alerts.ShortID(a.ID), n)
-				}
-				return exitf("address %d isn't a Discord webhook: ABA only deletes those", n)
-			}
-			if t := a.TakedownOf(ad.Value); t != nil {
-				switch {
-				case t.Done():
-					setDetails(map[string]any{"n": n, "takedown": t})
-					fmt.Println(ui.Good.Render(ui.IconOK) + " " + t.Words)
-					return nil
-				case t.State == alerts.TakedownLimited && timeNow().Before(t.RetryAt):
-					return exitf("Discord asked to wait: try again after %s", t.RetryAt.Local().Format("15:04:05"))
-				}
-			}
-			if st, err := config.LoadState(); err == nil && st.Isolation != nil {
-				return exitf("this %s is offline: ABA cut it off from the internet after a catch, so it can't reach Discord. Reconnect it first (once the caught program is killed: aba release), then try again", platform.PC)
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			res := takedownClient.DeleteWebhook(ctx, ad.Value)
-			t := alerts.Takedown{Kind: ad.Kind, Value: ad.Value, State: res.State, Words: res.Words, Time: timeNow()}
-			if res.State == takedown.Limited {
-				t.RetryAt = t.Time.Add(res.RetryAfter)
-			}
-			if _, err := alerts.Update(a.ID, func(x *alerts.Alert) { x.SetTakedown(t) }); err != nil {
-				return fmt.Errorf("%s; and it couldn't be noted in the alert: %w", res.Words, err)
-			}
 			setDetails(map[string]any{"n": n, "takedown": t})
-			switch res.State {
-			case takedown.Deleted, takedown.Gone:
-				fmt.Println(ui.Good.Render(ui.IconOK) + " " + res.Words)
+			if t.Done() {
+				fmt.Println(ui.Good.Render(ui.IconOK) + " " + t.Words)
 				return nil
 			}
-			return exitf("%s", res.Words)
+			return exitf("%s", t.Words) // (kept in the alert: the report says so too)
 		},
 	}
+}
+
+// deleteWebhook shuts down the n-th address (arg) of alert a, which must be
+// a Discord webhook, and keeps what came of it in the alert (save). One
+// that's gone already isn't asked about again; one Discord asked to wait
+// for isn't asked before then; nothing is tried while this computer is cut
+// off from the internet (isolated). Returns the address's number and the
+// takedown, or why nothing was tried.
+func deleteWebhook(ctx context.Context, a *alerts.Alert, arg string, isolated bool, save func(func(*alerts.Alert)) error) (int, alerts.Takedown, error) {
+	n, ad, err := addressAt(a, arg)
+	if err != nil {
+		return 0, alerts.Takedown{}, err
+	}
+	if ad.Kind != autopsy.KindDiscord {
+		if ad.Kind == autopsy.KindTelegram {
+			return n, alerts.Takedown{}, exitf("address %d is a Telegram bot: nobody but Telegram can shut one down. aba ioc bot-report %s %d writes the report", n, alerts.ShortID(a.ID), n)
+		}
+		return n, alerts.Takedown{}, exitf("address %d isn't a Discord webhook: ABA only deletes those", n)
+	}
+	if t := a.TakedownOf(ad.Value); t != nil {
+		switch {
+		case t.Done():
+			return n, *t, nil
+		case t.State == alerts.TakedownLimited && timeNow().Before(t.RetryAt):
+			return n, alerts.Takedown{}, exitf("Discord asked to wait: try again after %s", t.RetryAt.Local().Format("15:04:05"))
+		}
+	}
+	if isolated {
+		return n, alerts.Takedown{}, exitf("this %s is offline: ABA cut it off from the internet after a catch, so it can't reach Discord. Reconnect it first (once the caught program is killed: aba release), then try again", platform.PC)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	res := takedownClient.DeleteWebhook(ctx, ad.Value)
+	t := alerts.Takedown{Kind: ad.Kind, Value: ad.Value, State: res.State, Words: res.Words, Time: timeNow()}
+	if res.State == takedown.Limited {
+		t.RetryAt = t.Time.Add(res.RetryAfter)
+	}
+	if err := save(func(x *alerts.Alert) { x.SetTakedown(t) }); err != nil {
+		return n, t, fmt.Errorf("%s; and it couldn't be noted in the alert: %w", res.Words, err)
+	}
+	return n, t, nil
 }
 
 func botReportCmd() *cobra.Command {
@@ -207,6 +223,27 @@ func botReportCmd() *cobra.Command {
 
 // ---- alerts done: "Do these now", ticked off ----
 
+// stepOf finds step arg of alert a's "Do these now" (alerts.Todo): by its
+// number (from 1), or by its ID (alerts.StepKey, what the app sends).
+func stepOf(a *alerts.Alert, arg string) (key, text string, steps []string, err error) {
+	steps, _ = alerts.Todo(a)
+	if len(steps) == 0 {
+		return "", "", nil, exitf("alert %s has no steps to tick off", alerts.ShortID(a.ID))
+	}
+	if n, err := strconv.Atoi(arg); err == nil && len(arg) <= 3 {
+		if n < 1 || n > len(steps) {
+			return "", "", nil, exitf("no step %d: the steps are 1 to %d", n, len(steps))
+		}
+		return alerts.StepKey(steps[n-1]), steps[n-1], steps, nil
+	}
+	for _, s := range steps {
+		if alerts.StepKey(s) == arg {
+			return arg, s, steps, nil
+		}
+	}
+	return "", "", nil, exitf("alert %s has no step %q (the list may have changed: look again)", alerts.ShortID(a.ID), arg)
+}
+
 func alertsDoneCmd() *cobra.Command {
 	var undo bool
 	c := &cobra.Command{
@@ -223,25 +260,9 @@ func alertsDoneCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			steps, _ := alerts.Todo(a)
-			if len(steps) == 0 {
-				return exitf("alert %s has no steps to tick off", alerts.ShortID(a.ID))
-			}
-			key, text := "", ""
-			if n, err := strconv.Atoi(args[1]); err == nil && len(args[1]) <= 3 {
-				if n < 1 || n > len(steps) {
-					return exitf("no step %d: the steps are 1 to %d", n, len(steps))
-				}
-				key, text = alerts.StepKey(steps[n-1]), steps[n-1]
-			} else {
-				for _, s := range steps {
-					if alerts.StepKey(s) == args[1] {
-						key, text = args[1], s
-					}
-				}
-				if key == "" {
-					return exitf("alert %s has no step %q (the list may have changed: look again)", alerts.ShortID(a.ID), args[1])
-				}
+			key, text, steps, err := stepOf(a, args[1])
+			if err != nil {
+				return err
 			}
 			a, err = alerts.Update(a.ID, func(x *alerts.Alert) { x.SetTick(key, !undo) })
 			if err != nil {
