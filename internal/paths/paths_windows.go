@@ -1,6 +1,7 @@
 package paths
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -99,4 +100,18 @@ func FileID(p string) (string, bool) {
 		}
 	}
 	return string(b), true
+}
+
+// OpenRegular opens the ordinary file at p for reading (not a folder or a
+// device). (Linux and macOS take care that links can't lead it to one.)
+func OpenRegular(p string) (*os.File, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		f.Close()
+		return nil, &os.PathError{Op: "open", Path: p, Err: errNotRegular}
+	}
+	return f, nil
 }

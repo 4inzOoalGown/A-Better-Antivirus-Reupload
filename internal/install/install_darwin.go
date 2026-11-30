@@ -192,9 +192,17 @@ func deleteProgramFiles() (string, error) {
 	if err := os.RemoveAll(paths.AppBundle()); err != nil {
 		return "", err
 	}
+	// What the installer package left: its log, and macOS's record that the
+	// package is installed (pkgutil --pkgs).
+	os.Remove(filepath.Join(paths.SupportDir(), "install.log"))
+	exec.Command("/usr/sbin/pkgutil", "--forget", paths.BundleID+".pkg").Run()
 	os.Remove(paths.SupportDir()) // only if empty: the data folder may be kept
 	return "", nil
 }
+
+// tidyAfterData removes the support folder once the data folder inside it
+// is gone too (uninstall --purge).
+func tidyAfterData() { os.Remove(paths.SupportDir()) }
 
 // scheduleDelete deletes p (see deleteProgramFiles: now always works).
 func scheduleDelete(p string) { os.Remove(p) }
@@ -206,3 +214,10 @@ func removeAppSteps() []Step         { return nil }
 
 // RefreshApp: nothing lists ABA's version on macOS.
 func RefreshApp(version string) error { return nil }
+
+// labelSteps: no security policy here that cares about the program's label.
+func labelSteps() []Step { return nil }
+
+// LabelProgramFiles runs after an update put new program files in place:
+// nothing to label here.
+func LabelProgramFiles() (string, error) { return "", nil }

@@ -10,7 +10,9 @@ package paths
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -62,4 +64,31 @@ func FileID(p string) (string, bool) {
 		return "", false
 	}
 	return fmt.Sprintf("%x:%x", uint64(st.Dev), st.Ino), true
+}
+
+// OpenRegular opens the ordinary file at p for reading, and nothing else:
+// not a device, a pipe or a socket, wherever links on the way lead. ABA runs
+// as root, and a name in your folders can be made to lead to a device or a
+// pipe that never answers. The links are followed here, without opening
+// anything; then the place they lead to is opened refusing any link on the
+// way (so it can't be swapped meanwhile), without waiting, and checked.
+// Only devfs (/dev) holds devices: nothing there is opened.
+func OpenRegular(p string) (*os.File, error) {
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return nil, err
+	}
+	if real == "/dev" || strings.HasPrefix(real, "/dev/") {
+		return nil, &os.PathError{Op: "open", Path: p, Err: errNotRegular}
+	}
+	fd, err := unix.Open(real, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK|unix.O_NOFOLLOW_ANY, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: p, Err: err}
+	}
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
+		unix.Close(fd)
+		return nil, &os.PathError{Op: "open", Path: p, Err: errNotRegular}
+	}
+	return os.NewFile(uintptr(fd), p), nil
 }

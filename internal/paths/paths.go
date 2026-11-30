@@ -11,6 +11,7 @@
 package paths
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -145,3 +146,6 @@ func WinName(name string) error {
 	}
 	return nil
 }
+
+// errNotRegular: OpenRegular found something other than an ordinary file.
+var errNotRegular = errors.New("not an ordinary file")

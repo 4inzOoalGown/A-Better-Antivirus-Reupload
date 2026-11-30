@@ -3,6 +3,7 @@ package eswatch
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // Lines as eslogger writes them (trimmed: the real ones carry stat blocks
@@ -19,6 +20,9 @@ func collect(t *testing.T, baits []string, lines ...string) ([]Event, []Exec) {
 	t.Helper()
 	w := New()
 	w.Sync(baits)
+	for k := range w.added {
+		w.added[k] = time.Time{} // baits since long before these lines
+	}
 	var evs []Event
 	var execs []Exec
 	w.OnEvent = func(e Event) { evs = append(evs, e) }
@@ -82,6 +86,7 @@ func TestFinderLogLine(t *testing.T) {
 func TestAlias(t *testing.T) {
 	w := New()
 	w.Sync([]string{"/Users/a/Documents/passwords.txt"})
+	w.added["/users/a/documents/passwords.txt"] = time.Time{}
 	w.AddAlias("/tmp/P", "/Users/a/Documents/passwords.txt")
 	var evs []Event
 	w.OnEvent = func(e Event) { evs = append(evs, e) }
@@ -94,5 +99,51 @@ func TestAlias(t *testing.T) {
 	w.read(strings.NewReader(`{"process":{"audit_token":{"euid":501,"pid":802},"executable":{"path":"/bin/rm"}},"event_type":32,"time":"2026-11-21T12:09:23Z","event":{"unlink":{"target":{"path":"/tmp/P"}}}}` + "\n"))
 	if len(evs) != 0 || w.Watching("/tmp/P") {
 		t.Fatalf("removing the link: %+v, still watched: %v", evs, w.Watching("/tmp/P"))
+	}
+}
+
+// What happened to a file before it became a bait (its own program writing
+// it, just before `aba bait add --file`) isn't reported when eslogger tells
+// of it a moment later; what happens after is.
+func TestBeforeItWasABait(t *testing.T) {
+	bait := "/Users/a/Library/Application Support/Exodus/exodus.wallet/seed.seco"
+	w := New()
+	w.Sync([]string{bait})
+	k := strings.ToLower(bait)
+	added := w.added[k] // now, with the monotonic clock
+	at := func(d time.Duration) Event {
+		return Event{Path: bait, At: added.Round(0).Add(d), Got: time.Now()}
+	}
+	if !w.before(at(-time.Second)) {
+		t.Error("a write a second before it became a bait, heard of just now, was judged")
+	}
+	if w.before(at(time.Millisecond)) {
+		t.Error("an open after it became a bait was skipped")
+	}
+	if w.before(at(-time.Minute)) {
+		t.Error("an open a minute before (a clock set back?) was skipped")
+	}
+	// Heard of long after the file became a bait: judged, whatever the clock says.
+	old := Event{Path: bait, At: added.Round(0).Add(-time.Second), Got: added.Add(time.Minute)}
+	if w.before(old) {
+		t.Error("an event heard of a minute after the file became a bait was skipped")
+	}
+	// Through eslogger's lines: the write from before is dropped, the read after isn't.
+	w.added[k] = time.Now()
+	var evs []Event
+	w.OnEvent = func(e Event) { evs = append(evs, e) }
+	stamp := func(line string, d time.Duration) string {
+		return strings.Replace(line, `"time":"2026-11-21T12:09:22Z"`, `"time":"`+w.added[k].Add(d).UTC().Format(time.RFC3339Nano)+`"`, 1)
+	}
+	read := strings.Replace(openLine, `"time":"2026-11-21T12:09:22.076352006Z"`, `"time":"2026-11-21T12:09:22Z"`, 1)
+	w.read(strings.NewReader(stamp(writeLine, -time.Second) + "\n" + stamp(read, 100*time.Millisecond) + "\n"))
+	if len(evs) != 1 || evs[0].Op != Read {
+		t.Fatalf("want only the read after it became a bait, got %+v", evs)
+	}
+	// Synced again (another bait added): the time stays the first one.
+	first := w.added[k]
+	w.Sync([]string{bait, "/Users/a/x"})
+	if !w.added[k].Equal(first) {
+		t.Error("a bait's time was reset by a later sync")
 	}
 }

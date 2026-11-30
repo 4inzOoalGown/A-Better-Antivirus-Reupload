@@ -296,7 +296,16 @@ for p in sys.argv[2:]:
     open(p, "rb").read()
 while True:
     open(sys.argv[1] + ".tick", "a").write(".\n"); time.sleep(0.1)'
-pid=$(launch /usr/bin/python3 -c "$SWEEP" "$OUT/sw" "$(bait_file vivaldi)" "$(bait_file electrum)" "$(bait_file ssh-key)" "$EXODUS")
+# (A Mac without Apple's developer tools has only a stand-in python3, which
+# asks to install them: perl, Apple's too, does the same there.)
+if ! xcode-select -p >/dev/null 2>&1; then
+  SWEEP='open(T, ">>", "$ARGV[0].tick"); for (@ARGV[1..$#ARGV]) { open(my $f, "<", $_) or die; local $/; <$f>; }
+while (1) { open(T, ">>", "$ARGV[0].tick"); print T ".\n"; close T; select(undef, undef, undef, 0.1); }'
+  PY=(/usr/bin/perl -e)
+else
+  PY=(/usr/bin/python3 -c)
+fi
+pid=$(launch "${PY[@]}" "$SWEEP" "$OUT/sw" "$(bait_file vivaldi)" "$(bait_file electrum)" "$(bait_file ssh-key)" "$EXODUS")
 echo "$pid" > "$OUT/sw.pid"
 a=$(wait_alert ".process.pid == $pid and .tier == \"critical\"") || fail "a sweep wasn't critical"
 note "$(field "$a" '.verdict.reasons[0]')"
@@ -309,7 +318,11 @@ LINK='import os, sys, time
 os.link(sys.argv[2], sys.argv[1] + ".lnk"); open(sys.argv[1] + ".lnk", "rb").read()
 while True:
     open(sys.argv[1] + ".tick", "a").write(".\n"); time.sleep(0.1)'
-pid=$(launch /usr/bin/python3 -c "$LINK" "$OUT/hl" "$PASSWORDS")
+if [ "${PY[0]}" = /usr/bin/perl ]; then
+  LINK='link($ARGV[1], "$ARGV[0].lnk") or die; open(my $f, "<", "$ARGV[0].lnk") or die; { local $/; <$f>; }
+while (1) { open(T, ">>", "$ARGV[0].tick"); print T ".\n"; close T; select(undef, undef, undef, 0.1); }'
+fi
+pid=$(launch "${PY[@]}" "$LINK" "$OUT/hl" "$PASSWORDS")
 echo "$pid" > "$OUT/hl.pid"
 a=$(wait_alert ".process.pid == $pid and .tier == \"critical\"") || fail "reading a bait through a hard link wasn't critical"
 note "$(field "$a" '.verdict.reasons[0]')"

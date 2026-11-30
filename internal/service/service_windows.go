@@ -702,3 +702,6 @@ func detach(cmd *exec.Cmd) {
 		CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS,
 	}
 }
+
+// watchHealth: detectionHealth already said whether the baits are watched.
+func (s *server) watchHealth(add func(name string, ok bool, detail string)) {}
