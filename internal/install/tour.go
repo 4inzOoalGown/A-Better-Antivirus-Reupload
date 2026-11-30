@@ -2,6 +2,7 @@ package install
 
 import (
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
@@ -14,14 +15,14 @@ import (
 // and the extras stay off until `aba configure` turns them on.
 func leaveTour(left []string) (string, error) {
 	left = tour.Clean(left)
-	if len(left) == 0 || !appAsks() {
+	if !tour.Asks(left) || !appAsks() {
 		if err := tour.Clear(); err != nil {
 			return "", err
 		}
-		if len(left) == 0 {
+		if !tour.Asks(left) {
 			return "nothing left to ask", nil
 		}
-		return "no ABA app: " + tourWords(left) + " stay off (turn them on with `aba configure`)", nil
+		return "no ABA app: " + stayOff(left), nil
 	}
 	if err := tour.Write(left); err != nil {
 		return "", err
@@ -30,6 +31,17 @@ func leaveTour(left []string) (string, error) {
 	// left the marker that it was seen.
 	os.Remove(paths.AppWelcomedFile())
 	return tourWords(left) + ": the app asks when it opens", nil
+}
+
+// stayOff says what stays off without the app: the extras, not updates
+// (they're on from the install).
+func stayOff(left []string) string {
+	off := slices.DeleteFunc(slices.Clone(left), func(it string) bool { return it == tour.Updates })
+	w := tourWords(off)
+	if len(off) == 1 && !strings.HasSuffix(w, "s") {
+		return w + " stays off (turn it on with `aba configure`)"
+	}
+	return w + " stay off (turn them on with `aba configure`)"
 }
 
 // tourWords names what the tour asks, for the install's step line.

@@ -278,6 +278,10 @@
         $wasThere = Test-Path $installedExe
         if (-not $admin -and -not $env:ABA_ARGS) {
             Say $arrow 'Starting setup' 'Green' 'Windows asks for permission, then setup runs in its own window'
+            if (-not $wasThere -and -not $noApp) {
+                # The setup window waits for Enter at the end (so it can be read): the app opens after that.
+                Write-Host '   When that window says "Press Enter to close this window", press Enter: ABA opens next.' -ForegroundColor $dim
+            }
         }
         # No questions (the app's welcome tour asks); an install that's there keeps its settings.
         $argv = if ($env:ABA_ARGS) { $env:ABA_ARGS -split '\s+' } else { @('install', '--yes', '--keep-settings') }

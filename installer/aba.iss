@@ -893,7 +893,7 @@ begin
   if Ending = 'warn' then
     Lines[8] := '! Adding ABA to Installed apps and the Start menu: access is denied (preview)'
   else
-    Lines[8] := Ok + ' Leaving the rest to the ABA app phone alerts, the clipboard and miner traps, NetShield and updates: the app asks when it opens';
+    Lines[8] := Ok + ' Optional extras phone alerts, the clipboard and miner traps, NetShield and updates: the app asks when it opens';
   for I := 0 to GetArrayLength(Lines) - 1 do begin
     Sleep(350);
     OnAbaOutput(Lines[I], False, I = 0);
@@ -1152,10 +1152,91 @@ end;
 
 // ---- the first and the last page ----
 
+// ---- the last page's words, from what was given ----
+
+// WhatItDoes is what ABA does now: the response chosen (/PRESET) and updates (/AUTOUPDATE).
+function WhatItDoes: String;
+begin
+  Result := 'It watches the recommended baits';
+  if Param('BAITS', '') <> '' then
+    Result := 'It watches the baits you chose';
+  if ParamPreset = 'alert' then
+    Result := Result + ' and tells you what goes for them (Alert only)'
+  else if ParamPreset = 'strict' then
+    Result := Result + ', freezes what goes for them and cuts this PC off the network (Strict)'
+  else
+    Result := Result + ', freezes what goes for them (Balanced)';
+  if Param('AUTOUPDATE', '') = '0' then
+    Result := Result + '. You update it yourself (aba update).'
+  else
+    Result := Result + ' and updates itself.';
+end;
+
+// ExtrasOff names the optional extras left to the app's welcome tour: off,
+// and not given on the command line (what was given, on or off, the tour
+// doesn't ask: see internal/tour). Plural says whether it's more than one.
+function ExtrasOff(var Plural: Boolean): String;
+var
+  Items: array of String;
+  N, I: Integer;
+begin
+  SetArrayLength(Items, 4);
+  N := 0;
+  Plural := False;
+  if Param('NTFYTOPIC', '') = '' then begin
+    Items[N] := 'phone alerts';
+    N := N + 1;
+    Plural := True;
+  end;
+  if (Param('CLIPPERS', '') = '') and (Param('MINERS', '') = '') then begin
+    Items[N] := 'two more traps';
+    N := N + 1;
+    Plural := True;
+  end else if Param('CLIPPERS', '') = '' then begin
+    Items[N] := 'the clipboard bait';
+    N := N + 1;
+  end else if Param('MINERS', '') = '' then begin
+    Items[N] := 'the miner trap';
+    N := N + 1;
+  end;
+  if ShieldParam = '' then begin
+    Items[N] := 'NetShield';
+    N := N + 1;
+  end;
+  Result := '';
+  for I := 0 to N - 1 do begin
+    if I > 0 then begin
+      if I = N - 1 then
+        Result := Result + ' and '
+      else
+        Result := Result + ', ';
+    end;
+    Result := Result + Items[I];
+  end;
+  if N > 1 then
+    Plural := True;
+end;
+
+function Capital(const S: String): String;
+begin
+  Result := Uppercase(Copy(S, 1, 1)) + Copy(S, 2, Length(S));
+end;
+
+function IsAre(Plural: Boolean): String;
+begin
+  if Plural then Result := 'are' else Result := 'is';
+end;
+
+function ItThem(Plural: Boolean): String;
+begin
+  if Plural then Result := 'them' else Result := 'it';
+end;
+
 procedure CurPageChanged(CurPageID: Integer);
 var
-  Text: String;
+  Text, Off: String;
   Bottom: Integer;
+  Plural: Boolean;
 begin
   if CurPageID = wpWelcome then begin
     Headline(WizardForm.WelcomeLabel1, WizardForm.WelcomeLabel2);
@@ -1174,13 +1255,15 @@ begin
   if CurPageID <> wpFinished then
     Exit;
   if not Existing then begin
-    Text :=
-      '{#AppName} is installed and running, and starts with Windows. It watches the recommended baits, freezes what goes for them (Balanced) and updates itself.' + #13#10#13#10;
-    if AppReady then
-      Text := Text + 'ABA opens next, to show you around. Phone alerts, two more traps and NetShield are off until you turn them on there. ' +
+    Text := '{#AppName} is installed and running, and starts with Windows. ' + WhatItDoes + #13#10#13#10;
+    Off := ExtrasOff(Plural);
+    if AppReady and (Off <> '') then
+      Text := Text + 'ABA opens next, to show you around. ' + Capital(Off) + ' ' + IsAre(Plural) + ' off until you turn ' + ItThem(Plural) + ' on there. ' +
         'Later: "ABA" in the Start menu.'
-    else
-      Text := Text + 'Phone alerts, two more traps and NetShield are off. The ABA app offers them once it can open (it needs Microsoft Edge WebView2); ' +
+    else if AppReady then
+      Text := Text + 'ABA opens next, to show you around and to run the safe test. Later: "ABA" in the Start menu.'
+    else if Off <> '' then
+      Text := Text + Capital(Off) + ' ' + IsAre(Plural) + ' off. The ABA app offers ' + ItThem(Plural) + ' once it can open (it needs Microsoft Edge WebView2); ' +
         'until then, run aba configure in a terminal as administrator.';
     Text := Text + #13#10#13#10 + 'Don''t open the bait files yourself: that counts as a read.';
   end else begin

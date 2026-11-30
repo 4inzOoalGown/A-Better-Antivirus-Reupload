@@ -417,12 +417,12 @@ test('welcome tour after Setup: six steps, recommended extras ready, Next turns 
   await nextStep(o, '.wl-foot .btn:has-text("Back")'); assert.match(await text(o.page, '.wl-card'), /Block bad sites[\s\S]*On: /);
   assert.equal(await nextLabel(o), 'Next');
   await next(); await next(); assert.match(await text(o.page, '.wl-card'), /See it work/);
-  assert.equal(await o.page.evaluate(() => window.__abaDev.state().tourLeft.length), 0, 'everything asked: SetupDone');
+  assert.equal(await o.page.evaluate(() => window.__abaDev.state().tourLeft.length), 0, 'everything asked and turned on: nothing left');
   await o.page.locator('.wl-test .play').click();
   await tourGone(o);
   await o.page.waitForFunction(() => document.body.dataset.screen === 'caught', null, { timeout: 30000 });
-  assert.deepEqual(await calls(o, ['Act', 'WelcomeDone', 'SetupDone']),
-    ['Act phone-set', 'Act miners', 'Act netshield-list malware', 'Act netshield-list ads', 'SetupDone', 'WelcomeDone', 'Act test']);
+  assert.deepEqual(await calls(o, ['Act', 'WelcomeDone', 'SetupLeft']),
+    ['Act phone-set', 'Act miners', 'Act netshield-list malware', 'Act netshield-list ads', 'SetupLeft', 'WelcomeDone', 'Act test']);
   assert.equal(JSON.parse(await o.page.evaluate(() => window.__abaDev.calls.find(c => c[1] === 'phone-set')[3])).ntfy.topic, topic);
   await o.page.locator('#rail button[data-nav=home]').click(); await o.settle(9, 11);
   assert.equal(await o.page.locator('.h-setup').count(), 0, 'no "Finish setting up" once it is');
@@ -432,7 +432,7 @@ test('welcome tour after Setup: six steps, recommended extras ready, Next turns 
 test('welcome tour: skipped, Home says "Finish setting up" until it is; Settings opens it too', async () => {
   let o = await open('home=protected&welcome=1');
   await o.page.locator('.wl-skip', { hasText: 'Skip for now' }).click(); await tourGone(o);
-  assert.deepEqual(await calls(o, ['Act', 'WelcomeDone', 'SetupDone']), ['WelcomeDone'], 'nothing turned on');
+  assert.deepEqual(await calls(o, ['Act', 'WelcomeDone', 'SetupLeft']), ['WelcomeDone'], 'nothing turned on');
   assert.equal(await o.page.evaluate(() => document.querySelector('#rail').inert), false);
   await o.settle(9, 11);
   assert.match(await text(o.page, '.h-setup'), /Finish setting up[\s\S]*Phone alerts, two more traps and NetShield are still off\./);
@@ -476,7 +476,7 @@ test('welcome tour: what Setup was told on its command line is not asked; old in
   assert.match(await text(o.page, '.wl-count'), /1 of 3/);
   await nextStep(o); assert.match(await text(o.page, '.wl-card'), /Block bad sites/);
   await nextStep(o); assert.match(await text(o.page, '.wl-card'), /See it work/);
-  assert.deepEqual(await calls(o, ['Act', 'SetupDone']), ['Act netshield-list malware', 'Act netshield-list ads', 'SetupDone']);
+  assert.deepEqual(await calls(o, ['Act', 'SetupLeft']), ['Act netshield-list malware', 'Act netshield-list ads', 'SetupLeft']);
   await o.done();
   // only the traps left, one of them: just that one
   o = await open('home=protected&tour=miners');
@@ -491,7 +491,7 @@ test('welcome tour: what Setup was told on its command line is not asked; old in
   // not over a catch (that comes first; the tour waits)
   o = await open('home=frozen&welcome=1&open=1');
   assert.equal(await o.page.evaluate(() => document.body.dataset.screen), 'caught'); assert.equal(await tourShown(o), false);
-  assert.equal((await calls(o, ['WelcomeDone', 'SetupDone'])).length, 0, 'still owed');
+  assert.equal((await calls(o, ['WelcomeDone', 'SetupLeft'])).length, 0, 'still owed');
   await o.done();
   o = await open('home=protected&alert=test&welcome=1&open=1');
   assert.equal(await o.page.evaluate(() => document.body.dataset.screen), 'caught'); assert.equal(await tourShown(o), false);
@@ -508,6 +508,38 @@ test('welcome tour: what Setup was told on its command line is not asked; old in
     }
     await o.done();
   }
+});
+
+test('welcome tour: a "Turn on" that fails stays owed; phone alerts set up elsewhere leave the nudge', async () => {
+  // NetShield can't be turned on (the action fails): the tour goes on, says so, and Home still asks for it
+  let o = await open('home=protected&welcome=1&fail=netshield-list');
+  for (let i = 0; i < 3; i++) await nextStep(o); // welcome, phone (not now), traps (turned on)
+  assert.match(await text(o.page, '.wl-card'), /Block bad sites/);
+  await nextStep(o); // NetShield: fails
+  await toast(o.page, /access is denied/);
+  await nextStep(o); // updates -> the test
+  assert.match(await text(o.page, '.wl-card'), /See it work/);
+  assert.deepEqual(await calls(o, ['SetupLeft']), ['SetupLeft netshield'], 'only what failed is still owed');
+  assert.deepEqual(await o.page.evaluate(() => window.__abaDev.state().tourLeft), ['netshield']);
+  await o.page.locator('.wl-foot .btn.primary', { hasText: 'Finish' }).click(); await tourGone(o);
+  await o.settle(9, 11);
+  assert.match(await text(o.page, '.h-setup'), /Finish setting up[\s\S]*NetShield is still off\./);
+  assert.doesNotMatch(await text(o.page, '.h-setup'), /traps|Phone/);
+  await o.done();
+  // skipped, then phone alerts set up in Settings: the nudge stops naming them
+  o = await open('home=protected&tour=phone,netshield&welcomed=1');
+  assert.match(await text(o.page, '.h-setup'), /Phone alerts and NetShield are still off/);
+  await o.done();
+  o = await open('home=protected&tour=phone&welcomed=1');
+  await o.page.evaluate(() => { window.__abaDev.state().settings.phone = { on: true, via: 'ntfy', describe: 'ntfy (https://ntfy.sh/********ab)', minTier: 'warn', ntfy: { server: 'https://ntfy.sh', topic: '********ab', hasToken: false } }; });
+  await o.page.evaluate(() => window.__aba.go('settings', { tab: 'phone' })); await o.settle(9, 11);
+  await o.page.evaluate(() => window.__aba.go('home')); await o.settle(9, 11);
+  assert.equal(await o.page.locator('.h-setup').count(), 0, 'nothing left to name');
+  await o.done();
+  // only updates left (they're on already): no tour, no nudge
+  o = await open('home=protected&tour=updates');
+  assert.equal(await tourShown(o), false); assert.equal(await o.page.locator('.h-setup').count(), 0);
+  await o.done();
 });
 
 /* ---------------- hostile strings on the new screens ---------------- */

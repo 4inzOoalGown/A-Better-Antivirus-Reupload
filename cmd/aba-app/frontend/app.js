@@ -48,13 +48,18 @@ const app = {
   bridge, go, openAlert, runTest, setPreset, answer, reload, watchProgress, replay, goodbye,
   refresh: () => loadSnap(), refreshAlert: id => loadAlert(id),
   openWelcome: () => screens.welcome && screens.welcome.show(),
-  // What the install left for the welcome tour to ask ([] once it's finished: SetupDone).
+  // What the install left for the welcome tour to ask ([] once it's finished: SetupLeft).
   tourLeft: () => (S.info && Array.isArray(S.info.tour) ? S.info.tour : []),
-  setupDone: async () => {
-    if (!app.tourLeft().length) return;
-    await bridge.setupDone(); S.info.tour = [];
-    if (S.snap) screens.home.update(S.snap, true); screens.settings.tourChanged();
+  // The tour was gone through: left is what it still owes (a "Turn on" that failed), [] for nothing.
+  setupLeft: async left => {
+    const had = app.tourLeft(); if (!had.length) return;
+    await bridge.setupLeft(left);
+    const still = had.filter(it => left.includes(it));
+    S.info.tour = still.some(it => it !== 'updates') ? still : []; // (updates alone: on already, nothing to ask)
+    tourChanged();
   },
+  // Phone alerts are on (from Settings, which the snapshot doesn't carry): Home's "Finish setting up" leaves them out.
+  phoneOn: () => S.phoneOn === true,
   sceneGo: name => { if (scene) scene.go(name || S.screen, { force: true }); },
   onFrame: f => { frameHooks.push(f); }, hasScene: () => !!scene, sceneTime: () => scene ? scene.time : 0,
   setScroll: y => scene && scene.setScroll(y), selectBait: id => scene && scene.select(id), currentAlert: () => S.alert,
@@ -100,10 +105,12 @@ async function loadAlert(id) {
 const loaders = {
   history: async () => screens.history.update(await bridge.history()),
   baits: async () => screens.baits.update(await bridge.baits()),
-  settings: async () => screens.settings.update(await bridge.settings()),
+  settings: async () => { const st = await bridge.settings(); notePhone(st); screens.settings.update(st); },
   catalog: async () => screens.catalog.update(await bridge.catalog()),
   trusted: async () => screens.trusted.update(await bridge.trusted()),
 };
+function tourChanged() { if (S.snap) screens.home.update(S.snap, true); screens.settings.tourChanged(); }
+function notePhone(st) { const on = !!(st && st.phone && st.phone.on); if (on !== S.phoneOn) { S.phoneOn = on; if (app.tourLeft().includes('phone')) tourChanged(); } }
 async function reload(name, quiet) {
   try { if (loaders[name]) await loaders[name](); if (!quiet) await loadSnap(); } catch (e) { if (!quiet) toast(String(e && e.message || e), 'bad'); }
 }
@@ -330,6 +337,7 @@ async function startFull(info) {
   // The first time ABA opens after it's installed (Setup's last page opens it): the tour, which asks
   // what Setup didn't and ends with the safe test. Not over a catch: that comes first, and the tour
   // follows once you leave it.
+  if (app.tourLeft().includes('phone')) bridge.settings().then(notePhone).catch(() => {});
   if (info.welcome && !want) { if (a) S.welcomeOwed = true; else screens.welcome.show(); }
 }
 

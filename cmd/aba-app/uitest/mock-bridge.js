@@ -24,6 +24,7 @@
   // ?welcomed=1 says the tour was seen (skipped) but not finished: Home's "Finish setting up" only.
   const ALL_LEFT = ['phone', 'clipboard', 'miners', 'netshield', 'updates'];
   let tourLeft = Q.get('tour') ? Q.get('tour').split(',').filter(x => ALL_LEFT.includes(x)) : Q.has('welcome') ? ALL_LEFT.slice() : [];
+  if (!tourLeft.some(it => it !== 'updates')) tourLeft = []; // (updates alone: on already, no tour: internal/tour Asks)
   let welcomed = Q.has('welcomed') || !tourLeft.length, uninstalled = false;
   // strings a caught program (or a planted file name) could choose: they must stay text
   if (Q.has('hostile')) {
@@ -184,7 +185,7 @@
     Catalog: full(async () => { calls.push(['Catalog']); return clone(catalog); }),
     Trusted: full(async () => clone(trusted)),
     WelcomeDone: async () => { calls.push(['WelcomeDone']); welcomed = true; return mode === 'full'; },
-    SetupDone: async () => { calls.push(['SetupDone']); welcomed = true; tourLeft = []; return mode === 'full'; },
+    SetupLeft: async left => { calls.push(['SetupLeft', (left || []).join(',')]); welcomed = true; tourLeft = tourLeft.filter(it => (left || []).includes(it)); if (!tourLeft.some(it => it !== 'updates')) tourLeft = []; return mode === 'full'; },
     Act: (kind, id, arg) => mode === 'full' ? act(kind, id, arg) : Promise.resolve({ ok: false, message: 'this needs administrator rights: use Open ABA' }),
     Progress: async () => clone(progress),
     OpenElevated: async () => { calls.push(['OpenElevated']); await wait(300); return Q.has('uac') ? '' : "Windows didn't start ABA as administrator (mock)."; },

@@ -201,15 +201,19 @@ func (p *API) WelcomeDone() bool {
 	return markWelcomed(paths.AppWelcomedFile(), time.Now()) == nil
 }
 
-// SetupDone: the welcome tour was gone through to its end, so what the
-// install left for it is decided: neither the tour nor Home's "Finish
+// SetupLeft: the welcome tour was gone through to its end. left is what
+// it still owes: what the install left that didn't get turned on (an action
+// that failed). Only items the install left count (the page can't add any),
+// and with nothing left the file goes: neither the tour nor Home's "Finish
 // setting up" comes up by itself again.
-func (p *API) SetupDone() bool {
+func (p *API) SetupLeft(left []string) bool {
 	if p.full() != nil || p.a.selftest {
 		return false
 	}
-	markWelcomed(paths.AppWelcomedFile(), time.Now())
-	return tour.Clear() == nil
+	if err := markWelcomed(paths.AppWelcomedFile(), time.Now()); err != nil {
+		return false
+	}
+	return tour.Write(stillOwed(tour.Left(), left)) == nil
 }
 
 func welcomed() bool { return welcomedAt(paths.AppWelcomedFile()) }

@@ -9,7 +9,8 @@
 // with the recommended choice already made (both traps on, NetShield's
 // malware and ads lists), and Next turns it on: accepting is one click a
 // step. Skip leaves them off, and Home says "Finish setting up" until the
-// tour is gone through to its end (SetupDone). What an administrator chose
+// tour is gone through to its end (SetupLeft: what's still owed, such as a
+// "Turn on" that failed, keeps it there). What an administrator chose
 // on Setup's command line isn't asked again.
 // Skippable at every step; seen or skipped, it doesn't come up by itself
 // again (WelcomeDone).
@@ -60,6 +61,9 @@ export function createWelcome(app) {
       const trapsLeft = (asks('clipboard') && st && st.clipboard.supported) || (asks('miners') && st && st.miners.supported);
       STEPS = ALL_STEPS.filter(x => ({ phone: asks('phone'), traps: trapsLeft, shield: asks('netshield') && has.shield,
         updates: asks('updates') && !!(st && st.update && st.update.updatable) })[x] ?? true);
+      // (what this system has no step for isn't owed: there's nothing to turn on)
+      const stepFor = { phone: 'phone', clipboard: 'traps', miners: 'traps', netshield: 'shield', updates: 'updates' };
+      owed = owed.filter(it => STEPS.includes(stepFor[it]) && (stepFor[it] !== 'traps' || (st && st[it].supported)));
     } else STEPS = ALL_STEPS.filter(x => x !== 'shield' || has.shield);
     skip.textContent = owed.length ? 'Skip for now' : 'Skip the tour';
     fill(dots, STEPS.map(() => h('li', h('i'))));
@@ -93,8 +97,8 @@ export function createWelcome(app) {
     if (n >= STEPS.length) { finished(); close(); return; }
     i = n; if (STEPS[i] === 'test') finished(); draw(true);
   }
-  // Every question was answered (the last step is the test): nothing is owed any more.
-  function finished() { if (!asked.length) return; owed = []; asked = []; app.setupDone(); }
+  // Every question was answered (the last step is the test): only what didn't turn on is still owed.
+  function finished() { if (!asked.length) return; asked = []; app.setupLeft(owed.slice()); }
 
   // Next on a step that asks what the install left: what it shows is chosen.
   // (An action that fails says so; it stays off, and Home asks again.)
