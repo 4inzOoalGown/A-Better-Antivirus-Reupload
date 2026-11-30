@@ -194,3 +194,20 @@ func TestSelfBlocked(t *testing.T) {
 		t.Fatalf("silent: %q", w)
 	}
 }
+
+// The DNS bypass list warns about VPN apps wherever it can be switched on:
+// its caveat (app, `aba netshield lists`), the terminal setup and
+// ABA-Setup.exe (its name there).
+func TestBypassWarnsAboutVPNs(t *testing.T) {
+	c, ok := CategoryByID("bypass")
+	if !ok || c.Default || !strings.Contains(c.Caveat, "VPN app") || !strings.Contains(c.Warn, "VPN") {
+		t.Fatalf("bypass: default %v, caveat %q, warn %q", c.Default, c.Caveat, c.Warn)
+	}
+	b, err := os.ReadFile("../../installer/aba.iss")
+	if err != nil {
+		t.Skip(err)
+	}
+	if !strings.Contains(string(b), "ShieldNames[7] := 'DNS bypass (encrypted DNS, VPNs): "+c.Warn+"';") {
+		t.Fatal("ABA-Setup.exe's DNS bypass switch doesn't warn about VPN apps")
+	}
+}
