@@ -673,3 +673,6 @@ func detach(cmd *exec.Cmd) {
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
+
+// formerCopies: only Windows follows a moved bait file by its identity.
+func (s *server) formerCopies(path string) []formerCopy { return nil }
