@@ -278,7 +278,7 @@ export function createReport(app) {
   function payload(pl) {
     if (!pl) return null;
     const what = pl.kind === 'code' ? pl.code : pl.path;
-    const sub = [pl.entry ? 'Function ' + pl.entry + '.' : '', pl.note ? dot(cap(pl.note)) : pl.signature ? dot(cap(pl.signature)) : ''].filter(Boolean).join(' ');
+    const sub = [pl.entry ? 'Function ' + pl.entry + '.' : '', pl.note ? dot(cap(pl.note)) : pl.signature ? dot(cap(pl.signature)) : '', pl.aside ? dot(cap(pl.aside)) : ''].filter(Boolean).join(' ');
     const sha = pl.sha256 ? pl.sha256.replace(/(.{4})/g, '$1 ').trim() : '';
     return [
       h('div.r-payload', h('dt', pl.label), h('dd', { class: 'sel' + (pl.kind === 'code' ? ' mono' : '') }, what || '', sub ? h('small', { class: pl.signed || pl.note ? '' : 'redt' }, sub) : null)),

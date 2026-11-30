@@ -655,7 +655,7 @@ func program(a *alerts.Alert) *Program {
 		// only by the page: a right-to-left override can't turn
 		// "…\u202Efdp.dll" into "…lld.pdf" anywhere this model goes.)
 		pl := &Payload{Kind: h.Kind, Label: h.Label(), Line: h.Line(nil), Path: alerts.Visible(h.Path), Entry: alerts.Visible(h.Entry), Code: alerts.Visible(h.Code),
-			Note: h.Note(), Signature: alerts.SignatureWord(h.Signature), SHA256: h.SHA256, Unchecked: h.Unchecked}
+			Note: h.Note(), Aside: alerts.Visible(h.Aside), Signature: alerts.SignatureWord(h.Signature), SHA256: h.SHA256, Unchecked: h.Unchecked}
 		if h.Signature != nil && h.Signature.Valid {
 			pl.Signed, pl.Signer = true, alerts.Visible(h.Signature.Signer)
 		}
