@@ -70,7 +70,7 @@ func main() {
 		}
 	}
 	a := &App{version: version, selftest: *selftest, selftestOut: *selftestOut, fromService: *fromService,
-		guard: newGuard(), done: make(chan int, 1), client: &apphelp.Client{}}
+		guard: newGuard(), done: make(chan int, 1), client: &apphelp.Client{}, looks: newLooks()}
 	if *alert != "" {
 		if !appapi.ValidAlertID(*alert) {
 			fmt.Fprintf(os.Stderr, "aba-app: not an alert ID: %q\n", *alert)
@@ -145,6 +145,7 @@ type App struct {
 	act            *appapi.Actor
 	gl             string // the OpenGL renderer here (glRenderer)
 	uninstalled    atomic.Bool
+	looks          *looks // the theme, language and text size (Settings › Display)
 }
 
 // refresh asks the service what this app may see.
@@ -213,7 +214,7 @@ func (a *App) run() int {
 		// room for them, data-os="darwin").
 		Frameless:        goruntime.GOOS == "linux",
 		StartHidden:      true,
-		BackgroundColour: &options.RGBA{R: 11, G: 12, B: 11, A: 255},
+		BackgroundColour: windowColour(a.looks.dark()),
 		AssetServer: &assetserver.Options{
 			Assets: ffs,
 			Middleware: func(next http.Handler) http.Handler {
@@ -238,9 +239,10 @@ func (a *App) run() int {
 			WebviewGpuPolicy: linux.WebviewGpuPolicyOnDemand,
 		},
 		Mac: &mac.Options{
-			TitleBar:   mac.TitleBarHiddenInset(),
-			Appearance: mac.NSAppearanceNameDarkAqua,
-			About:      &mac.AboutInfo{Title: "ABA", Message: "A Better Antivirus " + a.version},
+			TitleBar: mac.TitleBarHiddenInset(),
+			// (no Appearance: the window follows the system's light or
+			// dark, and so does the page when it's set to follow it)
+			About: &mac.AboutInfo{Title: "ABA", Message: "A Better Antivirus " + a.version},
 		},
 	}
 	if !a.selftest {
