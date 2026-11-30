@@ -18,8 +18,8 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/install"
 )
 
-// hasApp: only Windows has the desktop app (tests switch it on elsewhere).
-var hasApp = runtime.GOOS == "windows"
+// hasApp: Windows, macOS and Linux have the desktop app (tests switch it).
+var hasApp = runtime.GOOS == "windows" || runtime.GOOS == "darwin" || runtime.GOOS == "linux"
 
 // Where the app goes, whether this PC wants it, and how it's put in place
 // (app_<os>.go; tests point them at a folder of their own).
@@ -27,6 +27,8 @@ var (
 	appTarget  = installedApp
 	appWanted  = appIsWanted
 	appInstall = installAppFile
+	// appRestore puts a backup of the app back (rollback).
+	appRestore = func(backup string) error { return install.CopyFile(backup, appTarget()) }
 )
 
 // errNoApp: the release has no app for this PC. Asking again won't change that.
@@ -126,7 +128,7 @@ func backupApp(backup string) (bool, error) {
 // takes away the one the update added.
 func restoreApp(backup string, had bool) error {
 	if had {
-		return install.CopyFile(backup, appTarget())
+		return appRestore(backup)
 	}
 	target := appTarget()
 	if !fileExists(target) {

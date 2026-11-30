@@ -7,13 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
 	"github.com/vulnix0x4/a-better-antivirus/internal/apphelp"
+	"github.com/vulnix0x4/a-better-antivirus/internal/install"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/session"
 )
@@ -63,37 +62,7 @@ func appReady() error {
 	if !fi.Mode().IsRegular() {
 		return fmt.Errorf("%s isn't a file", p)
 	}
-	return rootOnly(p)
-}
-
-// rootOnly checks that p and every folder above it are root's and that
-// nobody else may write to them (a folder that others may write to has to
-// keep their hands off what's root's: the sticky bit).
-func rootOnly(p string) error {
-	for cur := p; ; cur = filepath.Dir(cur) {
-		fi, err := os.Lstat(cur)
-		if err != nil {
-			return err
-		}
-		st, ok := fi.Sys().(*syscall.Stat_t)
-		if !ok {
-			return errors.New("can't tell whose " + cur + " is")
-		}
-		if st.Uid != 0 {
-			return fmt.Errorf("%s isn't root's", cur)
-		}
-		perm := fi.Mode()
-		writable := perm.Perm()&0o022 != 0
-		// /Applications is root's and the admin group's to write: they can
-		// rename what's in it, never change what's inside a root bundle.
-		adminApps := cur == "/Applications" && st.Gid == 80 && perm.Perm()&0o002 == 0
-		if writable && !(fi.IsDir() && perm&os.ModeSticky != 0) && !adminApps {
-			return fmt.Errorf("others may change %s", cur)
-		}
-		if cur == "/" {
-			return nil
-		}
-	}
+	return install.RootOnly(p)
 }
 
 // openApp opens the desktop app on alert a for everyone at a graphical
