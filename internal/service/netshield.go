@@ -86,9 +86,13 @@ func (s *server) dnsListen(need bool) string {
 		if srv != nil {
 			srv.Stop() // (it waits for the answers under way: not under the lock)
 			s.log.Printf("DNS listener on %s: closed", minertrap.Addr)
-			if err := netshield.ReleaseAddr(minertrap.AddrIP); err != nil {
-				s.log.Printf("netshield: %v", err)
-			}
+		}
+		// macOS: the listener's loopback address, also one a killed service
+		// left behind.
+		if removed, err := netshield.ReleaseAddr(minertrap.AddrIP); err != nil {
+			s.log.Printf("netshield: %v", err)
+		} else if removed && srv == nil {
+			s.log.Printf("netshield: took %s off the loopback interface (left by an earlier run)", minertrap.Addr)
 		}
 		return ""
 	}
@@ -315,9 +319,13 @@ func (s *server) watchUpstreams(ctx context.Context) {
 				// takes the setting out before the service hears of it).
 				s.log.Printf("netshield: its DNS setting went away (%s)", why)
 				shield.engaged = false
-				if cfg, err := config.LoadConfig(); err == nil && cfg.NetShield.On {
+				if shieldWanted() {
 					s.engageLocked(s.dnsAt())
 				}
+			} else if c := netshield.Conflict(); c != "" {
+				// Another program took over every name meanwhile (a VPN
+				// connecting): step back now, not at the next minute.
+				s.engageLocked(s.dnsAt())
 			}
 		}
 		if shield.res != nil && ctx.Err() == nil {
@@ -328,7 +336,9 @@ func (s *server) watchUpstreams(ctx context.Context) {
 			if err == nil && len(u.Default) > 0 && !u.Equal(cur) {
 				shield.res.SetUpstreams(u)
 				s.log.Printf("netshield: this PC's DNS servers: %v", shield.res.CurrentUpstreams().Default)
-				s.engageLocked(s.dnsAt())
+				if shieldWanted() {
+					s.engageLocked(s.dnsAt())
+				}
 			}
 		}
 		shield.Unlock()
@@ -338,6 +348,14 @@ func (s *server) watchUpstreams(ctx context.Context) {
 		case <-tick.C:
 		}
 	}
+}
+
+// shieldWanted: NetShield is on in the settings on disk (`aba netshield
+// off` takes the system's switch out and saves "off" before the service
+// hears of it: the switch mustn't go back in meanwhile).
+func shieldWanted() bool {
+	cfg, err := config.LoadConfig()
+	return err == nil && cfg.NetShield.On && len(cfg.NetShield.Categories) > 0
 }
 
 // fetchLists downloads the lists that are due, in the background, and
