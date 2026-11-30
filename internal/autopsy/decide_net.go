@@ -93,7 +93,7 @@ func netCheck(f facts, reads []alerts.StoreRead, certain bool) netAnswer {
 			// opened your data, at" a time before it did reads as a
 			// contradiction (doxbin.cy stub, lab 2026-11-30).
 			if ns.First.Before(n.from) {
-				ns.First = n.from
+				ns.Since, ns.First = ns.First, n.from
 			}
 			n.all = append(n.all, ns)
 			if f.busy[s.PID] {
@@ -217,6 +217,17 @@ func sendLine(s alerts.NetSend, after bool) string {
 	bytes, at := s.Bytes, s.First
 	if after {
 		bytes = s.BytesAfter
+	}
+	if after && !s.Since.IsZero() {
+		// One burst, begun before it opened your data and gone on after: how
+		// much of it came after isn't known, so the whole is named as such.
+		l := fmt.Sprintf("%s went on sending to %s past that moment", who, where)
+		if bytes > 0 {
+			l += fmt.Sprintf(" (about %s on that connection in all, since %s)", amount(bytes), clock(s.Since))
+		} else {
+			l += " (connected since " + clock(s.Since) + ")"
+		}
+		return l
 	}
 	l := who + " connected to " + where
 	if bytes > 0 {

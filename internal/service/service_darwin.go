@@ -463,3 +463,9 @@ func (s *server) watchHealth(add func(name string, ok bool, detail string)) {}
 
 // formerCopies: only Windows follows a moved bait file by its identity.
 func (s *server) formerCopies(path string) []formerCopy { return nil }
+
+// holdOtherOpens: no bait open is held while it's decided on macOS.
+const holdOtherOpens = 0
+
+// openHeld: nothing on macOS reports an open while it's still paused.
+func (s *server) openHeld(holdKey) bool { return false }
