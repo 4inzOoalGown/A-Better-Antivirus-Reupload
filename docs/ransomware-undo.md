@@ -37,23 +37,37 @@ does; ABA's baits do), it only gives a catch a way back.
   heuristics watch). Context `VSS_CTX_CLIENT_ACCESSIBLE`: persistent, no application writers involved (fast, nothing
   is paused), and the same kind System Restore uses, so the copies also show in Explorer's **Previous Versions** tab.
 - **ABA's own copies are known by their IDs**, written to ABA's state the moment Windows hands them back (the
-  admin-only `state.json`, `undo.copies`). ABA never deletes, changes or counts as its own a copy it didn't make:
-  System Restore points and other backup programs' copies are left exactly as they are. A restore may *read* the
-  others (read-only, harmless) when they hold an older good version.
+  admin-only `state.json`, `undo.copies`) and to an append-only journal next to it (`undo/copies.log`: every copy
+  made, deleted or found gone). If the state ever loses one (a write that failed), the service puts it back on record
+  from the journal, so ABA's copies are always deleted when they should be and never left behind. ABA never
+  deletes, changes or counts as its own a copy it didn't make: System Restore points and other backup programs'
+  copies are left exactly as they are. A restore may *read* the others (read-only, harmless) when they hold the
+  version from before an attack.
 - **Disk-space cap.** All shadow copies of a volume share one storage area ("shadow storage") with a maximum size.
-  ABA's cap (10 % of the disk by default) is applied to that maximum only upward:
-  - no storage area yet: ABA creates it with the cap as its maximum;
+  Client Windows doesn't let programs create that area (`AddDiffArea` answers "not implemented"): Windows makes it
+  at the first copy with its own default (10 % in the lab). ABA's cap (10 % of the disk by default) is then applied
+  to its maximum (`FitLimit`):
   - a smaller maximum (System Restore's own, typically 3-5 %): raised to the cap, because ABA's extra copies would
-    otherwise push System Restore's points out sooner;
-  - a larger or unlimited one: left alone.
-  What ABA set is remembered (with the maximum it found) and **put back when undo is turned off or ABA is
-  uninstalled**, unless someone changed it since.
-  Beyond that, ABA keeps its own copies under the cap: before taking one, if the storage holds more than the cap,
-  ABA lets go of its own oldest copies first (never anyone else's).
+    otherwise push System Restore's points out sooner; what it was is remembered;
+  - a larger or unlimited one ABA didn't set: left alone;
+  - the cap changed later: the maximum ABA set follows it, up or down, but never below what it was before ABA, and
+    never below what the copies hold now (Windows would delete copies to fit, System Restore's too: the lab showed
+    that a resize below the used space deletes copies at once);
+  - someone changed it since ABA set it: it's theirs, ABA leaves it be.
+  **Turned off or uninstalled, it's put back** to what it was, unless the copies now hold more than that (then it
+  stays and ABA says so, rather than have Windows delete System Restore points to fit).
+  Beyond that, ABA keeps its own copies under the cap: if the storage holds more than the cap, no new copy is taken
+  and ABA lets go of its own oldest copy at each check (never the newest, never one held for a catch, never anyone
+  else's).
 - **Free-space floor.** No new copy while less than 10 % of the disk is free; ABA lets go of its own oldest copies
   first. (Windows also drops the oldest copies by itself when the storage area can't grow.)
 - **At most 32 of ABA's copies per disk.** Windows keeps at most 64 copies per volume and drops the oldest
-  (possibly a System Restore point) past that; ABA stays well under.
+  (possibly a System Restore point) past that; ABA stays well under. A copy dated a day or more in the future (the
+  clock was wrong when it was made) is let go: its age can't be told.
+- **Coexistence.** Copies are made in the client-accessible context with no application writers (nothing is paused;
+  about 1 s in the lab); they show in Explorer's Previous Versions tab like System Restore's. Two copies can't be
+  made at the same moment (`VSS_E_SNAPSHOT_SET_IN_PROGRESS`): the one that loses says so and the next check tries
+  again.
 
 ### macOS: APFS local snapshots
 
@@ -90,15 +104,19 @@ The app and `aba undo` say "not available on Linux" with that reason.
 | free-space floor | **10 %** of the disk free (no new copy below it) | fixed | |
 
 - One is taken right after turning it on, and at service start when the newest is older than the interval.
-- **After a catch of a stealer or loader** (any critical catch that isn't ransomware), one more, at once (at most
-  one an hour): ransomware often comes second, after a loader or stealer got in.
-- **Not after a ransomware catch**: a copy then would hold the damage. Instead the copies from before it are
-  **held** for 14 days (Windows) or until the files are restored, beyond the keep setting, so pruning can't take the
-  good versions while you decide. (Windows can still drop them if the disk fills; macOS still deletes after a day.)
+- **After a catch of a stealer or loader** (a critical catch of a reader, a clipper or a miner), one more, at once
+  (at most one an hour): ransomware often comes second, after a loader or stealer got in.
+- **Not after a catch of something overwriting or deleting baits**: a copy then would hold the damage.
+- **Every critical catch of a program that went at files** (ransomware usually reads a file before it rewrites it,
+  so it's mostly caught as a reader) **holds** ABA's copies from before it for 14 days, or until its files are
+  restored, beyond the keep setting, so pruning can't take the good versions while you decide. (Windows can still
+  drop them if the disk fills; macOS still deletes after a day.)
 - **Not "just before the freeze":** ABA doesn't know ransomware is coming before it touches a bait, and a copy takes
   a second or more; any copy taken at the catch is after the damage.
-- Pruning runs every time the service checks (every 5 minutes): ABA's own copies older than "keep" (unless held),
-  beyond 32, or needed to get back under the cap or above the floor go, oldest first.
+- The service looks after the copies every 30 minutes (and 2 minutes after it starts, and right after a setting
+  changes): the journal reconciled, ABA's copies older than "keep" (unless held), beyond 32, or needed to get back
+  under the cap or above the floor deleted, oldest first, the limit fitted, a copy taken when one is due, each
+  disk's room noted for the app. Not more often: each look wakes the Volume Shadow Copy service.
 
 ## Undo after a catch
 
@@ -107,28 +125,42 @@ process creation time) and when it was stopped (the freeze). It doesn't record e
 per-process record of every write to your folders all day (Windows' Kernel-File ETW events, as the roadmap noted)
 costs a lot for what it adds here, because the copy itself shows what changed. What decides each file:
 
-1. **The copy to restore from:** the newest copy (ABA's or the system's) taken **before the program started**. If it
-   started before every copy, the oldest one that is still before it; if none is, undo can't help and says so.
-2. **The window:** from when it started to when it was stopped (plus 10 seconds); if it wasn't stopped (the "Alert
-   only" response, or freezing failed), to now, with a warning to end it first.
-3. **Each file in the user folder**, compared by name, size, modified time and change time (Windows' NTFS change
+1. **When it started:** the caught process's own start time if it still runs (frozen); else the autopsy's start of
+   everything frozen with it; else (it had exited, nothing known) the copy's time: everything since counts.
+2. **The copy to restore from:** the newest copy (ABA's or the system's) taken **before it started**. If it started
+   before every copy (it ran a long time before it struck, or an older frozen copy of the same program is still
+   around), the newest copy from before the catch, and everything changed since that copy counts (the preview says
+   so). No copy from before the catch: undo can't help and says so.
+3. **The window:** from when it started to when it was stopped (plus 10 seconds); if it had already exited, to the
+   catch; if it wasn't stopped (the "Alert only" response, or freezing failed), to now, with a warning to end it
+   first.
+4. **Each file in the user folder**, compared by name, size, modified time and change time (Windows' NTFS change
    time, the Unix ctime: ransomware that puts a file's modified time back still moves its change time):
    - same as in the copy: untouched;
-   - **changed in the window:** damaged. Restored: the damaged one is kept next to it, renamed
+   - **changed in the window, and scrambled** (its first bytes, where a file's format is written, aren't the
+     copy's any more, or it turned to noise): damaged. Restored: the damaged one is kept next to it, renamed
      `name (damaged copy).ext`, and the copy's version takes its place;
+   - **changed in the window, but not scrambled** (an app of yours saving at that moment): listed, left as it is
+     unless you tick "Also restore these" (`--unsure`);
    - **gone, and its folder changed in the window:** deleted or renamed by the attack. Restored to its place;
    - changed **before** the program started: your own edit. Left alone, listed;
    - changed **after** it was stopped: your own work since. Left alone, listed;
    - **new files that appeared in the window** (the encrypted copies, `photo.jpg.locked`, and ransom notes): left
      where they are, listed, so you can delete them once you've checked;
-   - ABA's baits are never read or written by a restore (the health check puts them back itself), nor links,
-     junctions or cloud-only files.
-4. **Conflicts:** a restored file never overwrites anything silently. Something new in the file's place that wasn't
+   - ABA's baits are never read or written by a restore (the health check puts them back itself): known by path
+     and by file identity from the folder listings (a bait the attack renamed after the copy, a bait moved away
+     before, a hard link to one), so nothing is ever opened that could be a bait (reading one would make ABA catch
+     its own tool: the lab showed it). Nor links, junctions, cloud-only files, system files, or a folder's own notes
+     (`.DS_Store`, `Thumbs.db`, `desktop.ini`).
+5. **Conflicts:** a restored file never overwrites anything silently. Something new in the file's place that wasn't
    there before (you saved one since) stays, and the restored one comes back as `name (restored).ext`. An existing
    name gets ` 2`, ` 3`... Folders the attack deleted are made again.
-5. **How a file is written back:** read from the read-only copy, written to a temporary file in the same folder,
-   flushed, given the copy's modified time and the person as its owner, then renamed into place. A folder that has
-   become a link or junction since is not followed (restores go through `os.Root`, rooted at the user folder).
+6. **How a file is written back:** read from the read-only copy, written to a temporary file in the same folder,
+   flushed, given the copy's modified time and owner (and on a Mac its permissions and extended attributes, such as
+   Finder tags) through the open file, never its path, then linked into place with a hard link, which fails rather
+   than replace anything. A file that changed again since the preview is left alone ("make a new preview"). A folder
+   that has become a link or junction since is not followed (restores go through `os.Root`, rooted at the user
+   folder). A file the frozen program still holds open can't be moved aside: kill it, then restore again.
 
 **Dry run first.** The report's "Undo the damage" shows the plan before anything changes: what will be restored (and
 from which copy), what stays as it is and why, and the new files left in place. "Restore these files" does it;
@@ -162,7 +194,9 @@ ABA says so plainly. What ABA does:
 - It **tells you** when its own copies vanish and Windows didn't drop them for space (the newest went, or all of
   them at once, while the storage wasn't full): a critical "Something deleted ABA's restore copies" alert, desktop
   and phone. That's the moment to unplug, before the encryption starts.
-- It checks every minute, cheaply (it looks for each copy's device, which doesn't wake the shadow copy service).
+- It checks every minute, cheaply (it looks for each copy's device, which doesn't wake the shadow copy service), and
+  asks the shadow copy service before it alarms. Windows dropping the oldest copies to make room (storage full, disk
+  low) is only logged. Each copy is told about once; Settings and `aba doctor` show it as a warning for a week.
 On a Mac, macOS deleting snapshots after a day or under low space is normal, so the Mac only reports it in
 `aba doctor`.
 
@@ -177,9 +211,15 @@ On a Mac, macOS deleting snapshots after a day or under low space is normal, so 
 
 ## Testing
 
-Unit tests cover the policy (due, prune, cap/floor), the planner (every case above, with fake copies) and the
-restore (renames, conflicts, links refused, baits skipped). VM tests use a harmless ransomware **simulator** (in the
-lab folder, not in ABA: it XOR-encrypts, renames and deletes test documents in two folders and drops a note) against
-a real install: Windows (VMware linked clone of ABA-Edge-Lab `base`) and macOS (Tart). They prove that the freeze +
-restore gives back byte-identical files, the cap holds, pruning works, uninstall cleans up, and System Restore points
-and other copies are untouched. Evidence: `~/aba-vm-lab/ransomware-undo/`.
+- **Unit tests** (`internal/undo`): the policy (due, prune by age/count/cap/floor/clock, holds), the limit
+  (`FitLimit`, `LimitBack`), the planner (every case above on two real folders), the restore (exact bytes and
+  times, renames, conflicts, a folder turned into a link, a renamed bait never read). Setup's question, the tour
+  item, the What's new item, the app's actions (`internal/appapi` parity) and the page (`cmd/aba-app/uitest/
+  undo.test.mjs`: Settings › Undo, the report's Undo the damage, hostile file names as text).
+- **CI** (Windows runner, elevated): `TestLabShadowCopies` makes, reads and deletes a real shadow copy and checks no
+  other copy changed.
+- **VMs** with a harmless ransomware simulator (kept in the lab, not in ABA: AES-CTR with a published key, four
+  behaviours: encrypt in place and rename, write an encrypted copy and delete the original, encrypt in place,
+  encrypt in place and put the modified time back; drops a note; refuses to run without a lab marker file):
+  Windows 11 Arm (VMware linked clone of ABA-Edge-Lab `base`, also the x64 build under emulation) and macOS 26
+  (private Tart clone). Evidence: `~/aba-vm-lab/ransomware-undo/README.md`.

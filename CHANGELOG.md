@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+**Ransomware undo (Windows, macOS)**
+
+- **Get your files back after ransomware.** With it on, the system keeps a copy of your disk every few hours
+  (Windows: Volume Shadow Copies, made through Windows' own backup API; Mac: APFS local snapshots). After a catch, the
+  report's **Undo the damage** shows exactly which of your files changed while the program ran, and **Restore these
+  files** puts them back as they were before it started. Nothing is overwritten: a damaged file is kept next to its
+  restored one as "(damaged copy)", your own changes from before it started or after it was stopped are left alone,
+  and the encrypted copies and the ransom note are listed for you to delete. `aba undo preview|restore <alert>`
+  in the terminal (`--path`, `--from`), `aba undo list`.
+- **Off until you turn it on** (it uses disk space): the welcome tour, the "What's new" card, Settings › Undo,
+  `aba undo on`, Setup's `/UNDO=1`, `aba install --undo`, the terminal setup. Defaults: a copy every 4 hours, kept 3
+  days (a Mac: a day, macOS's limit), at most 10% of the disk, none while less than 10% is free; all changeable.
+- **Only ABA's own copies are ever deleted**, known by ID and kept in a journal: System Restore points, Time Machine
+  and backup programs' copies are never touched. Windows' shadow storage limit is only raised to the cap, follows it,
+  never goes below what it was or what the copies hold, and is put back when undo is turned off or ABA is uninstalled.
+- After a catch, the copies from before it are kept 14 days whatever the "keep" setting; after a stealer's catch one
+  more copy is taken (ransomware often comes second). If ABA's copies vanish without ABA (ransomware with
+  administrator rights deletes them first), a critical alert says so at once.
+- `aba doctor` and Home's health check it; uninstall deletes ABA's copies. Linux: not available (ABA's ransomware rule
+  doesn't work there, and most Linux disks keep no snapshots). Details: docs/ransomware-undo.md.
+
 **The ABA app on macOS and Linux**
 
 - **The same app as on Windows, now on a Mac and on Linux** (GNOME, KDE and others; Wayland and X11): Home, the

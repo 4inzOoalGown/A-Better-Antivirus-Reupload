@@ -49,8 +49,9 @@ async function open(query, { width = 1440, height = 900 } = {}) {
   return { page, settle, done, calls, card, shown, step, click };
 }
 
-test('whats-new: the fixture is the owner’s card (app, NetShield with malware and ads ticked)', () => {
-  assert.deepEqual(items.map(i => i.id), ['app', 'netshield']);
+test('whats-new: the fixture is the owner’s card (app, NetShield with malware and ads ticked, ransomware undo)', () => {
+  assert.deepEqual(items.map(i => i.id), ['app', 'netshield', 'undo']);
+  assert.equal(items[2].action.kind, 'undo'); assert.equal(items[2].action.arg, 'on');
   const ns = items[1].action;
   assert.equal(ns.kind, 'netshield-list'); assert.equal(ns.arg, 'on');
   assert.deepEqual(ns.choices.map(c => [c.id, c.on]), [['malware', true], ['ads', true]]);
@@ -61,26 +62,31 @@ test('whats-new: after an update, the card walks through the app and NetShield; 
   await o.shown();
   assert.equal(await o.step(), 'app');
   const t1 = await o.card().innerText();
-  assert.match(t1, /1 of 3[\s\S]*ABA has an app now[\s\S]*Home[\s\S]*History[\s\S]*Baits[\s\S]*Settings/);
+  assert.match(t1, /1 of 4[\s\S]*ABA has an app now[\s\S]*Home[\s\S]*History[\s\S]*Baits[\s\S]*Settings/);
   assert.equal(await o.page.locator('#whatsnew .wn-points li').count(), 4);
   assert.ok(await o.page.evaluate(() => document.querySelector('#rail').inert && document.querySelector('#stage').inert), 'the app behind is out of reach');
   assert.deepEqual(await o.calls(['WhatsNewSeen']), ['WhatsNewSeen app'], 'shown = seen');
   await o.click('Next');
   assert.equal(await o.step(), 'netshield');
   const t2 = await o.card().innerText();
-  assert.match(t2, /2 of 3[\s\S]*New: NetShield[\s\S]*Block bad sites[\s\S]*Malware[\s\S]*Ads[\s\S]*More lists/i);
+  assert.match(t2, /2 of 4[\s\S]*New: NetShield[\s\S]*Block bad sites[\s\S]*Malware[\s\S]*Ads[\s\S]*More lists/i);
   assert.equal(await o.page.locator('#whatsnew .wn-choices .tick[aria-checked=true]').count(), 2, 'malware and ads ticked');
   assert.deepEqual(await o.calls(['Act']), [], 'nothing turned on by showing it');
   await o.click('Turn on');
   assert.deepEqual(await o.calls(['Act']), ['Act netshield-list malware on', 'Act netshield-list ads on']);
+  assert.equal(await o.step(), 'undo');
+  assert.match(await o.card().innerText(), /3 of 4[\s\S]*ransomware undo[\s\S]*Get your files back after ransomware[\s\S]*stays off unless you turn it on/i);
+  await o.click('Turn on');
+  assert.deepEqual((await o.calls(['Act'])).slice(-1), ['Act undo on']);
   assert.equal(await o.step(), 'done');
-  assert.match(await o.card().innerText(), /3 of 3[\s\S]*up to date[\s\S]*NetShield is on: malware, ads\./i);
+  assert.match(await o.card().innerText(), /4 of 4[\s\S]*up to date[\s\S]*NetShield is on: malware, ads\./i);
+  assert.equal((await o.page.evaluate(() => window.__abaDev.state().settings.undo)).on, true);
   const ns = await o.page.evaluate(() => window.__abaDev.state().settings.netshield);
   assert.ok(ns.on && ns.lists.find(l => l.id === 'malware').on && ns.lists.find(l => l.id === 'ads').on && !ns.lists.find(l => l.id === 'adult').on);
   await o.click('Done');
   await o.page.waitForSelector('#whatsnew[hidden]', { state: 'attached' });
   assert.ok(!(await o.page.evaluate(() => document.querySelector('#rail').inert)), 'the app is back');
-  assert.deepEqual(await o.page.evaluate(() => window.__abaDev.state().newsSeen), ['app', 'netshield']);
+  assert.deepEqual(await o.page.evaluate(() => window.__abaDev.state().newsSeen), ['app', 'netshield', 'undo']);
   // Opened again: nothing.
   assert.deepEqual((await o.page.evaluate(() => window.go.main.API.Info())).whatsNew, []);
   await o.done();
@@ -91,11 +97,12 @@ test('whats-new: Not now turns nothing on and is remembered', async () => {
   await o.shown();
   await o.click('Next');
   await o.click('Not now');
+  await o.click('Not now');
   assert.deepEqual(await o.calls(['Act']), []);
   assert.match(await o.card().innerText(), /Nothing was changed/);
   assert.equal((await o.page.evaluate(() => window.__abaDev.state().settings.netshield)).on, false);
   await o.click('Done');
-  assert.deepEqual(await o.page.evaluate(() => window.__abaDev.state().newsSeen), ['app', 'netshield']);
+  assert.deepEqual(await o.page.evaluate(() => window.__abaDev.state().newsSeen), ['app', 'netshield', 'undo']);
   assert.deepEqual((await o.page.evaluate(() => window.go.main.API.Info())).whatsNew, []);
   await o.done();
 });
@@ -132,7 +139,7 @@ test('whats-new: Escape (or the close button) dismisses it for good', async () =
   await o.shown();
   await o.page.keyboard.press('Escape');
   await o.page.waitForSelector('#whatsnew[hidden]', { state: 'attached' });
-  assert.deepEqual(await o.page.evaluate(() => window.__abaDev.state().newsSeen), ['app', 'netshield']);
+  assert.deepEqual(await o.page.evaluate(() => window.__abaDev.state().newsSeen), ['app', 'netshield', 'undo']);
   assert.deepEqual(await o.calls(['Act']), []);
   await o.done();
 
