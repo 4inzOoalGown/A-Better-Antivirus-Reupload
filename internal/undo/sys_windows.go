@@ -22,7 +22,6 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc/mgr"
 
-	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 )
 
 var (
@@ -484,57 +483,17 @@ func diffArea(diff *comObj, volume string) (used, max int64, found bool, err err
 	}
 }
 
-func (sysWindows) Limit(volume string, want int64) (*config.UndoStorage, error) {
-	var ch *config.UndoStorage
-	err := withCOM(func() error {
-		diff, err := diffMgmt()
-		if err != nil {
-			return err
-		}
-		defer diff.release()
-		_, max, found, err := diffArea(diff, volume)
-		if err != nil {
-			return err
-		}
-		vol, _ := windows.UTF16PtrFromString(volume)
-		switch {
-		case !found:
-			// None yet: Windows makes it with its own default at the first
-			// copy (adding one isn't open to programs on client Windows), and
-			// ABA raises it after.
-			return nil
-		case max == vssAssocNoMaxSpace || max >= want:
-			return nil // as big already: left alone
-		default:
-			if _, err := diff.call(diffChangeDiffAreaMaximumSize, uintptr(unsafe.Pointer(vol)), uintptr(unsafe.Pointer(vol)), uintptr(want)); err != nil {
-				return err
-			}
-			ch = &config.UndoStorage{Volume: volume, Before: max, Set: want}
-		}
-		return nil
-	})
-	return ch, err
-}
-
-func (sysWindows) Unlimit(s config.UndoStorage) error {
-	if s.Created {
-		return nil // Windows has no way to remove it again; it holds nothing once ABA's copies are gone
-	}
+// Resize sets the volume's shadow storage maximum (there must be one:
+// Windows makes it at the first copy; programs can't on client Windows).
+func (sysWindows) Resize(volume string, max int64) error {
 	return withCOM(func() error {
 		diff, err := diffMgmt()
 		if err != nil {
 			return err
 		}
 		defer diff.release()
-		used, max, found, err := diffArea(diff, s.Volume)
-		if err != nil || !found || max != s.Set {
-			return err // gone, or someone changed it since: theirs now
-		}
-		if s.Before != vssAssocNoMaxSpace && used > s.Before {
-			return ErrStorageGrew
-		}
-		vol, _ := windows.UTF16PtrFromString(s.Volume)
-		_, err = diff.call(diffChangeDiffAreaMaximumSize, uintptr(unsafe.Pointer(vol)), uintptr(unsafe.Pointer(vol)), uintptr(s.Before))
+		vol, _ := windows.UTF16PtrFromString(volume)
+		_, err = diff.call(diffChangeDiffAreaMaximumSize, uintptr(unsafe.Pointer(vol)), uintptr(unsafe.Pointer(vol)), uintptr(max))
 		return err
 	})
 }

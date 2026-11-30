@@ -40,8 +40,8 @@ func TestLabShadowCopies(t *testing.T) {
 	for _, c := range others {
 		t.Logf("  other %s %s %s", c.ID, c.Created.Local().Format(time.DateTime), c.Device)
 	}
-	ch, err := sys.Limit(vol, sp.Total/10)
-	t.Logf("limit: %+v err %v", ch, err)
+	target, change, ch := FitLimit(nil, sp, sp.Total/10)
+	t.Logf("fit: %d %v %+v", target, change, ch)
 	if os.Getenv("ABA_UNDO_LAB_CHANGE") == "1" {
 		err := withCOM(func() error {
 			diff, err := diffMgmt()
@@ -146,11 +146,7 @@ func TestLabShadowCopies(t *testing.T) {
 			t.Errorf("someone else's copy %s is gone", o.ID)
 		}
 	}
-	if ch != nil {
-		t.Logf("unlimit: %v", sys.Unlimit(*ch))
-		sp4, _ := sys.Space(vol)
-		t.Logf("space after unlimit: %+v", sp4)
-	}
+
 	t.Logf("service problem: %q", ServiceProblem())
 	if os.Getenv("ABA_UNDO_LAB_CLEAN") == "1" {
 		for _, o := range others {

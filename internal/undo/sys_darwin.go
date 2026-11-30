@@ -20,7 +20,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 )
 
@@ -202,8 +201,7 @@ func (sysDarwin) Space(volume string) (Space, error) {
 	return Space{Total: int64(st.Blocks) * int64(st.Bsize), Free: int64(st.Bavail) * int64(st.Bsize)}, nil
 }
 
-func (sysDarwin) Limit(string, int64) (*config.UndoStorage, error) { return nil, nil }
-func (sysDarwin) Unlimit(config.UndoStorage) error                 { return nil }
+func (sysDarwin) Resize(string, int64) error { return nil }
 
 // ServiceProblem: nothing the system needs is switched off ("").
 func ServiceProblem() string { return "" }

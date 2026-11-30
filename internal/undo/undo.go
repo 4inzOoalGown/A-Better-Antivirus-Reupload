@@ -63,11 +63,9 @@ type System interface {
 	Open(c Copy) (Reader, error)
 	// Space is the volume's room and the copies' share of it.
 	Space(volume string) (Space, error)
-	// Limit makes the volume's shadow storage maximum at least max bytes
-	// (Windows); it returns what was there before, nil if nothing changed.
-	Limit(volume string, max int64) (*config.UndoStorage, error)
-	// Unlimit puts back a maximum Limit changed (if it's still what ABA set).
-	Unlimit(s config.UndoStorage) error
+	// Resize sets the volume's shadow storage maximum (Windows; nothing
+	// elsewhere). See FitLimit for when.
+	Resize(volume string, max int64) error
 }
 
 // Reader is an open copy.

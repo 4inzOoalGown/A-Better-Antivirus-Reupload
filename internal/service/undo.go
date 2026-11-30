@@ -49,6 +49,7 @@ func (s *server) undoLoop(ctx context.Context) {
 		return
 	}
 	s.undoKick = make(chan struct{}, 1)
+	undo.Logf = s.log.Printf
 	sleep(ctx, undoSettle)
 	s.safe("ransomware undo", s.undoMaintain)
 	tick := time.NewTicker(undoEvery)
