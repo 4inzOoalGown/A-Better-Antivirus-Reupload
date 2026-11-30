@@ -84,6 +84,11 @@ func undoCmd() *cobra.Command {
 				return err
 			}
 			fmt.Println(ui.Good.Render(ui.IconOK) + " " + undoSettingsLine(cfg.Undo))
+			if cfg.Undo.On {
+				if err := undo.Refit(undo.Sys(), cfg); err != nil {
+					fmt.Println(ui.Warn.Render(ui.IconWarn) + " Couldn't change Windows' shadow storage limit: " + err.Error())
+				}
+			}
 			return install.Reload()
 		}}
 	sets(set)
