@@ -179,6 +179,53 @@ WKWebView on macOS, WebKitGTK 4.1 on Linux (`-tags webkit2_41`: Ubuntu
 - `aba uninstall` removes the app, the launcher entry and icon (Linux) or
   `/Applications/ABA.app` (macOS).
 
-## Status
+## Status (2026-11-30)
 
-See the end of this file (filled in as the branch goes).
+Built: `internal/apphelp` (the socket, peer checks, grants, actions with
+their output handed over), the service's side (`internal/service/app_unix.go`,
+logind/console sessions in `internal/session/app_*.go`), `aba app grant`,
+the app's host for macOS and Linux (`cmd/aba-app/*_unix.go`, guards in
+`guard_linux.c` / `guard_darwin.m`), the page's words and paths per system
+(`frontend/js/os.js`), install/update/uninstall of the app
+(`internal/install/app_*.go`, `internal/update/app_unix.go`), the release
+files and packages (`.goreleaser-linux.yaml`, `scripts/release-macos.sh`,
+`scripts/appbundle`), CI (`.github/workflows/app.yml` job `unix`: builds
+for darwin arm64+amd64 and linux amd64+arm64, unit tests, the self-test
+under Xvfb and on a Mac, the unsigned .pkg).
+
+Tested for real (screenshots in `~/aba-vm-lab/app-unix/`):
+
+| | Ubuntu 24.04, GNOME (Wayland and X11) | macOS 26.6 |
+|---|---|---|
+| installed from the package (.deb / .pkg), launcher entry / ABA.app | yes | yes |
+| opened from the launcher: admin password, then the welcome tour | yes (polkit) | yes (Spotlight, macOS prompt) |
+| `aba test` and a fake stealer: the service opens the app on the catch, full view, no password | yes (both sessions) | yes |
+| already open: the catch goes to the open window | yes | yes |
+| Kill it from the app | yes | yes |
+| tour: NetShield turned on from it; the safe test from it | yes | (tour skipped) |
+| Settings › NetShield, wording ("computer" / "Mac") | yes | yes |
+| locked view; password declined → locked; "Open ABA" → full | yes | – |
+| a program of the person's on the socket gets only the locked view; minting is root's | yes | – |
+| uninstall from the app: everything gone, the app closes itself | yes | yes |
+
+Found and fixed on the way: WebKitGTK's `enable-javascript-markup` setting
+takes every script out of the page; WebKitGTK names every renderer "Apple
+GPU" (the app asks EGL, and draws the light scene on llvmpipe); macOS starts
+apps from Launchpad/Spotlight without arguments (that now means
+`--elevate`); the window is sized to the screen; the traffic lights scale
+with the page.
+
+Not done yet:
+
+- Fedora (SELinux: the app's unit is started in the person's own context,
+  untested), KDE, and a second person signed in at the same time.
+- `aba update` bringing the app, and `update.KeepApp` fetching it, need a
+  real release (unit tests cover Download/Apply/rollback with the app).
+- The popup's "Show full report" opening the app on Linux/macOS (written,
+  not tried in a VM). On macOS an alert that comes while the welcome tour is
+  open waits until the tour is closed (the same on every system).
+- Signing and notarization of ABA.app (with the Developer ID certificates:
+  `scripts/release-macos.sh` signs it when they're there; the update path
+  re-seals the bundle ad hoc only when the program isn't signed).
+- `ci.yml` (packages job) and `release.yml` changes run only on a pull
+  request / a tag: not run yet.
