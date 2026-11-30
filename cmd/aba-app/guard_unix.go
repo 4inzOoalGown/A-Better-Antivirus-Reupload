@@ -19,6 +19,7 @@ const char *aba_guard_last(void);
 const char *aba_engine(void);
 const char *aba_guard_trouble(void);
 void aba_guard_debug(int on);
+void aba_gl_renderer(char *out, int n);
 void aba_show_private(const char *title, const char *text);
 */
 import "C"
@@ -27,6 +28,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"regexp"
 	"sync"
 	"time"
 	"unsafe"
@@ -131,6 +133,20 @@ func (g *guard) status() GuardStatus {
 func permissionsDenied() int64 { return int64(C.aba_guard_count(4)) }
 
 func engineName() string { return C.GoString(C.aba_engine()) }
+
+// glRenderer is the OpenGL renderer programs get here ("" if unknown).
+func glRenderer() string {
+	buf := make([]byte, 256)
+	C.aba_gl_renderer((*C.char)(unsafe.Pointer(&buf[0])), C.int(len(buf)))
+	return C.GoString((*C.char)(unsafe.Pointer(&buf[0])))
+}
+
+// softwareGL reports whether that renderer is a software one (no GPU).
+func softwareGL(renderer string) bool {
+	return softwareRe.MatchString(renderer)
+}
+
+var softwareRe = regexp.MustCompile(`(?i)llvmpipe|softpipe|swrast|swiftshader|lavapipe|software`)
 
 // pageTrouble: what went wrong with the page's own process or its loading
 // ("" if nothing), for the self-test and the debug log.

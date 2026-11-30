@@ -79,6 +79,8 @@ func main() {
 	a.refresh()
 	trace("service: %v, full: %v", a.serviceErr, a.mode == "full")
 	debugPage(a.selftest || *debugLog != "")
+	a.gl = glRenderer()
+	trace("OpenGL renderer: %q", a.gl)
 	// From the launcher (or the popup's "Show full report"): an
 	// administrator's password first, before any window, as UAC on Windows.
 	// Not when a copy is open already: that one comes forward instead.
@@ -127,6 +129,7 @@ type App struct {
 	logLines       []string
 	pending        []string // alerts a second start asked for
 	act            *appapi.Actor
+	gl             string // the OpenGL renderer here (glRenderer)
 	uninstalled    atomic.Bool
 }
 
@@ -315,6 +318,7 @@ func (a *App) finish(r map[string]any) {
 	r["engine"] = engineName()
 	r["guard"] = a.guard.status()
 	r["permissionsDenied"] = permissionsDenied()
+	r["glRenderer"] = a.gl
 	if t := pageTrouble(); t != "" {
 		r["pageTrouble"] = t
 	}

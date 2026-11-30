@@ -346,6 +346,7 @@ async function startFull(info) {
   const info = await bridge.info(); // waits on the Go side until the guard is in place
   S.info = info;
   setOS(info.os);
+  if (info.softwareGL) gfx.software();
   document.body.dataset.mode = info.mode === 'full' ? 'full' : 'locked';
   $('#ver').textContent = info.version || '';
   if (info.mode === 'full') await startFull(info); else await startLocked(info);
