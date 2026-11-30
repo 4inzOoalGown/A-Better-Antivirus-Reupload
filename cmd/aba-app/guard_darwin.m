@@ -106,6 +106,8 @@ int aba_guard_state(void) { return aba_state; }
 long aba_guard_count(int which) { return (which >= 0 && which < 5) ? aba_counts[which] : 0; }
 const char *aba_guard_last(void) { return aba_last; }
 const char *aba_engine(void) { return "WKWebView"; }
+const char *aba_guard_trouble(void) { return ""; }
+void aba_guard_debug(int on) {}
 
 // ---- a secret, in a window of the app's own (never on the page) ----
 

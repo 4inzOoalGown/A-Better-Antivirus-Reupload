@@ -47,6 +47,7 @@ type Info struct {
 
 func (p *API) Info() Info {
 	a := p.a
+	trace("page: Info")
 	a.guard.wait(15 * time.Second)
 	a.mu.Lock()
 	defer a.mu.Unlock()
