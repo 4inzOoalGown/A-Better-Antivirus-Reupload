@@ -8,12 +8,15 @@ package netshield
 // the tunnel, that the VPN alone wouldn't have.
 
 import (
+	"errors"
 	"net"
 	"net/netip"
 	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
+	"syscall"
+	"time"
 )
 
 // resolvedLink is one network as systemd-resolved sees it (Linux).
@@ -229,4 +232,34 @@ func resolvedDropIn(claimed bool, tlds []string) string {
 		s += "Domains=~" + strings.Join(tlds, " ~") + "\n"
 	}
 	return s
+}
+
+// KillSwitch is why NetShield stands back while DNS can't reach its own
+// address on this PC.
+const KillSwitch = "a VPN's kill switch lets DNS reach only the VPN's own server (WireGuard's \"Block untunneled traffic\", OpenVPN's block-outside-dns), so NetShield stands back while the VPN is connected"
+
+// selfBlocked says why NetShield must stand back when a question to its
+// own address doesn't get through ("" when it does). A VPN's kill switch
+// (WireGuard's, OpenVPN's block-outside-dns) is a Windows Filtering
+// Platform rule that blocks DNS to every server but the VPN's, loopback
+// addresses included, for every program but the VPN's own. Found in the
+// lab: with the rule in place, every lookup waited about a second on ABA's
+// blocked address, then went to the VPN's server unfiltered, and nothing
+// said so. Asked twice (a resolver that missed one question isn't blocked);
+// a resolver that never answers mustn't be in the way either.
+// wsaeAccess is Windows' WSAEACCES: what a send gets when a Windows Filtering
+// Platform rule blocks it.
+const wsaeAccess = syscall.Errno(10013)
+
+func selfBlocked(probe func(string, time.Duration) error) string {
+	var err error
+	for i := 0; i < 2; i++ {
+		if err = probe(Addr+":53", 400*time.Millisecond); err == nil {
+			return ""
+		}
+	}
+	if errors.Is(err, wsaeAccess) {
+		return KillSwitch
+	}
+	return "questions to its own address on this PC don't get through (" + err.Error() + "): a VPN's kill switch or a firewall may block them, so NetShield stands back"
 }

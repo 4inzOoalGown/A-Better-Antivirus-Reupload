@@ -1,9 +1,13 @@
 package netshield
 
 import (
+	"errors"
+	"net"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -158,5 +162,35 @@ func TestDueWithoutTLDs(t *testing.T) {
 	st.TLDs = map[string]int{"com": 1}
 	if Due(st, now) {
 		t.Fatal("a fresh copy with TLDs isn't due")
+	}
+}
+
+// Windows: a VPN's kill switch blocks questions to NetShield's own address;
+// it stands back then (and says why), but not for one missed question.
+func TestSelfBlocked(t *testing.T) {
+	calls := 0
+	ok := func(string, time.Duration) error { calls++; return nil }
+	if selfBlocked(ok) != "" || calls != 1 {
+		t.Fatal("answered: not blocked")
+	}
+	n := 0
+	once := func(string, time.Duration) error {
+		n++
+		if n == 1 {
+			return errors.New("i/o timeout")
+		}
+		return nil
+	}
+	if selfBlocked(once) != "" {
+		t.Fatal("one miss isn't a block")
+	}
+	denied := func(string, time.Duration) error {
+		return &net.OpError{Op: "write", Net: "udp", Err: os.NewSyscallError("wsasend", syscall.Errno(10013))}
+	}
+	if selfBlocked(denied) != KillSwitch {
+		t.Fatalf("WSAEACCES: %q", selfBlocked(denied))
+	}
+	if w := selfBlocked(func(string, time.Duration) error { return errors.New("i/o timeout") }); w == "" || w == KillSwitch {
+		t.Fatalf("silent: %q", w)
 	}
 }
