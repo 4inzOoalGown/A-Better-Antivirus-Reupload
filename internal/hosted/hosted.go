@@ -62,6 +62,13 @@ type Target struct {
 	// Missing: it isn't where Windows would look (deleted since, or the
 	// name was never a file).
 	Missing bool
+	// Unchecked: worked out from the command line alone, without looking
+	// for the file (Env.IsFile nil): a bare name stays a bare name.
+	Unchecked bool
+	// Skip says, in words, why the file couldn't be placed ("" when it
+	// could): a COM registration naming a folder of the person's own
+	// settings that ABA can't work out.
+	Skip string
 }
 
 // Env is what Find needs to know about the machine and the process.
@@ -74,11 +81,14 @@ type Env struct {
 	Cwd string
 	// Path are the machine's PATH folders (searched last for a DLL).
 	Path []string
-	// IsFile reports whether path is an existing plain file. It must only
-	// ask for the file's attributes, never open it (it could be a bait).
+	// IsFile reports whether path is an existing plain file. It must never
+	// read it (it could be a bait), follow a link, wait on another program
+	// or reach another computer. nil: don't look at all (Unchecked).
 	IsFile func(path string) bool
-	// CLSID is the DLL registered for a COM class ("" unknown). May be nil.
-	CLSID func(clsid string) string
+	// CLSID is the file registered for a COM class ("" unknown): its
+	// InprocServer32 DLL, or with local its LocalServer32 program (that line
+	// as registered, arguments and all). May be nil.
+	CLSID func(clsid string, local bool) string
 }
 
 // Find works out what the host program image was told to run by cmdline.
@@ -105,6 +115,9 @@ func Find(image, cmdline string, env Env) *Target {
 		t = powershell(cmdline, env, false)
 	case "pwsh.exe":
 		t = powershell(cmdline, env, true)
+	}
+	if t != nil && env.IsFile == nil && t.Path != "" && !t.Remote && t.Kind != KindURL && t.Kind != KindCode && t.Skip == "" {
+		t.Unchecked, t.Missing = true, false
 	}
 	if t != nil {
 		t.Path = clip(t.Path, maxField)
@@ -202,7 +215,7 @@ func rundll32(cmdline string, env Env) *Target {
 	if opt, left, _ := nextArg(r); strings.EqualFold(opt, "-sta") || strings.EqualFold(opt, "-localserver") ||
 		strings.EqualFold(opt, "/sta") || strings.EqualFold(opt, "/localserver") {
 		id, _, _ := nextArg(left)
-		return com(strings.Trim(id, ","), env)
+		return com(strings.Trim(id, ","), env, strings.HasSuffix(strings.ToLower(opt), "localserver"))
 	}
 	// The DLL: in quotes, or up to the first comma, space or tab.
 	var dll, after string
@@ -342,7 +355,7 @@ func mshta(cmdline string, env Env) *Target {
 		return &Target{Kind: KindURL, Path: a}
 	}
 	if strings.HasPrefix(a, "{") {
-		return com(a, env)
+		return com(a, env, false)
 	}
 	t := &Target{Kind: KindScript}
 	t.Path, t.Remote, t.Missing = file(strings.TrimPrefix(strings.TrimPrefix(a, "file:///"), "file://"), env)
@@ -372,13 +385,21 @@ func powershell(cmdline string, env Env, pwsh bool) *Target {
 		if a == "" {
 			continue
 		}
-		if a[0] != '-' && a[0] != '/' {
+		if !psParam(a) {
 			if pwsh {
 				return psFile(a, env)
 			}
-			return nil // the rest is a command
+			// Windows PowerShell takes the rest as a command, and a command
+			// that's a script's path (".\steal.ps1", "& 'x.ps1'") runs it.
+			if (a == "&" || a == ".") && i+1 < len(as) {
+				a = as[i+1]
+			}
+			if strings.HasSuffix(strings.ToLower(strings.Trim(a, `'"`)), ".ps1") {
+				return psFile(strings.Trim(a, `'"`), env)
+			}
+			return nil
 		}
-		name := strings.ToLower(strings.TrimLeft(a, "-/"))
+		name := strings.ToLower(strings.TrimLeft(a, psDashes))
 		if j := strings.IndexByte(name, ':'); j >= 0 {
 			name = name[:j]
 		}
@@ -402,6 +423,20 @@ func powershell(cmdline string, env Env, pwsh bool) *Target {
 		}
 	}
 	return nil
+}
+
+// psDashes start a PowerShell parameter: PowerShell takes the en dash,
+// em dash and horizontal bar for a hyphen too (a command line pasted from
+// a web page), and Windows PowerShell a slash.
+const psDashes = "-/\u2013\u2014\u2015"
+
+func psParam(a string) bool {
+	for _, d := range psDashes {
+		if strings.HasPrefix(a, string(d)) {
+			return true
+		}
+	}
+	return false
 }
 
 func psFile(a string, env Env) *Target {
@@ -454,8 +489,9 @@ func decodePS(s string) string {
 	return string(utf16.Decode(u))
 }
 
-// com is a COM object named by CLSID: the DLL registered for it, when known.
-func com(id string, env Env) *Target {
+// com is a COM object named by CLSID: the DLL registered for it (with
+// local, the program registered to serve it), when known.
+func com(id string, env Env, local bool) *Target {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return nil
@@ -464,8 +500,20 @@ func com(id string, env Env) *Target {
 	if !clsidLike(id) || env.CLSID == nil {
 		return t
 	}
-	if dll := env.CLSID(id); dll != "" {
-		t.Path, t.Remote, t.Missing = library(dll, env)
+	reg := strings.TrimSpace(env.CLSID(id, local))
+	if local {
+		// "C:\x\server.exe" -Embedding: the program, without its arguments.
+		reg, _, _ = nextArg(reg)
+	} else {
+		reg = strings.Trim(reg, `"`)
+	}
+	switch {
+	case reg == "":
+	case strings.Contains(reg, "%"):
+		// A folder of the person's own settings ABA couldn't work out.
+		t.Path, t.Skip = reg, "it names a folder from the person's own settings that ABA couldn't work out"
+	default:
+		t.Path, t.Remote, t.Missing = library(reg, env)
 	}
 	return t
 }
@@ -526,7 +574,7 @@ func library(name string, env Env) (path string, remote, missing bool) {
 			return p, false, false
 		}
 	}
-	return name, false, true
+	return name, false, env.IsFile != nil
 }
 
 // file finds a file named as written: absolute, or relative to the folder
@@ -566,7 +614,10 @@ func file(name string, env Env) (path string, remote, missing bool) {
 	if remote {
 		return clean(full), true, false
 	}
-	if env.IsFile == nil || !env.IsFile(p) {
+	if env.IsFile == nil {
+		return p, false, false // (not looked for: Find marks it Unchecked)
+	}
+	if !env.IsFile(p) {
 		return p, false, true
 	}
 	return p, false, false

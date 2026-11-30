@@ -12,8 +12,10 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/detect"
 	"github.com/vulnix0x4/a-better-antivirus/internal/evtlog"
+	"github.com/vulnix0x4/a-better-antivirus/internal/hosted"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
+	"github.com/vulnix0x4/a-better-antivirus/internal/safefile"
 )
 
 type fakeOps struct {
@@ -21,6 +23,8 @@ type fakeOps struct {
 	sigs      map[string]provenance.Result
 	modules   []string
 	forensics func(pid uint32, p *alerts.Process)
+	resolve   func(image, cmdline, cwd, sid string) *hosted.Target
+	examine   func(path string, o safefile.Options) safefile.Facts
 	suspended []uint32
 	resumed   []uint32
 	killed    []uint32
@@ -89,14 +93,34 @@ func (f *fakeOps) SuspendTree(pid uint32) ([]uint32, error) {
 	f.suspended = append(f.suspended, pid)
 	return []uint32{pid, pid + 1}, nil
 }
-func (f *fakeOps) Resume(p []uint32)         { f.resumed = append(f.resumed, p...) }
-func (f *fakeOps) KillTree(pid uint32) error { f.killed = append(f.killed, pid); return nil }
+func (f *fakeOps) Resume(p []uint32) { f.resumed = append(f.resumed, p...) }
+func (f *fakeOps) KillTree(pid uint32) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.killed = append(f.killed, pid)
+	return nil
+}
 func (f *fakeOps) Forensics(pid uint32, p *alerts.Process) {
 	if f.forensics != nil {
 		f.forensics(pid, p)
 	}
 }
-func (f *fakeOps) Modules(uint32) []string            { return f.modules }
+func (f *fakeOps) Modules(uint32) []string { return f.modules }
+func (f *fakeOps) Resolve(image, cmdline, cwd, sid string) *hosted.Target {
+	if f.resolve != nil {
+		return f.resolve(image, cmdline, cwd, sid)
+	}
+	return nil
+}
+func (f *fakeOps) Examine(p string, o safefile.Options) safefile.Facts {
+	if f.examine != nil {
+		return f.examine(p, o)
+	}
+	f.mu.Lock()
+	sig, h := f.sigs[p], f.hashes[p]
+	f.mu.Unlock()
+	return safefile.Facts{SHA256: h, Signature: &sig}
+}
 func (f *fakeOps) BlockProgram(p string) error        { f.blocked = append(f.blocked, p); return nil }
 func (f *fakeOps) Isolate() error                     { f.isolated++; return nil }
 func (f *fakeOps) DisableAdapters() ([]string, error) { return []string{"Wi-Fi"}, nil }

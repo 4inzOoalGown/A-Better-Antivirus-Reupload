@@ -15,7 +15,7 @@ func init() {
 		`C:\Users\bob\AppData\Local\Temp\evil.dll`, `C:\Users\bob\Downloads\x.dll`, `C:\Users\bob\Downloads\payload.cpl`,
 		`C:\Users\bob\AppData\Roaming\a b\c.dll`, `C:\Users\bob\file.txt:evil.dll`, `C:\Users\bob\Downloads\run.vbs`,
 		`C:\Users\bob\Downloads\a.hta`, `C:\Users\bob\Downloads\s.ps1`, `C:\Users\bob\Downloads\noext`,
-		`C:\Users\bob\AppData\Local\Temp\abc.tmp`, `C:\Users\bob\AppData\Local\com.dll`, `C:\Tools\path.dll`,
+		`C:\Users\bob\AppData\Local\Temp\abc.tmp`, `C:\Users\bob\AppData\Local\com.dll`, `C:\Users\bob\AppData\Local\server.exe`, `C:\Tools\path.dll`,
 		`C:\Users\bob\Downloads\x.sct`, `C:\Users\bob\a,b\comma.dll`, `D:\stuff\d.dll`,
 	} {
 		files[strings.ToLower(f)] = true
@@ -26,9 +26,14 @@ func env() Env {
 	return Env{
 		WinDir: `C:\Windows`, HostDir: `C:\Windows\System32`, Cwd: `C:\Users\bob\Downloads`, Path: []string{`C:\Tools`},
 		IsFile: func(p string) bool { return files[strings.ToLower(p)] },
-		CLSID: func(id string) string {
-			if strings.EqualFold(id, "{11111111-2222-3333-4444-555555555555}") {
+		CLSID: func(id string, local bool) string {
+			switch {
+			case local && strings.EqualFold(id, "{11111111-2222-3333-4444-555555555555}"):
+				return `"C:\Users\bob\AppData\Local\server.exe" -Embedding`
+			case strings.EqualFold(id, "{11111111-2222-3333-4444-555555555555}"):
 				return `C:\Users\bob\AppData\Local\com.dll`
+			case strings.EqualFold(id, "{33333333-2222-3333-4444-555555555555}"):
+				return `%APPDATA%\x\com.dll`
 			}
 			return ""
 		},
@@ -107,6 +112,11 @@ func TestFind(t *testing.T) {
 			&Target{Kind: KindCOM, CLSID: "{11111111-2222-3333-4444-555555555555}", Path: `C:\Users\bob\AppData\Local\com.dll`}},
 		{"-localserver unknown COM object", r32, `rundll32.exe -localserver {22222222-2222-3333-4444-555555555555}`,
 			&Target{Kind: KindCOM, CLSID: "{22222222-2222-3333-4444-555555555555}"}},
+		{"-localserver reads LocalServer32", r32, `rundll32.exe -localserver {11111111-2222-3333-4444-555555555555}`,
+			&Target{Kind: KindCOM, CLSID: "{11111111-2222-3333-4444-555555555555}", Path: `C:\Users\bob\AppData\Local\server.exe`}},
+		{"COM in the person's own folders, unplaced", r32, `rundll32.exe -sta {33333333-2222-3333-4444-555555555555}`,
+			&Target{Kind: KindCOM, CLSID: "{33333333-2222-3333-4444-555555555555}", Path: `%APPDATA%\x\com.dll`,
+				Skip: "it names a folder from the person's own settings that ABA couldn't work out"}},
 		{"nothing to run", r32, `rundll32.exe`, nil},
 		{"only spaces", r32, `rundll32.exe    `, nil},
 
@@ -140,7 +150,15 @@ func TestFind(t *testing.T) {
 		{"powershell -enc", `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, `powershell -nop -w hidden -enc SQBFAFgAIAAoAGkAdwByACkA`,
 			&Target{Kind: KindCode, Code: `IEX (iwr)`}},
 		{"powershell -Command is left alone", `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, `powershell -Command "Get-ChildItem"`, nil},
-		{"powershell positional is a command", `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, `powershell s.ps1`, nil},
+		{"powershell positional command", `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, `powershell Get-ChildItem`, nil},
+		{"powershell positional script path", `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, `powershell -ep bypass .\s.ps1`,
+			&Target{Kind: KindScript, Path: `C:\Users\bob\Downloads\s.ps1`}},
+		{"powershell & 'script'", `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, `powershell -nop & 'C:\Users\bob\Downloads\s.ps1'`,
+			&Target{Kind: KindScript, Path: `C:\Users\bob\Downloads\s.ps1`}},
+		{"powershell en dash -File", `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, "powershell \u2013ExecutionPolicy Bypass \u2013File s.ps1",
+			&Target{Kind: KindScript, Path: `C:\Users\bob\Downloads\s.ps1`}},
+		{"pwsh em dash -f", `C:\Program Files\PowerShell\7\pwsh.exe`, "pwsh \u2014f s.ps1",
+			&Target{Kind: KindScript, Path: `C:\Users\bob\Downloads\s.ps1`}},
 		{"pwsh positional is a file", `C:\Program Files\PowerShell\7\pwsh.exe`, `pwsh -NoLogo s.ps1`,
 			&Target{Kind: KindScript, Path: `C:\Users\bob\Downloads\s.ps1`}},
 		{"powershell -File stdin", `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, `powershell -File -`, nil},
@@ -224,6 +242,24 @@ func TestFindHostile(t *testing.T) {
 		}
 		if strings.Contains(p, `\..\`) || strings.HasSuffix(p, `\..`) {
 			t.Errorf("looked at %.60q: not folded", p)
+		}
+	}
+}
+
+// Without IsFile nothing is looked for: the alert's first version, from the
+// command line alone.
+func TestFindLexical(t *testing.T) {
+	e := env()
+	e.IsFile = nil
+	r32 := `C:\Windows\System32\rundll32.exe`
+	for cmd, want := range map[string]Target{
+		`rundll32 helper.dll,Start`: {Kind: KindDLL, Path: "helper.dll", Entry: "Start", Unchecked: true},
+		`rundll32 "..\x\h.dll",S`:   {Kind: KindDLL, Path: `C:\Users\bob\x\h.dll`, Entry: "S", Unchecked: true},
+		`rundll32 \\evil\s\x.dll,S`: {Kind: KindDLL, Path: `\\evil\s\x.dll`, Entry: "S", Remote: true},
+	} {
+		got := Find(r32, cmd, e)
+		if got == nil || *got != want {
+			t.Errorf("Find(%q) = %+v, want %+v", cmd, got, want)
 		}
 	}
 }

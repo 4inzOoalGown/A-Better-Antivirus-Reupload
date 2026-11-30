@@ -38,6 +38,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
+	"github.com/vulnix0x4/a-better-antivirus/internal/safefile"
 )
 
 // Ops are the side effects the engine needs; the service provides real ones.
@@ -69,9 +70,16 @@ type Ops interface {
 	// SideLoaded looks for an unsigned DLL loaded from the program's own folder
 	// (a stealer riding inside a signed program) and returns its path.
 	SideLoaded(pid uint32, image string) (string, bool)
-	// Modules lists the files of the modules (the program and its DLLs)
-	// loaded in pid (nil where the system doesn't say).
+	// Modules lists the files mapped into pid as its program and DLLs, as
+	// the system names them (nil where it doesn't say).
 	Modules(pid uint32) []string
+	// Resolve works out, now looking for files (safely: package safefile),
+	// what host program image was told to run (see hosted.Machine).
+	Resolve(image, cmdline, cwd, userSID string) *hosted.Target
+	// Examine fingerprints a file and checks its signature without
+	// following links, waiting on another program or leaving this computer
+	// (safefile.Look). It may still take long: callers bound it.
+	Examine(path string, o safefile.Options) safefile.Facts
 	// Hold locks frozen processes so no other program can un-freeze them.
 	Hold(pids []uint32)
 	// Ancestors are the processes that started pid: parent first.
@@ -149,7 +157,11 @@ type Engine struct {
 	hostLocks map[string]*hostLock // one decision at a time per browser instance
 	roots     map[uint32][]uint32  // what the instant path is to freeze for an opener it decided on (see InstantRoots)
 	adoptWait time.Duration        // how long to give a browser that may be taking a fake profile as its own (see host.go)
-	takeWait  time.Duration        // the same, when it went to delete or overwrite the fake's files
+	// detailsWait bounds looking at what a caught program ran and loaded
+	// (afterAlert), stepWait each file looked at: a file it holds can
+	// only cost that much, never the autopsy or the kill after it.
+	detailsWait, stepWait time.Duration
+	takeWait              time.Duration // the same, when it went to delete or overwrite the fake's files
 }
 
 // mark notes that a process did something only evasion explains.
@@ -243,6 +255,7 @@ func New(ops Ops, selfPID uint32) *Engine {
 		seen: map[string]time.Time{}, touched: map[uint32]*sweep{}, wrecked: map[uint32]*sweep{}, sids: map[uint32]string{},
 		pending: map[uint32]chan struct{}{}, later: map[uint32][]alerts.BaitHit{}, eventFrozen: map[uint32]time.Time{}, marks: map[uint32]mark{},
 		hosts: map[uint32]hostSeen{}, hostLocks: map[string]*hostLock{}, roots: map[uint32][]uint32{}, adoptWait: adoptWait, takeWait: takeWait,
+		detailsWait: detailsWait, stepWait: stepWait,
 		ownDeletes: map[string]ownDel{}}
 }
 
@@ -1284,7 +1297,6 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	if host != nil && host.gone {
 		a.Process.Exited = true
 	}
-	e.payload(a.Process.Hosted)
 
 	// 6. Remaining responses.
 	var blocked, isolated, killAfter bool
@@ -1558,6 +1570,19 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		} else {
 			go e.autopsy(a, c, kill...)
 		}
+	} else if !test && a.Process != nil && a.Process.Hosted != nil {
+		// No autopsy (nothing frozen): what a host program ran is on disk
+		// all the same.
+		go func() {
+			defer func() {
+				if r := recover(); r != nil {
+					e.Ops.Logf("PANIC looking at what %s ran: %v", a.ID, r)
+				}
+			}()
+			if e.afterAlert(a, autopsy.Case{AlertID: a.ID, PID: oa.PID, Image: image}) {
+				e.saveCopy(a, "with what it ran")
+			}
+		}()
 	}
 	if test {
 		e.Ops.KillTree(oa.PID)
@@ -1717,19 +1742,15 @@ func (e *Engine) autopsy(a *alerts.Alert, c autopsy.Case, kill ...uint32) {
 			}
 		}
 	}()
-	// What it had loaded and who started it, while it's still frozen (the
-	// list can't change then): after the alert is out, never before.
-	more := e.loaded(a, c)
+	// What it ran, what it had loaded and who started it, while it's still
+	// frozen (the list can't change then): after the alert is out, never
+	// before.
+	// (Bounded: a file the program holds can't hold this up, or the kill.)
+	more := !c.Test && e.afterAlert(a, c)
 	res := e.Ops.Autopsy(c)
 	if res == nil {
 		if more {
-			e.mu.Lock()
-			cp := *a
-			cp.Baits = append([]alerts.BaitHit(nil), a.Baits...)
-			e.mu.Unlock()
-			if err := e.Ops.SaveAlert(&cp); err != nil {
-				e.Ops.Logf("save alert %s with what it loaded: %v", a.ID, err)
-			}
+			e.saveCopy(a, "with what it ran and loaded")
 		}
 		return
 	}
@@ -2393,9 +2414,12 @@ func ProcessDetails(pid uint32, p *alerts.Process) {
 	p.Dir = procinfo.WorkingDir(pid)
 	if p.CommandLine != "" && hosted.Host(p.Image) {
 		sid, _ := procinfo.UserID(pid)
-		if t := hosted.Machine(p.Image, p.CommandLine, procinfo.CurrentDir(pid), sid); t != nil {
-			p.Hosted = &alerts.Hosted{Kind: t.Kind, Path: t.Path, Entry: t.Entry, Via: t.Via, Code: t.Code, CLSID: t.CLSID,
-				Remote: t.Remote, Missing: t.Missing}
+		// From the command line alone: no file is looked at before the alert
+		// is out (see Engine.afterAlert).
+		cwd := procinfo.CurrentDir(pid)
+		if t := hosted.Machine(p.Image, p.CommandLine, cwd, sid, false); t != nil {
+			p.Hosted = toHosted(t)
+			p.Hosted.Cwd, p.Hosted.UserSID = cwd, sid
 		}
 	}
 	if snap, err := procinfo.Snapshot(); err == nil {

@@ -409,11 +409,15 @@ type Payload struct {
 	Path  string `json:"path,omitempty"`
 	Entry string `json:"entry,omitempty"` // the function rundll32 called
 	Code  string `json:"code,omitempty"`  // code written into the command line (kind code)
-	// Note says why ABA didn't look at the file ("on another computer…"),
-	// or that it's one of ABA's baits; "" when it did.
-	Note   string `json:"note,omitempty"`
-	Signed bool   `json:"signed"`
-	Signer string `json:"signer,omitempty"`
+	// Note says why ABA didn't look at the file ("on another computer…",
+	// "it's reached through a link…"), or that it's one of ABA's baits; ""
+	// when it did.
+	Note string `json:"note,omitempty"`
+	// Unchecked: from the command line alone so far (ABA looks for the file
+	// a moment after the alert; the alert is read again then).
+	Unchecked bool   `json:"unchecked,omitempty"`
+	Signed    bool   `json:"signed"`
+	Signer    string `json:"signer,omitempty"`
 	// Signature in a few words ("not signed", "signed by …"); "" when it
 	// wasn't checked.
 	Signature string  `json:"signature,omitempty"`
@@ -426,8 +430,11 @@ type LoadedModule struct {
 	Path      string `json:"path"`
 	Signed    bool   `json:"signed"`
 	Signer    string `json:"signer,omitempty"`
-	Signature string `json:"signature"` // "not signed", "signed by …"
+	Signature string `json:"signature"` // "not signed", "signed by …", or "not looked at: <why>"
 	SHA256    string `json:"sha256,omitempty"`
+	// Skip says why ABA didn't look at it ("it's reached through a link, so
+	// ABA didn't follow it"); "" when it did.
+	Skip string `json:"skip,omitempty"`
 }
 
 // Origin is a file's download mark.

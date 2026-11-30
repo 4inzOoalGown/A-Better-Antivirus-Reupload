@@ -2,6 +2,7 @@ package procinfo
 
 import (
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -49,42 +50,88 @@ func CurrentDir(pid uint32) string {
 	return windows.UTF16ToString(s)
 }
 
-// maxModules is the most modules read from one process.
-const maxModules = 4096
+// Limits on listing a process's modules: what it costs can't depend on
+// what the process put in its memory.
+const (
+	maxModules = 1024
+	maxRegions = 1 << 16
+	modulesFor = 2 * time.Second
+)
 
-// Modules lists the files of the modules (the program and its DLLs)
-// loaded in pid, in load order, each once.
+const memImage = 0x1000000 // MEM_IMAGE
+
+// Modules lists the files mapped into pid as programs and DLLs, each once,
+// named by Windows itself (the file behind each mapping), never by the
+// process's own list of modules, which it can rewrite: what it says is
+// loaded from \\server\share would make whoever looks at that file go there.
+// A path on a local drive comes as C:\…; anything else (a network file, a
+// device Windows can't put a drive letter to) keeps its device name
+// (\Device\Mup\…), which nothing takes for a local path.
 func Modules(pid uint32) ([]string, error) {
 	h, err := open(pid, windows.PROCESS_QUERY_INFORMATION|windows.PROCESS_VM_READ)
 	if err != nil {
 		return nil, err
 	}
 	defer windows.CloseHandle(h)
-	mods := make([]windows.Handle, 1024)
-	var need uint32
-	for {
-		if err := windows.EnumProcessModulesEx(h, &mods[0], uint32(len(mods))*uint32(unsafe.Sizeof(mods[0])), &need, windows.LIST_MODULES_ALL); err != nil {
-			return nil, err
-		}
-		n := int(need / uint32(unsafe.Sizeof(mods[0])))
-		if n <= len(mods) || len(mods) >= maxModules {
-			mods = mods[:min(n, len(mods))]
-			break
-		}
-		mods = make([]windows.Handle, min(n+64, maxModules))
-	}
+	dev := localDrives()
+	until := time.Now().Add(modulesFor)
 	buf := make([]uint16, windows.MAX_LONG_PATH)
 	seen := map[string]bool{}
 	var out []string
-	for _, m := range mods {
-		if windows.GetModuleFileNameEx(h, m, &buf[0], uint32(len(buf))) != nil {
-			continue
+	var mbi windows.MemoryBasicInformation
+	addr := uintptr(0)
+	for i := 0; i < maxRegions && len(out) < maxModules && time.Now().Before(until); i++ {
+		if windows.VirtualQueryEx(h, addr, &mbi, unsafe.Sizeof(mbi)) != nil {
+			break
 		}
-		p := windows.UTF16ToString(buf)
-		if k := strings.ToLower(p); p != "" && !seen[k] {
-			seen[k] = true
-			out = append(out, p)
+		if mbi.Type == memImage && mbi.BaseAddress == mbi.AllocationBase {
+			n, _, _ := procGetMappedFileNameW.Call(uintptr(h), mbi.BaseAddress, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+			if n > 0 {
+				p := localPath(windows.UTF16ToString(buf[:n]), dev)
+				if k := strings.ToLower(p); !seen[k] {
+					seen[k] = true
+					out = append(out, p)
+				}
+			}
 		}
+		next := mbi.BaseAddress + mbi.RegionSize
+		if next <= addr {
+			break
+		}
+		addr = next
 	}
 	return out, nil
+}
+
+// localDrives maps each local drive's device (\Device\HarddiskVolume3) to
+// its letter (C:), from the machine's own drive letters.
+func localDrives() map[string]string {
+	out := map[string]string{}
+	buf := make([]uint16, 1024)
+	for c := 'A'; c <= 'Z'; c++ {
+		d := string(c) + ":"
+		dp, _ := windows.UTF16PtrFromString(d)
+		root, _ := windows.UTF16PtrFromString(d + `\`)
+		switch windows.GetDriveType(root) {
+		case windows.DRIVE_FIXED, windows.DRIVE_REMOVABLE:
+		default:
+			continue
+		}
+		if n, err := windows.QueryDosDevice(dp, &buf[0], uint32(len(buf))); err == nil && n > 0 {
+			out[strings.ToLower(windows.UTF16ToString(buf))] = d
+		}
+	}
+	return out
+}
+
+// localPath turns a device path into a drive path where dev knows the
+// device; otherwise it stays the device path.
+func localPath(nt string, dev map[string]string) string {
+	low := strings.ToLower(nt)
+	for d, letter := range dev {
+		if strings.HasPrefix(low, d+`\`) {
+			return letter + nt[len(d):]
+		}
+	}
+	return nt
 }

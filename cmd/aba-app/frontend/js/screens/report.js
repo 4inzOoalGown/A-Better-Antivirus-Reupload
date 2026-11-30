@@ -290,7 +290,7 @@ export function createReport(app) {
   function modules(p) {
     if (!p.modules || !p.modules.length) return null;
     return h('div.r-mods', h('dt', 'Other add-ons it loaded'), h('dd',
-      h('ul', p.modules.map(m => h('li', h('span.mono.sel', m.path), h('small', { class: m.signed ? '' : 'redt' }, dot(cap(m.signature)))))),
+      h('ul', p.modules.map(m => h('li', h('span.mono.sel', m.path), h('small', { class: m.signed || m.skip ? '' : 'redt' }, dot(cap(m.signature)))))),
       p.modulesMore ? h('small', `…and ${p.modulesMore} more not listed.`) : null));
   }
 

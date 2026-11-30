@@ -8,10 +8,43 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/classify"
 	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
 )
+
+// Visible makes text a caught program chose safe to show anywhere: a
+// character that isn't seen (a right-to-left override that makes
+// "…\u202Elld.exe" read "exe.dll", a zero-width space) or that a terminal
+// acts on (an escape sequence: OSC 52 writes the clipboard) is shown as
+// ‹U+202E› instead. Invalid UTF-8 shows as U+FFFD.
+func Visible(s string) string {
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "\uFFFD")
+	}
+	if strings.IndexFunc(s, hiddenRune) < 0 {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if hiddenRune(r) {
+			fmt.Fprintf(&b, "‹U+%04X›", r)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// hiddenRune: a control character, a formatting one (direction marks,
+// zero-width), a line or paragraph separator, or a blank that looks like
+// nothing.
+func hiddenRune(r rune) bool {
+	return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == 0x2028 || r == 0x2029 ||
+		r == 0x2800 || r == 0x3164 || r == 0x115F || r == 0x1160 || r == 0xFFA0
+}
 
 // Label is what the host program did with h, in a few words ("Ran this DLL").
 func (h *Hosted) Label() string {
@@ -29,7 +62,7 @@ func (h *Hosted) Label() string {
 	case "url":
 		return "Was told to run what's at"
 	case "com":
-		return "Ran the COM object " + h.CLSID
+		return "Ran the COM object " + Visible(h.CLSID)
 	}
 	return "Ran"
 }
@@ -54,23 +87,25 @@ func (h *Hosted) Note() string {
 	case h.Kind == "code":
 		return ""
 	case h.Kind == "com" && h.Path == "":
-		return "ABA couldn't tell which DLL that is"
+		return "ABA couldn't tell which file that is"
 	case h.Remote:
 		return "on another computer (or not a plain file): ABA didn't look at it"
-	case h.Missing:
-		return "it isn't there now: deleted since, or not a file at all"
 	case h.Bait != "":
 		return "that's one of ABA's baits"
+	case h.Skip != "":
+		return h.Skip
+	case h.Missing:
+		return "it isn't there now: deleted since, or not a file at all"
 	}
 	return ""
 }
 
 // Line is h in one line: "Ran this DLL: C:\…\foo.dll, function Start (not
-// signed)". show makes a path safe to show (hidden characters visible);
-// nil shows it as it is.
+// signed)". show makes a path safe to show; nil shows it with Visible.
+// Everything from the command line goes through it.
 func (h *Hosted) Line(show func(string) string) string {
 	if show == nil {
-		show = func(s string) string { return s }
+		show = Visible
 	}
 	l := h.Label()
 	switch {
@@ -79,7 +114,7 @@ func (h *Hosted) Line(show func(string) string) string {
 			l += ": " + show(h.Code)
 		}
 		if h.Via != "" {
-			l += " (through " + h.Via + ")"
+			l += " (through " + Visible(h.Via) + ")"
 		}
 		return l
 	case h.Path != "":
@@ -89,13 +124,40 @@ func (h *Hosted) Line(show func(string) string) string {
 		l += ", function " + show(h.Entry)
 	}
 	if h.Via != "" && h.Kind != "cpl" {
-		l += ", through " + h.Via
+		l += ", through " + Visible(h.Via)
 	}
 	if n := h.Note(); n != "" {
 		return l + " (" + n + ")"
 	}
 	if w := SignatureWord(h.Signature); w != "" {
 		l += " (" + w + ")"
+	}
+	return l
+}
+
+// Short is h in a few words for a phone alert: the file's name, never its
+// folder (a bait's path names where ABA hides its baits), at most about
+// 120 characters.
+func (h *Hosted) Short() string {
+	var l string
+	switch {
+	case h.Kind == "code":
+		return h.Label()
+	case h.Kind == "url":
+		l = h.Label() + ": " + Visible(h.Path)
+	case h.Bait != "":
+		return h.Label() + ": one of ABA's baits"
+	case h.Path != "":
+		l = h.Label() + ": " + Visible(baseName(h.Path))
+	default:
+		l = h.Label()
+	}
+	if w := SignatureWord(h.Signature); w != "" && h.Note() == "" {
+		l += " (" + w + ")"
+	}
+	if utf8.RuneCountInString(l) > 120 {
+		r := []rune(l)
+		l = string(r[:119]) + "…"
 	}
 	return l
 }
@@ -107,19 +169,28 @@ func SignatureWord(sig *provenance.Result) string {
 	case sig == nil:
 		return ""
 	case sig.Valid:
-		return "signed by " + sig.Signer
+		return "signed by " + Visible(sig.Signer)
 	case sig.Signed:
 		return "its signature doesn't check out"
 	}
 	return "not signed"
 }
 
-// ModuleLine is one loaded add-on in a line: its file and who signed it.
+// ModuleLine is one loaded add-on in a line: its file and who signed it
+// (or why ABA didn't look at it).
 func ModuleLine(m Module, show func(string) string) string {
 	if show == nil {
-		show = func(s string) string { return s }
+		show = Visible
 	}
-	return show(m.Path) + " (" + SignatureWord(&m.Signature) + ")"
+	return show(m.Path) + " (" + ModuleWord(m) + ")"
+}
+
+// ModuleWord is who signed an add-on, or why ABA didn't look at it.
+func ModuleWord(m Module) string {
+	if m.Skip != "" {
+		return "not looked at: " + m.Skip
+	}
+	return SignatureWord(&m.Signature)
 }
 
 // StartChain is what started p, oldest first and ending with p itself
@@ -137,13 +208,13 @@ func StartChain(p *Process, self string) string {
 		case par.Exited || par.Image == "":
 			s = fmt.Sprintf("a program that has ended (pid %d)", par.PID)
 		case i == 0:
-			s = fmt.Sprintf("%s (pid %d)", baseName(par.Image), par.PID)
+			s = fmt.Sprintf("%s (pid %d)", Visible(baseName(par.Image)), par.PID)
 		default:
-			s = baseName(par.Image)
+			s = Visible(baseName(par.Image))
 		}
 		parts = append(parts, s)
 	}
-	return strings.Join(append(parts, self), " → ")
+	return strings.Join(append(parts, Visible(self)), " → ")
 }
 
 // SecurityLines say plainly when a security company (an antivirus maker)
@@ -157,7 +228,7 @@ func SecurityLines(p *Process) []string {
 	var out []string
 	const judge = " Security programs sometimes open files like this while they scan them. But a signed program can also be made to run someone else's code, so ABA didn't let it go for that: you decide."
 	if v := classify.SecurityVendor(p.Signature); v != "" {
-		out = append(out, "This program is signed by "+p.Signature.Signer+" ("+v+", a security company)."+judge)
+		out = append(out, "This program is signed by "+Visible(p.Signature.Signer)+" ("+v+", a security company)."+judge)
 	}
 	if h := p.Hosted; h != nil && h.Signature != nil && h.Bait == "" {
 		if v := classify.SecurityVendor(*h.Signature); v != "" {
@@ -165,7 +236,7 @@ func SecurityLines(p *Process) []string {
 			if n != "DLL" {
 				n = strings.ToLower(n)
 			}
-			out = append(out, "The "+n+" it ran is signed by "+h.Signature.Signer+" ("+v+", a security company)."+judge)
+			out = append(out, "The "+n+" it ran is signed by "+Visible(h.Signature.Signer)+" ("+v+", a security company)."+judge)
 		}
 	}
 	for _, par := range p.Parents {
@@ -173,7 +244,7 @@ func SecurityLines(p *Process) []string {
 			continue
 		}
 		if v := classify.SecurityVendor(provenance.Result{Valid: true, Signer: par.Signer}); v != "" {
-			out = append(out, "Started by "+baseName(par.Image)+", which is signed by "+par.Signer+" ("+v+", a security company)."+judge)
+			out = append(out, "Started by "+Visible(baseName(par.Image))+", which is signed by "+Visible(par.Signer)+" ("+v+", a security company)."+judge)
 			break
 		}
 	}

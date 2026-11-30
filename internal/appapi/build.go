@@ -650,7 +650,7 @@ func program(a *alerts.Alert) *Program {
 	}
 	if h := p.Hosted; h != nil {
 		pl := &Payload{Kind: h.Kind, Label: h.Label(), Line: h.Line(nil), Path: h.Path, Entry: h.Entry, Code: h.Code,
-			Note: h.Note(), Signature: alerts.SignatureWord(h.Signature), SHA256: h.SHA256}
+			Note: h.Note(), Signature: alerts.SignatureWord(h.Signature), SHA256: h.SHA256, Unchecked: h.Unchecked}
 		if h.Signature != nil && h.Signature.Valid {
 			pl.Signed, pl.Signer = true, h.Signature.Signer
 		}
@@ -660,7 +660,7 @@ func program(a *alerts.Alert) *Program {
 		out.Payload = pl
 	}
 	for _, m := range p.Modules {
-		lm := LoadedModule{Path: m.Path, Signed: m.Signature.Valid, Signature: alerts.SignatureWord(&m.Signature), SHA256: m.SHA256}
+		lm := LoadedModule{Path: m.Path, Signed: m.Signature.Valid, Signature: alerts.ModuleWord(m), SHA256: m.SHA256, Skip: m.Skip}
 		if m.Signature.Valid {
 			lm.Signer = m.Signature.Signer
 		}

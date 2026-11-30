@@ -391,7 +391,7 @@ func AlertDetail(a *alerts.Alert) string {
 		}
 		rows = append(rows, [2]string{"Signature", sig})
 		if p.CommandLine != "" {
-			rows = append(rows, [2]string{"Command", Truncate(p.CommandLine, Width()-14)})
+			rows = append(rows, [2]string{"Command", Truncate(alerts.Visible(p.CommandLine), Width()-14)})
 		}
 		if p.User != "" {
 			rows = append(rows, [2]string{"User", p.User})
@@ -417,7 +417,7 @@ func AlertDetail(a *alerts.Alert) string {
 				rows = append(rows, [2]string{"  SHA-256", h.SHA256})
 			}
 			if o := h.Origin; o != nil {
-				rows = append(rows, [2]string{"  downloaded", Truncate(o.Where(), Width()-14)})
+				rows = append(rows, [2]string{"  downloaded", Truncate(alerts.Visible(o.Where()), Width()-14)})
 			}
 		}
 		for i, par := range p.Parents {
@@ -427,9 +427,9 @@ func AlertDetail(a *alerts.Alert) string {
 			}
 			v := fmt.Sprintf("pid %d (exited)", par.PID)
 			if !par.Exited {
-				v = fmt.Sprintf("%s (pid %d)", par.Image, par.PID)
+				v = fmt.Sprintf("%s (pid %d)", alerts.Visible(par.Image), par.PID)
 				if par.Signer != "" {
-					v += ", signed by " + par.Signer
+					v += ", signed by " + alerts.Visible(par.Signer)
 				}
 			}
 			rows = append(rows, [2]string{label, v})
@@ -445,9 +445,9 @@ func AlertDetail(a *alerts.Alert) string {
 				if m.Signature.Valid {
 					st = Dim
 				}
-				b.WriteString("  " + m.Path + " " + st.Render("("+alerts.SignatureWord(&m.Signature)+")") + "\n")
+				b.WriteString("  " + Truncate(alerts.Visible(m.Path), Width()-6) + " " + st.Render("("+alerts.ModuleWord(m)+")") + "\n")
 				if !m.Signature.Valid && m.SHA256 != "" {
-					b.WriteString("    " + Fainter.Render("SHA-256 "+m.SHA256) + "\n")
+					b.WriteString("    " + Fainter.Render("SHA-256 "+alerts.Visible(m.SHA256)) + "\n")
 				}
 			}
 			if p.ModulesMore > 0 {
