@@ -22,7 +22,7 @@ func TestTaskAndScript(t *testing.T) {
 		t.Fatalf("task XML: %v", err)
 	}
 	if task.Principal != "S-1-5-32-545" || !strings.HasSuffix(strings.ToLower(task.Command), `\system32\wscript.exe`) ||
-		!strings.Contains(task.Arguments, scriptFile()) || !strings.Contains(task.Event, "'"+paths.ServiceDisplayName+"'") {
+		!strings.Contains(task.Arguments, scriptFile()) || strings.Contains(task.Arguments, "//B") || !strings.Contains(task.Event, "'"+paths.ServiceDisplayName+"'") {
 		t.Fatalf("task: %+v", task)
 	}
 	s := script()
