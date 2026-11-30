@@ -207,3 +207,24 @@ func HasNetShieldGuard() bool {
 	b, err := os.ReadFile(unitFile)
 	return err == nil && strings.Contains(string(b), "ExecStopPost=") && strings.Contains(string(b), paths.NetShieldDropIn)
 }
+
+// Name is how the service is listed: its systemd unit.
+func Name() string { return Unit }
+
+// Program is the program the unit runs (its ExecStart).
+func Program() (string, error) {
+	b, err := os.ReadFile(unitFile)
+	if err != nil {
+		return "", err
+	}
+	return execStart(string(b))
+}
+
+func execStart(unit string) (string, error) {
+	for _, l := range strings.Split(unit, "\n") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(l), "ExecStart="); ok {
+			return firstArg(v), nil
+		}
+	}
+	return "", fmt.Errorf("%s has no ExecStart", unitFile)
+}

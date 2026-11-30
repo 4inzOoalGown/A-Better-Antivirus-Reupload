@@ -587,7 +587,7 @@
         <thead><tr><th scope="col">What</th><th scope="col">Where</th><th scope="col">On uninstall</th></tr></thead>
         <tbody>
           <tr><th scope="row">Program</th><td><code>C:\Program Files\File Access Monitor</code></td><td>removed</td></tr>
-          <tr><th scope="row">Service</th><td><code>FileAccessMonitor</code>, runs as LocalSystem, starts with Windows</td><td>removed</td></tr>
+          <tr><th scope="row">Service</th><td><code>FileAccessMonitor</code> (“File Access Monitor”, <code>famsvc.exe</code>), runs as LocalSystem, starts with Windows</td><td>removed</td></tr>
           <tr><th scope="row">Data, alerts, logs</th><td><code>C:\ProgramData\FileAccessMonitor</code>, admins only</td><td>alerts kept unless <code>--purge</code></td></tr>
           <tr><th scope="row">Audit policy</th><td>“Audit File System: Success”</td><td>restored to what it was</td></tr>
           <tr><th scope="row">Baits</th><td>your folders and fake app folders</td><td>removed (files you made are kept)</td></tr>
@@ -610,6 +610,8 @@
         <p class="fine">This site keeps the same promise: no analytics, no trackers, nothing loaded from anywhere else. Even the font and the video are served from here.</p>
       </div>
       <ul class="trust-list">
+        <li><h3>What is famsvc.exe?</h3><p>ABA's service, “File Access Monitor”: a copy of <code>aba.exe</code> in <code>C:\Program Files\File Access Monitor</code>, named neutrally so stealers don't spot it. Properties → Details names A Better Antivirus; <code>aba doctor</code> shows what the service runs; its SHA-256 matches the release's <code>SHA256SUMS.txt</code>.</p></li>
+        <li><h3>Doesn't slow your PC</h3><p>No kernel driver, no file scanning, and about 0.4% of one core while idle. Windows' own file auditing and opportunistic locks watch only the baits; the network record costs well under 0.1% of one core.</p></li>
         <li><h3>Read every line</h3><p>MIT licensed. <a href="https://github.com/vulnix0x4/a-better-antivirus">Source on GitHub</a>.</p></li>
         <li><h3>Signed updates only</h3><p>Updates only install if <code>SHA256SUMS.txt</code> carries a valid ed25519 signature from ABA's release key and the download matches it. Never downgrades, and rolls back automatically if the new version fails to start.</p></li>
         <li><h3>Tested end to end</h3><p>Every push runs a full install, fake stealers, freeze, kill, isolate and uninstall on real Windows, macOS and Linux machines.</p></li>
