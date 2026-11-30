@@ -177,6 +177,8 @@ for (const home of ['protected', 'frozen']) {
 /* ---------------- hostile strings are text ---------------- */
 test('hostile strings render as plain text', async () => {
   const a = fixture('alert-hostile');
+  // Go makes the program's strings visible itself, not only the page.
+  assert.ok(a.program.payload.path.includes('‹U+202E›') && !/[\u202e\u200b]/.test(a.program.payload.path + a.program.modules[0].path), 'escaped in the model');
   for (const screen of ['caught', 'report']) {
     const { page, settle, done } = await open(`home=frozen&alert=hostile&screen=${screen}&tier=light`);
     if (screen === 'report') { await page.evaluate(() => window.__aba.revealAll()); await page.locator('.r-full button').click(); await settle(9, 12); }
@@ -234,6 +236,7 @@ test('a caught rundll32 names the DLL it ran, what it loaded and who started it'
   assert.match(t, /Started by ecmds\.exe, which is signed by ESET, spol\. s r\.o\. \(ESET, a security company\)\./);
   assert.ok(t.includes(a.program.modules[0].path) && t.includes(a.program.modules[1].path), 'the add-ons');
   assert.match(t, /…and 1 more not listed\./);
+  assert.match(t, /ABA couldn't finish listing what it had loaded/);
   await done();
 });
 

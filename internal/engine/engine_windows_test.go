@@ -19,35 +19,39 @@ import (
 )
 
 type fakeOps struct {
-	mu        sync.Mutex
-	sigs      map[string]provenance.Result
-	modules   []string
-	forensics func(pid uint32, p *alerts.Process)
-	resolve   func(image, cmdline, cwd, sid string) *hosted.Target
-	examine   func(path string, o safefile.Options) safefile.Facts
-	suspended []uint32
-	resumed   []uint32
-	killed    []uint32
-	blocked   []string
-	isolated  int
-	saved     map[string]*alerts.Alert
-	desktop   []string
-	phone     []string
-	retired   []string
-	state     *config.State
-	test      *TestRequest
-	images    map[uint32]string
-	hashes    map[string]string
-	cmdlines  map[uint32]string
-	injected  map[uint32]string
-	elevated  map[uint32]bool
-	gone      map[uint32]bool // exited: no session, no create time
-	slowSig   time.Duration   // Verify takes this long (signature checks can be slow)
-	held      []uint32
-	parents   map[uint32][]procinfo.Ancestor
-	siblings  map[uint32][]procinfo.Ancestor // what an exited parent started around a process
-	running   map[string][]uint32            // image -> pids running it
-	sideDLL   map[uint32]string
+	mu      sync.Mutex
+	sigs    map[string]provenance.Result
+	modules []string
+	// modulesIncomplete: Modules says its list isn't complete; fileIDs:
+	// FileID's answers.
+	modulesIncomplete bool
+	fileIDs           map[string]string
+	forensics         func(pid uint32, p *alerts.Process)
+	resolve           func(image, cmdline, cwd, sid string) *hosted.Target
+	examine           func(path string, o safefile.Options) safefile.Facts
+	suspended         []uint32
+	resumed           []uint32
+	killed            []uint32
+	blocked           []string
+	isolated          int
+	saved             map[string]*alerts.Alert
+	desktop           []string
+	phone             []string
+	retired           []string
+	state             *config.State
+	test              *TestRequest
+	images            map[uint32]string
+	hashes            map[string]string
+	cmdlines          map[uint32]string
+	injected          map[uint32]string
+	elevated          map[uint32]bool
+	gone              map[uint32]bool // exited: no session, no create time
+	slowSig           time.Duration   // Verify takes this long (signature checks can be slow)
+	held              []uint32
+	parents           map[uint32][]procinfo.Ancestor
+	siblings          map[uint32][]procinfo.Ancestor // what an exited parent started around a process
+	running           map[string][]uint32            // image -> pids running it
+	sideDLL           map[uint32]string
 	// autopsy (if set) is what Autopsy returns; cases and told record the
 	// autopsies asked for and the ones notified.
 	autopsy *alerts.Autopsy
@@ -105,7 +109,13 @@ func (f *fakeOps) Forensics(pid uint32, p *alerts.Process) {
 		f.forensics(pid, p)
 	}
 }
-func (f *fakeOps) Modules(uint32) []string { return f.modules }
+func (f *fakeOps) Modules(uint32) ([]string, bool) { return f.modules, !f.modulesIncomplete }
+func (f *fakeOps) FileID(p string) (string, bool) {
+	if id, ok := f.fileIDs[p]; ok {
+		return id, true
+	}
+	return "", false
+}
 func (f *fakeOps) Resolve(image, cmdline, cwd, sid string) *hosted.Target {
 	if f.resolve != nil {
 		return f.resolve(image, cmdline, cwd, sid)

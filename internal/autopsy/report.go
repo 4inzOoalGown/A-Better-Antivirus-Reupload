@@ -476,6 +476,9 @@ func programLines(a *alerts.Alert) []string {
 			out = append(out, fmt.Sprintf("  …and %d more not listed", p.ModulesMore))
 		}
 	}
+	if p.ModulesIncomplete {
+		out = append(out, alerts.ModulesIncompleteWord+".")
+	}
 	if p.CommandLine != "" {
 		out = append(out, "Command line: "+visibleText(p.CommandLine))
 	}

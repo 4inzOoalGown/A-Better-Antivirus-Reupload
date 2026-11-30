@@ -7,6 +7,9 @@ import (
 
 var files = map[string]bool{}
 
+// links are paths ABA can't tell about: a link is in the way.
+var links = map[string]bool{strings.ToLower(`C:\Users\bob\Downloads\linked.dll`): true}
+
 func init() {
 	for _, f := range []string{
 		`C:\Windows\System32\shell32.dll`, `C:\Windows\System32\mshtml.dll`, `C:\Windows\System32\advpack.dll`,
@@ -15,7 +18,7 @@ func init() {
 		`C:\Users\bob\AppData\Local\Temp\evil.dll`, `C:\Users\bob\Downloads\x.dll`, `C:\Users\bob\Downloads\payload.cpl`,
 		`C:\Users\bob\AppData\Roaming\a b\c.dll`, `C:\Users\bob\file.txt:evil.dll`, `C:\Users\bob\Downloads\run.vbs`,
 		`C:\Users\bob\Downloads\a.hta`, `C:\Users\bob\Downloads\s.ps1`, `C:\Users\bob\Downloads\noext`,
-		`C:\Users\bob\AppData\Local\Temp\abc.tmp`, `C:\Users\bob\AppData\Local\com.dll`, `C:\Users\bob\AppData\Local\server.exe`, `C:\Tools\path.dll`,
+		`C:\Users\bob\AppData\Local\Temp\abc.tmp`, `C:\Users\bob\AppData\Local\com.dll`, `C:\Users\bob\AppData\Local\server.exe`, `C:\Tools\path.dll`, `C:\Tools\linked.dll`,
 		`C:\Users\bob\Downloads\x.sct`, `C:\Users\bob\a,b\comma.dll`, `D:\stuff\d.dll`,
 	} {
 		files[strings.ToLower(f)] = true
@@ -25,7 +28,12 @@ func init() {
 func env() Env {
 	return Env{
 		WinDir: `C:\Windows`, HostDir: `C:\Windows\System32`, Cwd: `C:\Users\bob\Downloads`, Path: []string{`C:\Tools`},
-		IsFile: func(p string) bool { return files[strings.ToLower(p)] },
+		IsFile: func(p string) (bool, string) {
+			if links[strings.ToLower(p)] {
+				return false, "it's reached through a link"
+			}
+			return files[strings.ToLower(p)], ""
+		},
 		CLSID: func(id string, local bool) string {
 			switch {
 			case local && strings.EqualFold(id, "{11111111-2222-3333-4444-555555555555}"):
@@ -66,6 +74,10 @@ func TestFind(t *testing.T) {
 			&Target{Kind: KindDLL, Path: `C:\Users\bob\Downloads\x.dll`, Entry: "S"}},
 		{"forward slashes", r32, `rundll32.exe C:/Users/bob/Downloads/x.dll,S`,
 			&Target{Kind: KindDLL, Path: `C:\Users\bob\Downloads\x.dll`, Entry: "S"}},
+		{"a link in the way stops the search", r32, `rundll32 linked.dll,Go`,
+			&Target{Kind: KindDLL, Path: `C:\Users\bob\Downloads\linked.dll`, Entry: "Go", Skip: "it's reached through a link"}},
+		{"a link in the way: absolute path", r32, `rundll32 C:\Users\bob\Downloads\linked.dll,Go`,
+			&Target{Kind: KindDLL, Path: `C:\Users\bob\Downloads\linked.dll`, Entry: "Go", Skip: "it's reached through a link"}},
 		{"bare name from PATH", r32, `rundll32 path.dll,Go`,
 			&Target{Kind: KindDLL, Path: `C:\Tools\path.dll`, Entry: "Go"}},
 		{"root of the current drive", r32, `rundll32 \Users\bob\Downloads\x.dll,S`,
@@ -187,9 +199,9 @@ func TestFind(t *testing.T) {
 func TestFindHostile(t *testing.T) {
 	asked := []string{}
 	e := env()
-	e.IsFile = func(p string) bool {
+	e.IsFile = func(p string) (bool, string) {
 		asked = append(asked, p)
-		return files[strings.ToLower(p)]
+		return files[strings.ToLower(p)], ""
 	}
 	long := strings.Repeat("A", 200000)
 	for _, cmd := range []string{

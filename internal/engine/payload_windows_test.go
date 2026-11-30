@@ -225,3 +225,65 @@ func TestHostProgramPayloadThroughALink(t *testing.T) {
 		t.Fatalf("hosted = %+v, line %q", h, h.Line(nil))
 	}
 }
+
+// The DLL's download mark comes from the look's own handle (safefile reads
+// the stream), and the baits' IDs from the safe ID (no link followed).
+func TestPayloadZoneAndBaitIDs(t *testing.T) {
+	e, f := setup("balanced")
+	f.images[100] = rundll32
+	f.sigs[rundll32] = provenance.Result{Signed: true, Valid: true, Signer: "Microsoft Windows"}
+	f.fileIDs = map[string]string{strings.ToLower(desktopBait): "0011"}
+	dll := `C:\Users\bob\Downloads\x.dll`
+	f.forensics = func(pid uint32, p *alerts.Process) {
+		p.Hosted = &alerts.Hosted{Kind: "dll", Path: dll, Entry: "S", Unchecked: true}
+	}
+	f.resolve = func(image, cmd, cwd, sid string) *hosted.Target { return &hosted.Target{Kind: "dll", Path: dll, Entry: "S"} }
+	var baitOf0011 string
+	f.examine = func(p string, o safefile.Options) safefile.Facts {
+		baitOf0011 = o.Bait("0011")
+		return safefile.Facts{ID: "abcd", SHA256: "aa", Signature: &provenance.Result{},
+			Zone: []byte("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://lab.example/x.zip\r\n")}
+	}
+	e.HandleAccess(ev(100, rundll32, desktopBait, 1))
+	a := savedWhere(t, f, func(a *alerts.Alert) bool { return a.Process.Hosted != nil && !a.Process.Hosted.Unchecked })
+	if o := a.Process.Hosted.Origin; o == nil || o.URL != "https://lab.example/x.zip" {
+		t.Fatalf("origin = %+v", o)
+	}
+	if baitOf0011 != "desktop-passwords" {
+		t.Errorf("bait by ID = %q", baitOf0011)
+	}
+}
+
+// A bare name the search couldn't finish with in time isn't called a place
+// on another computer.
+func TestResolveTimeoutBareName(t *testing.T) {
+	e, f := setup("balanced")
+	e.detailsWait, e.stepWait = 300*time.Millisecond, 100*time.Millisecond
+	stuck := make(chan struct{})
+	defer close(stuck)
+	f.images[100] = rundll32
+	f.sigs[rundll32] = provenance.Result{Signed: true, Valid: true, Signer: "Microsoft Windows"}
+	f.forensics = func(pid uint32, p *alerts.Process) {
+		p.Hosted = &alerts.Hosted{Kind: "dll", Path: "helper.dll", Entry: "S", Unchecked: true}
+	}
+	f.resolve = func(image, cmd, cwd, sid string) *hosted.Target { <-stuck; return nil }
+	e.HandleAccess(ev(100, rundll32, desktopBait, 1))
+	a := savedWhere(t, f, func(a *alerts.Alert) bool { return a.Process.Hosted != nil && !a.Process.Hosted.Unchecked })
+	if h := a.Process.Hosted; h.Remote || h.Skip != safefile.SkipSlow || strings.Contains(h.Line(nil), "another computer") {
+		t.Fatalf("hosted = %+v, line %q", h, h.Line(nil))
+	}
+}
+
+// A list of what it loaded that couldn't be finished says so.
+func TestModulesIncomplete(t *testing.T) {
+	e, f := setup("balanced")
+	img := `C:\Users\bob\AppData\Local\Temp\x\stealer.exe`
+	f.images[100] = img
+	f.modules = []string{`C:\Users\bob\AppData\Local\Temp\x\a.dll`}
+	f.modulesIncomplete = true
+	e.HandleAccess(ev(100, img, desktopBait, 1))
+	a := savedWhere(t, f, withModules)
+	if !a.Process.ModulesIncomplete {
+		t.Fatal("not marked incomplete")
+	}
+}

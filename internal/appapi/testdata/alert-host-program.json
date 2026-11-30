@@ -56,6 +56,7 @@
       }
     ],
     "modulesMore": 1,
+    "modulesIncomplete": "ABA couldn't finish listing what it had loaded (it took too long, or there was too much): this list may not be all of it.",
     "security": [
       "Started by ecmds.exe, which is signed by ESET, spol. s r.o. (ESET, a security company). Security programs sometimes open files like this while they scan them. But a signed program can also be made to run someone else's code, so ABA didn't let it go for that: you decide."
     ]
@@ -92,25 +93,25 @@
   "buttons": [],
   "trustForGood": true,
   "checklist": [
-    "Keep this PC offline. Don't log in to anything from it until it's cleaned.",
-    "From another device (your phone), change your passwords: email first (it resets everything else), then banking, then anything saved in this PC's browsers.",
+    "Keep this Mac offline. Don't log in to anything from it until it's cleaned.",
+    "From another device (your phone), change your passwords: email first (it resets everything else), then banking, then anything saved in this Mac's browsers.",
     "Log out everywhere: stolen browser cookies keep sessions alive after a password change. Use 'Sign out of all devices' for Google, Microsoft, Discord, Steam, Telegram (Settings \u003e Devices \u003e Terminate all), social media.",
-    "Crypto: move funds to a NEW wallet created on a clean device. Treat every seed phrase this PC has ever seen as burned.",
+    "Crypto: move funds to a NEW wallet created on a clean device. Treat every seed phrase this Mac has ever seen as burned.",
     "Turn on 2FA with an authenticator app (not SMS) for important accounts.",
-    "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.",
+    "Strongly consider erasing the Mac and reinstalling macOS (back up your documents, not your apps): stealers often drop more malware. At the least, remove anything you don't recognise from System Settings \u003e General \u003e Login Items.",
     "Look the DLL it ran up on VirusTotal from another device: https://www.virustotal.com/gui/file/4f1c0e5b2a9d8c7b6a5f4e3d2c1b0a99887766554433221100ffeeddccbbaa99"
   ],
   "todo": {
     "urgent": true,
     "steps": [
       {
-        "id": "c40987a191e4",
-        "text": "Keep this PC offline. Don't log in to anything from it until it's cleaned.",
+        "id": "fd5971e14ad9",
+        "text": "Keep this Mac offline. Don't log in to anything from it until it's cleaned.",
         "done": false
       },
       {
-        "id": "08316fe31a8b",
-        "text": "From another device (your phone), change your passwords: email first (it resets everything else), then banking, then anything saved in this PC's browsers.",
+        "id": "d4a7448893f3",
+        "text": "From another device (your phone), change your passwords: email first (it resets everything else), then banking, then anything saved in this Mac's browsers.",
         "done": false
       },
       {
@@ -119,8 +120,8 @@
         "done": false
       },
       {
-        "id": "3a9780dba099",
-        "text": "Crypto: move funds to a NEW wallet created on a clean device. Treat every seed phrase this PC has ever seen as burned.",
+        "id": "54f9bd898374",
+        "text": "Crypto: move funds to a NEW wallet created on a clean device. Treat every seed phrase this Mac has ever seen as burned.",
         "done": false
       },
       {
@@ -129,8 +130,8 @@
         "done": false
       },
       {
-        "id": "86b40bf45f38",
-        "text": "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.",
+        "id": "917616107532",
+        "text": "Strongly consider erasing the Mac and reinstalling macOS (back up your documents, not your apps): stealers often drop more malware. At the least, remove anything you don't recognise from System Settings \u003e General \u003e Login Items.",
         "done": false
       },
       {
@@ -227,7 +228,7 @@
         "key": "sent",
         "title": "What it sent over the network",
         "lines": [
-          "Nothing left this PC once it could have had your data: ABA's network record ran the whole time and saw no send by it or anything it started."
+          "Nothing left this Mac once it could have had your data: ABA's network record ran the whole time and saw no send by it or anything it started."
         ]
       },
       {
@@ -258,18 +259,19 @@
         "key": "program",
         "title": "The program",
         "lines": [
-          "Name: rundll32.exe (pid 6120)",
+          "Name: C:\\Windows\\System32\\rundll32.exe (pid 6120)",
           "File: C:\\Windows\\System32\\rundll32.exe",
-          "Signature: signed by Microsoft Windows (catalog)",
+          "Signature: signed by Microsoft Windows",
           "Fingerprint (SHA-256): b7d2a3cbe6e2b6bd8d6fc1e5f1bd5a8b2d4e04ba1a02e7c5b0b7d22d6f3f3a10",
           "Ran this DLL: C:\\Users\\sam\\AppData\\Local\\Temp\\scan 2\\helper.dll, function ScanFile (not signed)",
           "DLL fingerprint (SHA-256): 4f1c0e5b2a9d8c7b6a5f4e3d2c1b0a99887766554433221100ffeeddccbbaa99",
-          "Started by: explorer.exe → ecmds.exe (pid 4410) → rundll32.exe",
+          "Started by: explorer.exe → ecmds.exe (pid 4410) → C:\\Windows\\System32\\rundll32.exe",
           "Started by ecmds.exe, which is signed by ESET, spol. s r.o. (ESET, a security company). Security programs sometimes open files like this while they scan them. But a signed program can also be made to run someone else's code, so ABA didn't let it go for that: you decide.",
           "Other add-ons (DLLs) it had loaded, not Windows' own:",
           "  C:\\Users\\sam\\AppData\\Local\\Temp\\scan 2\\zlib1.dll  not signed  SHA-256 0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
           "  C:\\Program Files\\ESET\\ESET Security\\eamsi.dll  signed by ESET, spol. s r.o.",
           "  …and 1 more not listed",
+          "ABA couldn't finish listing what it had loaded (it took too long, or there was too much): this list may not be all of it.",
           "Command line: rundll32.exe \"C:\\Users\\sam\\AppData\\Local\\Temp\\scan 2\\helper.dll\",ScanFile C:\\Users\\sam\\Desktop\\passwords.txt",
           "Ran as: DESKTOP-7Q2\\sam"
         ]
