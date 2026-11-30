@@ -5,6 +5,7 @@ import { h, $, fill, day, ago, clamp, cap } from '../dom.js';
 import { tile, line, COLORS, alertIcon } from '../icons.js';
 import { enter, knob, button } from '../ui.js';
 import { kindIcon } from './netshield.js';
+import { reduced } from '../gfx.js';
 import { paint } from '../theme.js';
 import { createTouchChart } from './touchchart.js';
 import { t, tx, has, goT, goN, num as fmtNum } from '../i18n.js';
