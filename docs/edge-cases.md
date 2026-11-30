@@ -844,8 +844,10 @@ holds, and within a time limit (internal/safefile, service/filesafety_windows.go
 trusted, and two kinds of "couldn't" are kept apart (safefile.Unchecked):
 
 - **What the program caused itself** (it holds its file, a link or stream, another computer, a file it deleted or
-  made unreadable, a DLL padded past 512 MB that couldn't be checked in time) counts as no signature: such a DLL next
-  to a signed program is sideloading (critical), and such a program earns no pass anywhere.
+  made unreadable) counts as no signature: such a DLL next to a signed program is sideloading (critical), and such
+  a program earns no pass anywhere. A file bigger than 512 MB isn't checked before the alert (that means reading
+  all of it): a DLL that big next to a signed program is held against it; a program that big is "Unknown" but
+  never earns a pass or counts as the genuine app.
 - **What it didn't** (the check was slow, ABA had too many looks under way, the contents are in the cloud) is
   "Unknown": a slow check of an administrator's program in a folder only administrators can write to isn't frozen
   on the spot (the event log judges its read); a slow or busy check of a DLL next to a signed program is said in the

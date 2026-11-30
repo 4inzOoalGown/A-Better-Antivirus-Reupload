@@ -38,10 +38,12 @@ const (
 	// padded stealer can be gigabytes): no trust rule pinned to a hash
 	// matches it.
 	maxHash = 512 << 20
-	// bigDLL: a DLL at least this big whose signature couldn't be checked
-	// in time was made that big (no genuine one comes near): that's held
-	// against it, unlike a slow check of an ordinary one.
-	bigDLL   = 512 << 20
+	// maxVerify: a bigger file's signature isn't checked before the alert
+	// (that reads all of it: 1.5 GB took a second on a warm cache): it's
+	// Unknown (provenance.UncheckedBig), not unsigned. A DLL that big next
+	// to a signed program was padded to be (no genuine one comes near):
+	// that's held against it.
+	maxVerify = 512 << 20
 	factsFor = 2 * time.Minute // what's found is kept that long, per file state (safefile.Stamp.Key)
 	// sideLoadCheck: listing a program's DLLs and checking the ones from its
 	// own folder, all of it, before its verdict (it's frozen by then).
@@ -115,6 +117,9 @@ func (s *server) verifyWithin(p string, d time.Duration) (provenance.Result, saf
 	if skip != "" {
 		return safefile.Unchecked(skip), st
 	}
+	if st.Size > maxVerify {
+		return provenance.Result{Unknown: true, Unchecked: provenance.UncheckedBig, Error: "not checked: too big to check before the alert"}, st
+	}
 	f := cached(st)
 	if f != nil {
 		factsMu.Lock()
@@ -125,8 +130,6 @@ func (s *server) verifyWithin(p string, d time.Duration) (provenance.Result, saf
 		}
 		factsMu.Unlock()
 	}
-	// (However big it is: a signed program the size of a game is checked,
-	// within d; one that takes longer is Unknown, not unsigned.)
 	lf, skip := once("sig|"+st.Ident()+"|"+strings.ToLower(p), d, func() safefile.Facts { return safefile.Look(p, safefile.Options{NoHash: true}) })
 	switch {
 	case skip != "":
@@ -277,8 +280,8 @@ func judgeDLLs(files []string, complete bool, image string, until time.Time,
 		case r.Valid:
 		case !r.Unknown:
 			return f, dllWhy(r), ""
-		case r.Unchecked == provenance.UncheckedSlow && st.Size >= bigDLL:
-			return f, fmt.Sprintf("it's padded to %d MB, too big for its signature to be checked in time", st.Size>>20), ""
+		case r.Unchecked == provenance.UncheckedBig:
+			return f, fmt.Sprintf("it's padded to %d MB, too big to check before the alert", st.Size>>20), ""
 		default:
 			if len(unsures) < 3 {
 				unsures = append(unsures, "it couldn't check "+filepath.Base(f)+" ("+strings.TrimPrefix(r.Error, "not checked: ")+")")

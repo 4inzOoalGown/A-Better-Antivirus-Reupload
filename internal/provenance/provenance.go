@@ -40,6 +40,10 @@ const (
 	// it (some of them stuck): no reason to let it go, nor to hold the
 	// lack of an answer against it.
 	UncheckedBusy = "busy"
+	// UncheckedBig: too big to check before the alert (checking means
+	// reading all of it: a program padded to gigabytes isn't given the
+	// seconds that takes). Never a pass, never the genuine app.
+	UncheckedBig = "big"
 	// UncheckedCloud: its contents are in the cloud, not on this PC.
 	UncheckedCloud = "cloud"
 	// UncheckedUnsupported: this system can't look at it safely.
