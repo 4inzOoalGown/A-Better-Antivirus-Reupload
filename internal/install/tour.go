@@ -57,6 +57,8 @@ func tourWords(left []string) string {
 			if traps == 1 {
 				w = append(w, "") // filled in below
 			}
+		case tour.Undo:
+			w = append(w, "ransomware undo")
 		case tour.NetShield:
 			w = append(w, "NetShield")
 		case tour.Updates:

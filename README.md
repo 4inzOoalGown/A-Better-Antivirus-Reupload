@@ -67,6 +67,7 @@ Optional flags (first install only; an existing install keeps its settings):
 | `/AUTOUPDATE=0` | Don't update automatically (`1`, the default, does) |
 | `/CLIPPERS=1` | Detect clippers with the clipboard bait (`0` or not given: off) |
 | `/MINERS=1` | Detect hidden crypto miners with the miner trap (`0` or not given: off) |
+| `/UNDO=1` | Ransomware undo: keep shadow copies of the disk to restore files after a catch (`0` or not given: off) |
 | `/NETSHIELD=malware,ads` | Block sites with NetShield: lists separated by commas (`malware`, `ads`, `telemetry`, `adult`, `gambling`, `social`, `piracy`, `bypass`), or `default`, `all`, `off` (not given: off) |
 | `/PRESET=alert\|balanced\|strict` | Response preset (default `balanced`) |
 | `/LEARNING=3` | Days of learning mode; only changes something with `strict` (default `0`) |

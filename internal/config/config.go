@@ -262,7 +262,12 @@ type Config struct {
 // Version 5 added the miner trap, and setup started asking about it and the
 // clipboard bait: a re-run of setup asks installs from before once.
 // Version 6 added NetShield, which setup asks about the same way.
-const CurrentConfigVersion = 6
+// Version 7 added ransomware undo, which setup asks about the same way.
+const CurrentConfigVersion = 7
+
+// UndoAskedSince is the config version from which setup has asked about
+// ransomware undo.
+const UndoAskedSince = 7
 
 // NetShieldAskedSince is the config version from which setup has asked
 // about NetShield.
