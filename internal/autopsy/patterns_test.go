@@ -107,7 +107,7 @@ func TestWebhookTokenStopsWhereTheTokenDoes(t *testing.T) {
 	for in, want := range map[string]string{
 		"https://discord.com/api/webhooks/1180000000000000001/" + tok + "https://api.telegram.org/bot1": tok,
 		"https://discord.com/api/webhooks/1180000000000000001/" + tok + "cgocheck":                      tok,
-		"https://discord.com/api/webhooks/1180000000000000001/short-but-twenty-chars:x":                  "short-but-twenty-chars",
+		"https://discord.com/api/webhooks/1180000000000000001/short-but-twenty-chars:x":                 "short-but-twenty-chars",
 	} {
 		s := NewScanner()
 		s.Feed([]byte(" " + in + " "))
