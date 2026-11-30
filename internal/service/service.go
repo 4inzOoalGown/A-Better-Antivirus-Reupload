@@ -178,6 +178,7 @@ func (s *server) run(ctx context.Context, ctl <-chan svcctl.Signal) error {
 	})
 	s.rehold()
 	s.startActivity()
+	safefile.SetLog(s.log.Printf)
 	// Start listening for bait access BEFORE anything slow (the startup health
 	// check takes seconds): otherwise reads right after a restart or reconfigure
 	// were missed. The service only reports "running" once this is live.
@@ -444,7 +445,7 @@ func (s *server) Forensics(pid uint32, p *alerts.Process)  { engine.ProcessDetai
 func (s *server) CommandLine(pid uint32) string            { c, _ := procinfo.CommandLine(pid); return c }
 func (s *server) InjectedCode(pid uint32) (string, bool)   { return procinfo.InjectedCode(pid) }
 func (s *server) BlockProgram(path string) error           { return netguard.BlockProgram(path) }
-func (s *server) Isolate() error                           { return netguard.Isolate(s.selfExe) }
+func (s *server) Isolate() error                           { return s.isolate() }
 func (s *server) DisableAdapters() ([]string, error)       { return netguard.DisableAdapters() }
 func (s *server) Ancestors(pid uint32) []procinfo.Ancestor { return procinfo.Ancestors(pid, 6) }
 func (s *server) Siblings(pid uint32) []procinfo.Ancestor {
@@ -483,7 +484,7 @@ func (s *server) SaveAlert(a *alerts.Alert) error {
 	return err
 }
 
-func (s *server) SideLoaded(pid uint32, image string) (dll, unsure string) {
+func (s *server) SideLoaded(pid uint32, image string) (dll, why, unsure string) {
 	return s.sideLoaded(pid, image)
 }
 

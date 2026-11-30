@@ -1,8 +1,11 @@
 package safefile
 
 import (
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
 )
 
 func TestWords(t *testing.T) {
@@ -23,6 +26,74 @@ func TestWords(t *testing.T) {
 	}
 }
 
+// How a file is read, by its attributes and reparse tag: a cloud or ProjFS
+// placeholder whose contents are here is read as it is on disk; one whose
+// contents aren't is left alone; `attrib +O` (OFFLINE) is just a mark.
+func TestContents(t *testing.T) {
+	const (
+		offline = 0x1000
+		onOpen  = 0x40000
+		onData  = 0x400000
+		archive = 0x20
+	)
+	for _, c := range []struct {
+		name     string
+		attrs    uint32
+		tag      uint32
+		skip     string
+		filtered bool
+	}{
+		{"plain", archive, 0, "", false},
+		{"attrib +O", archive | offline, 0, "", false},
+		{"in-sync OneDrive file", archive | attrReparse, 0x9000001A, "", false},
+		{"in-sync OneDrive file (CLOUD_3)", archive | attrReparse, 0x9000301A, "", false},
+		{"online-only OneDrive file", archive | offline | onData | attrReparse, 0x9000001A, SkipCloud, false},
+		{"partly here", attrReparse | onData, 0x9000601A, SkipCloud, false},
+		{"ProjFS hydrated", attrReparse, projfsTag, "", false},
+		{"ProjFS virtual", attrReparse | onData, projfsTag, SkipCloud, false},
+		{"recall without a tag", onOpen, 0, SkipCloud, false},
+		{"symbolic link", attrReparse, 0xA000000C, SkipLink, false},
+		{"junction", attrReparse, 0xA0000003, SkipLink, false},
+		{"reparse point of no known tag", attrReparse, 0, SkipLink, false},
+		{"WOF", attrReparse, 0x80000017, "", true},
+		{"dedup", attrReparse, 0x80000013, "", true},
+		{"folder", attrDirectory, 0, SkipNotFile, false},
+	} {
+		if skip, filtered := contents(c.attrs, c.tag); skip != c.skip || filtered != c.filtered {
+			t.Errorf("%s: contents = %q, %v; want %q, %v", c.name, skip, filtered, c.skip, c.filtered)
+		}
+	}
+}
+
+// A skipped look's signature: Unknown only for what the program can't
+// cause itself; anything it can is taken as no signature.
+func TestUnchecked(t *testing.T) {
+	for skip, why := range map[string]string{
+		SkipSlow: provenance.UncheckedSlow, SkipBusy: provenance.UncheckedBusy, SkipCloud: provenance.UncheckedCloud,
+		SkipOldWin: provenance.UncheckedUnsupported,
+		SkipHeld:   "", SkipLink: "", SkipStream: "", SkipGone: "", SkipFailed: "", SkipNotFile: "", SkipRemote: "", SkipNoDrive: "", "": "",
+	} {
+		r := Unchecked(skip)
+		if r.Valid || r.Signed || r.Unknown != (why != "") || r.Unchecked != why || !strings.HasPrefix(r.Error, "not checked: ") {
+			t.Errorf("Unchecked(%q) = %+v", skip, r)
+		}
+	}
+}
+
+func TestStampKey(t *testing.T) {
+	s := Stamp{ID: "a", Size: 1, Changed: 2}
+	if s.Key() != "" || s.Ident() == "" {
+		t.Error("a file with no change journal kept")
+	}
+	s.USN = 9
+	if s.Key() == "" || s.Key() == (Stamp{ID: "a", Size: 1, Changed: 2, USN: 10}).Key() {
+		t.Error("USN not in the key")
+	}
+	if (Stamp{}).Ident() != "" {
+		t.Error("no file, but an identity")
+	}
+}
+
 // Calls given up on are capped: past MaxInFlight, a new one is refused at
 // once instead of piling up threads.
 func TestBoundedCap(t *testing.T) {
@@ -33,8 +104,18 @@ func TestBoundedCap(t *testing.T) {
 		}
 	}
 	start := time.Now()
+	logged := make(chan string, 4)
+	SetLog(func(f string, a ...any) { logged <- f })
+	defer SetLog(nil)
+	loggedAt.Store(0)
+	if _, why := BoundedWhy(time.Second, func() int { return 1 }); why != SkipBusy {
+		t.Fatal("past the cap, a call ran")
+	}
 	if _, ok := Bounded(time.Second, func() int { return 1 }); ok {
 		t.Fatal("past the cap, a call ran")
+	}
+	if len(logged) != 1 {
+		t.Errorf("cap hit logged %d times, want once", len(logged))
 	}
 	if time.Since(start) > 100*time.Millisecond {
 		t.Fatal("past the cap, a call waited")

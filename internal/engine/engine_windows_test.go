@@ -44,6 +44,7 @@ type fakeOps struct {
 	hashes            map[string]string
 	cmdlines          map[uint32]string
 	injected          map[uint32]string
+	injectNote        map[uint32]string // InjectedCode's detail with found false
 	elevated          map[uint32]bool
 	gone              map[uint32]bool // exited: no session, no create time
 	slowSig           time.Duration   // Verify takes this long (signature checks can be slow)
@@ -53,6 +54,7 @@ type fakeOps struct {
 	running           map[string][]uint32            // image -> pids running it
 	sideDLL           map[uint32]string
 	sideUnsure        map[uint32]string
+	sideWhy           map[uint32]string
 	// autopsy (if set) is what Autopsy returns; cases and told record the
 	// autopsies asked for and the ones notified.
 	autopsy *alerts.Autopsy
@@ -73,8 +75,8 @@ type fakeOps struct {
 
 func newFake() *fakeOps {
 	return &fakeOps{images: map[uint32]string{}, sigs: map[string]provenance.Result{}, saved: map[string]*alerts.Alert{}, state: config.NewState(),
-		hashes: map[string]string{}, cmdlines: map[uint32]string{}, injected: map[uint32]string{}, elevated: map[uint32]bool{}, gone: map[uint32]bool{},
-		parents: map[uint32][]procinfo.Ancestor{}, running: map[string][]uint32{}, sideDLL: map[uint32]string{}, sideUnsure: map[uint32]string{},
+		hashes: map[string]string{}, cmdlines: map[uint32]string{}, injected: map[uint32]string{}, injectNote: map[uint32]string{}, elevated: map[uint32]bool{}, gone: map[uint32]bool{},
+		parents: map[uint32][]procinfo.Ancestor{}, running: map[string][]uint32{}, sideDLL: map[uint32]string{}, sideUnsure: map[uint32]string{}, sideWhy: map[uint32]string{},
 		browsers: map[uint32]*procinfo.BrowserInstance{}, visible: map[uint32]bool{}}
 }
 
@@ -141,17 +143,22 @@ func (f *fakeOps) SaveAlert(a *alerts.Alert) error {
 	f.saved[a.ID] = a
 	return nil
 }
-func (f *fakeOps) NotifyDesktop(a *alerts.Alert)          { f.desktop = append(f.desktop, a.ID) }
-func (f *fakeOps) NotifyPhone(a *alerts.Alert)            { f.phone = append(f.phone, a.ID) }
-func (f *fakeOps) RetireDecoy(id, why string)             { f.retired = append(f.retired, id) }
-func (f *fakeOps) PendingTest() *TestRequest              { return f.test }
-func (f *fakeOps) ClearTest()                             { f.test = nil }
-func (f *fakeOps) UserSession(pid uint32) bool            { return !f.gone[pid] }
-func (f *fakeOps) Elevated(pid uint32) bool               { return pid == 777 || f.elevated[pid] }
-func (f *fakeOps) Hash(img string) string                 { return f.hashes[img] }
-func (f *fakeOps) CommandLine(pid uint32) string          { return f.cmdlines[pid] }
-func (f *fakeOps) InjectedCode(pid uint32) (string, bool) { d, ok := f.injected[pid]; return d, ok }
-func (f *fakeOps) IsSelf(img string) bool                 { return strings.HasSuffix(strings.ToLower(img), `\aba.exe`) }
+func (f *fakeOps) NotifyDesktop(a *alerts.Alert) { f.desktop = append(f.desktop, a.ID) }
+func (f *fakeOps) NotifyPhone(a *alerts.Alert)   { f.phone = append(f.phone, a.ID) }
+func (f *fakeOps) RetireDecoy(id, why string)    { f.retired = append(f.retired, id) }
+func (f *fakeOps) PendingTest() *TestRequest     { return f.test }
+func (f *fakeOps) ClearTest()                    { f.test = nil }
+func (f *fakeOps) UserSession(pid uint32) bool   { return !f.gone[pid] }
+func (f *fakeOps) Elevated(pid uint32) bool      { return pid == 777 || f.elevated[pid] }
+func (f *fakeOps) Hash(img string) string        { return f.hashes[img] }
+func (f *fakeOps) CommandLine(pid uint32) string { return f.cmdlines[pid] }
+func (f *fakeOps) InjectedCode(pid uint32) (string, bool) {
+	if d, ok := f.injected[pid]; ok {
+		return d, true
+	}
+	return f.injectNote[pid], false
+}
+func (f *fakeOps) IsSelf(img string) bool { return strings.HasSuffix(strings.ToLower(img), `\aba.exe`) }
 func (f *fakeOps) Logf(format string, a ...any) {
 	if f.logf != nil {
 		f.logf(format, a...)
@@ -161,11 +168,18 @@ func (f *fakeOps) Hold(pids []uint32)                       { f.held = append(f.
 func (f *fakeOps) Ancestors(pid uint32) []procinfo.Ancestor { return f.parents[pid] }
 func (f *fakeOps) Siblings(pid uint32) []procinfo.Ancestor  { return f.siblings[pid] }
 func (f *fakeOps) RunningImage(path string) []uint32        { return f.running[path] }
-func (f *fakeOps) SideLoaded(pid uint32, _ string) (string, string) {
+func (f *fakeOps) SideLoaded(pid uint32, _ string) (string, string, string) {
 	if u, ok := f.sideUnsure[pid]; ok {
-		return f.sideDLL[pid], u
+		return "", "", u
 	}
-	return f.sideDLL[pid], ""
+	if f.sideDLL[pid] == "" {
+		return "", "", ""
+	}
+	why := f.sideWhy[pid]
+	if why == "" {
+		why = "it isn't signed"
+	}
+	return f.sideDLL[pid], why, ""
 }
 func (f *fakeOps) SuspendMore(root uint32, already []uint32) []uint32 {
 	for _, p := range already {
@@ -1087,6 +1101,14 @@ func TestInjectedWindowsProgramIsCritical(t *testing.T) {
 	e2.HandleAccess(ev(1300, np, discordBait, 1))
 	if a := only(f2); a == nil || a.Tier != config.TierCritical {
 		t.Fatalf("trusted but injected: %+v", a)
+	}
+	// A look that ran out of time (a busy PC) is only said.
+	e3, f3 := setup("balanced")
+	f3.sigs[np] = f.sigs[np]
+	f3.injectNote[1400] = "ABA ran out of time looking through its memory for code that isn't from a file"
+	e3.HandleAccess(ev(1400, np, desktopBait, 1))
+	if a := only(f3); a == nil || a.Tier != config.TierWarn || len(f3.state.Frozen) != 0 || !strings.Contains(strings.Join(a.Verdict.Reasons, "; "), "ran out of time") {
+		t.Fatalf("a slow look: %+v", a)
 	}
 }
 

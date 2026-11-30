@@ -297,3 +297,53 @@ func TestLinkTag(t *testing.T) {
 		}
 	}
 }
+
+// A file rewritten in place, the same size, its change time put back (its
+// owner can do that): its Stamp still differs, by its USN.
+func TestStampSeesARewrite(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "app.exe")
+	write(t, p, "MZ first")
+	before, skip := Stat(p)
+	if skip != "" {
+		t.Fatal(skip)
+	}
+	if before.USN == 0 {
+		t.Skip("this drive keeps no change journal: nothing is kept for its files (Stamp.Key is empty)")
+	}
+	if before.Key() == "" {
+		t.Fatal("no key with a USN")
+	}
+	h, err := windows.CreateFile(windows.StringToUTF16Ptr(p), windows.GENERIC_WRITE|windows.FILE_WRITE_ATTRIBUTES, 7, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n uint32
+	if err := windows.WriteFile(h, []byte("MZ other"), &n, nil); err != nil {
+		t.Fatal(err)
+	}
+	windows.FlushFileBuffers(h)
+	b := struct {
+		Creation, LastAccess, LastWrite, Change int64
+		Attributes                              uint32
+		_                                       uint32
+	}{Change: before.Changed, LastWrite: before.Changed}
+	err = windows.SetFileInformationByHandle(h, windows.FileBasicInfo, (*byte)(unsafe.Pointer(&b)), uint32(unsafe.Sizeof(b)))
+	windows.CloseHandle(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, _ := Stat(p)
+	t.Logf("before %+v\nafter  %+v", before, after)
+	if after.Changed != before.Changed {
+		t.Logf("(this Windows didn't let the change time be put back)")
+	}
+	if after.Size != before.Size || after.ID != before.ID {
+		t.Fatalf("not the same file and size: %+v %+v", before, after)
+	}
+	if after.Key() == before.Key() {
+		t.Fatal("a rewritten file has the same key")
+	}
+	if f := Look(p, Options{MaxHash: 1 << 20}); f.Stamp() != after {
+		t.Errorf("Look's stamp %+v, Stat's %+v", f.Stamp(), after)
+	}
+}

@@ -21,9 +21,29 @@ type Result struct {
 	Signer  string `json:"signer,omitempty"`  // who: the publisher's display name
 	Catalog bool   `json:"catalog,omitempty"` // Windows: signed through a system catalog, not in the file
 	Error   string `json:"error,omitempty"`
-	// Unknown: it couldn't be checked (in time, or safely): not vouched
-	// for, but no sign it isn't either.
+	// Unknown: it couldn't be checked, for a reason the program itself
+	// had no hand in (Unchecked says which): not vouched for, but no sign
+	// it isn't either. A file the program kept ABA from checking (holding
+	// it, a link, a stream, a file it deleted or made unreadable) isn't
+	// Unknown: that's taken as no signature at all (Error says why).
 	Unknown bool `json:"unknown,omitempty"`
+	// Unchecked is why it's Unknown (one of the Unchecked* words).
+	Unchecked string `json:"unchecked,omitempty"`
 }
+
+// Why a file's signature is Unknown.
+const (
+	// UncheckedSlow: checking it took too long (a slow or busy disk, a
+	// cold cache, a very big file).
+	UncheckedSlow = "slow"
+	// UncheckedBusy: ABA had too many other files under way to look at
+	// it (some of them stuck): no reason to let it go, nor to hold the
+	// lack of an answer against it.
+	UncheckedBusy = "busy"
+	// UncheckedCloud: its contents are in the cloud, not on this PC.
+	UncheckedCloud = "cloud"
+	// UncheckedUnsupported: this system can't look at it safely.
+	UncheckedUnsupported = "unsupported"
+)
 
 func (r Result) String() string { return describe(r) }

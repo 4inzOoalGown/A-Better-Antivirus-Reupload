@@ -29,6 +29,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/recorder"
+	"github.com/vulnix0x4/a-better-antivirus/internal/netguard"
 	"github.com/vulnix0x4/a-better-antivirus/internal/safefile"
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
 	"github.com/vulnix0x4/a-better-antivirus/internal/winsec"
@@ -241,6 +242,11 @@ func (s *server) resolve(oa *detect.Access) bool { return s.lateAlias(oa) }
 // startWatching starts listening to the Security log for bait accesses and
 // hands them to the service's workers. (The oplock guards are armed by guard.)
 func (s *server) startWatching(ctx context.Context) {
+	// ABA's own name for the firewall, learnt now, not when cutting the
+	// network (see netguard.PrepareSelf).
+	if err := netguard.PrepareSelf(s.selfExe); err != nil {
+		s.log.Printf("ABA's own firewall name (for its alerts to get out of an isolated PC): %v (asked again when isolating)", err)
+	}
 	events := make(chan string, 1024)
 	go s.subscribeLoop(ctx, events)
 	go func() {
@@ -556,13 +562,15 @@ func (s *server) baitFor(path string) (bait string, gone bool) {
 		return "", false
 	}
 	// (The path is whatever the opener named: its identity is asked the
-	// safe way, through no link and nothing on another computer.)
-	id, _, _, skip := safefile.Stat(path)
+	// safe way, through no link and nothing on another computer, and not
+	// for long: this runs on the event loop.)
+	st, skip := statWithin(path, baitStatWait)
+	id := st.ID
 	switch {
 	case skip == safefile.SkipGone:
 		return "", true
 	case skip != "":
-		return "", false // (reached through a link, held, not local: not taken for a bait)
+		return "", false // (reached through a link, held, not local, too slow: not taken for a bait)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -790,3 +798,13 @@ func detach(cmd *exec.Cmd) {
 
 // watchHealth: detectionHealth already said whether the baits are watched.
 func (s *server) watchHealth(add func(name string, ok bool, detail string)) {}
+
+// isolate cuts the PC off (netguard.Isolate), saying so when ABA's own
+// alerts couldn't be let out.
+func (s *server) isolate() error {
+	err := netguard.Isolate(s.selfExe)
+	if e := netguard.SelfPermitted(); err == nil && e != nil {
+		s.log.Printf("isolated, but without ABA's own exception (%v): its phone alerts can't get out until the network is back", e)
+	}
+	return err
+}

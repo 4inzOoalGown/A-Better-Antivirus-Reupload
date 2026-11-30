@@ -69,7 +69,10 @@ func (s *server) hashFile(image string) string {
 
 func (s *server) verifyFile(p string) provenance.Result { return provenance.Verify(p) }
 
-func (s *server) sideLoaded(pid uint32, image string) (dll, unsure string) {
+func (s *server) sideLoaded(pid uint32, image string) (dll, why, unsure string) {
 	d, _ := procinfo.SideLoaded(pid, image, func(p string) bool { return provenance.Verify(p).Valid })
-	return d, ""
+	if d != "" {
+		why = "nothing vouches for it"
+	}
+	return d, why, ""
 }

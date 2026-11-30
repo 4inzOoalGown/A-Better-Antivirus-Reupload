@@ -2,6 +2,7 @@ package safefile
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"os"
@@ -120,11 +121,6 @@ func zoneOf(h windows.Handle) []byte {
 	return buf[:n]
 }
 
-// linkTag reports whether a reparse tag makes a link: its name-surrogate
-// bit (junctions, symbolic links, mount points). Others (a WOF-compressed
-// file, a deduplicated one) are a filter serving the file's contents.
-func linkTag(tag uint32) bool { return tag&0x20000000 != 0 }
-
 // open opens path for its attributes: the first step of a look. filtered:
 // the file is a reparse point that isn't a link (WOF, dedup): read it
 // through its filter (readHandle).
@@ -139,7 +135,8 @@ func openF(path string) (h windows.Handle, fi windows.ByHandleFileInformation, s
 
 // openFor is openF; attrsOnly: only the file's attributes will be asked
 // for, so a cloud file that isn't on this PC is fine (asking for its
-// attributes doesn't download it).
+// attributes doesn't download it). A cloud file that is on this PC (an
+// in-sync OneDrive file) is read like any (see contents).
 func openFor(path string, attrsOnly bool) (h windows.Handle, fi windows.ByHandleFileInformation, skip string, missing, filtered bool) {
 	root, rest, ok := split(path)
 	if !ok {
@@ -186,20 +183,15 @@ func openFor(path string, attrsOnly bool) (h windows.Handle, fi windows.ByHandle
 	if fi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
 		tag = tagOf(h)
 	}
+	skip, filtered = contents(fi.FileAttributes, tag)
 	switch {
-	case attrsOnly && (fi.FileAttributes&cloudAttrs != 0 || cloudTag(tag)):
+	case skip == SkipCloud && attrsOnly:
 		return h, fi, "", false, false
-	case fi.FileAttributes&cloudAttrs != 0 || cloudTag(tag):
+	case skip != "":
 		windows.CloseHandle(h)
-		return 0, fi, SkipCloud, false, false
-	case fi.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0:
-		windows.CloseHandle(h)
-		return 0, fi, SkipNotFile, false, false
-	case fi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 && (tag == 0 || linkTag(tag)):
-		windows.CloseHandle(h)
-		return 0, fi, SkipLink, false, false
+		return 0, fi, skip, false, false
 	}
-	return h, fi, "", false, tag != 0
+	return h, fi, "", false, filtered
 }
 
 // readHandle opens the file open as h again, for reading, through no name
@@ -248,7 +240,7 @@ func walkOpen(root windows.Handle, rest string) (h windows.Handle, skip string, 
 		if err != nil {
 			return 0, "", err
 		}
-		if tag := tagOf(next); tag != 0 && !cloudTag(tag) && linkTag(tag) {
+		if tag := tagOf(next); tag != 0 && !placeholderTag(tag) && linkTag(tag) {
 			windows.CloseHandle(next)
 			return 0, SkipLink, nil
 		}
@@ -342,7 +334,7 @@ func Look(path string, o Options) Facts {
 		return Facts{Skip: skip, Missing: missing}
 	}
 	defer windows.CloseHandle(h)
-	f := Facts{ID: idOfHandle(h, fi), Size: int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow)}
+	f := Facts{ID: idOfHandle(h, fi), Size: int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow), Changed: changeTime(h, fi), USN: usnOf(h)}
 	if o.Bait != nil {
 		if b := o.Bait(f.ID); b != "" {
 			f.Bait = b // never read
@@ -412,22 +404,45 @@ func Look(path string, o Options) Facts {
 	return f
 }
 
-// Stat is a file's identity, size and last write time (for caching what's
-// found about it), reached without following a link; skip says why not.
-func Stat(path string) (id string, size int64, changed int64, skip string) {
+// Stat is a file's Stamp (for keeping what's found about it), reached
+// without following a link (attributes only); skip says why not.
+func Stat(path string) (st Stamp, skip string) {
 	h, fi, skip, missing, _ := openFor(path, true)
 	if h == 0 {
 		if missing && skip == "" {
 			skip = SkipGone
 		}
-		return "", 0, 0, skip
+		return Stamp{}, skip
 	}
 	defer windows.CloseHandle(h)
-	return idOfHandle(h, fi), int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow), changeTime(h, fi), ""
+	return Stamp{ID: idOfHandle(h, fi), Size: int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow), Changed: changeTime(h, fi), USN: usnOf(h)}, ""
+}
+
+// usnOf is the update sequence number of the file open as h
+// (FSCTL_READ_FILE_USN_DATA; 0: none, the drive keeps no change journal).
+func usnOf(h windows.Handle) int64 {
+	const fsctlReadFileUsnData = 0x000900eb
+	in := [2]uint16{2, 3} // READ_FILE_USN_DATA: USN_RECORD_V2 or V3
+	var out [1024]byte    // a record and a name of at most 255 characters
+	var n uint32
+	if windows.DeviceIoControl(h, fsctlReadFileUsnData, (*byte)(unsafe.Pointer(&in[0])), 4, &out[0], uint32(len(out)), &n, nil) != nil || n < 32 {
+		return 0
+	}
+	switch binary.LittleEndian.Uint16(out[4:]) {
+	case 2: // 64-bit file references
+		return int64(binary.LittleEndian.Uint64(out[24:]))
+	case 3: // 128-bit ones
+		if n >= 48 {
+			return int64(binary.LittleEndian.Uint64(out[40:]))
+		}
+	}
+	return 0
 }
 
 // changeTime is when the file last changed in any way (FILE_BASIC_INFO's
-// ChangeTime): unlike its last-write time, nobody can set it back.
+// ChangeTime). Its owner can set it back (SetFileInformationByHandle), so
+// it's never enough on its own to tell a file hasn't changed: Stamp has
+// the change journal's USN for that.
 func changeTime(h windows.Handle, fi windows.ByHandleFileInformation) int64 {
 	var b struct {
 		Creation, LastAccess, LastWrite, Change int64
@@ -488,15 +503,17 @@ func FinalPath(path string) (string, error) {
 	}
 }
 
-// Signature checks path's signature the safe way within d (Unknown when
-// it couldn't be: held, behind a link, too slow).
+// Signature checks path's signature the safe way within d (see Unchecked
+// for what it is when it couldn't be).
 func Signature(path string, d time.Duration) provenance.Result {
-	f, ok := Bounded(d, func() Facts { return Look(path, Options{NoHash: true}) })
+	f, skip := BoundedWhy(d, func() Facts { return Look(path, Options{NoHash: true}) })
 	switch {
-	case !ok:
-		return provenance.Result{Unknown: true, Error: "not checked: checking it took too long"}
+	case skip != "":
+		return Unchecked(skip)
+	case f.Missing:
+		return Unchecked(SkipGone)
 	case f.Signature == nil:
-		return provenance.Result{Unknown: true, Error: "not checked: " + f.Skip}
+		return Unchecked(f.Skip)
 	}
 	return *f.Signature
 }

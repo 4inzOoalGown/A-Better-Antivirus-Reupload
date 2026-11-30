@@ -708,3 +708,5 @@ func (s *server) firstNotice(k holdKey) bool {
 	s.noticed[k] = time.Now()
 	return true
 }
+
+func (s *server) isolate() error { return netguard.Isolate(s.selfExe) }
