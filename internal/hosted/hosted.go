@@ -754,3 +754,8 @@ func Host(image string) bool {
 	}
 	return false
 }
+
+// Absolute reports whether p is a full path on a drive ("C:\…").
+func Absolute(p string) bool {
+	return len(p) >= 3 && p[1] == ':' && p[2] == '\\' && isLetter(p[0])
+}

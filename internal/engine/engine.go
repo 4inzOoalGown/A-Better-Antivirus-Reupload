@@ -1570,7 +1570,7 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		} else {
 			go e.autopsy(a, c, kill...)
 		}
-	} else if !test && a.Process != nil && a.Process.Hosted != nil {
+	} else if !test && a.Process != nil && (a.Process.Hosted != nil || droppedScript(a.Process) != "") {
 		// No autopsy (nothing frozen): what a host program ran is on disk
 		// all the same.
 		go func() {
@@ -2438,20 +2438,27 @@ func ProcessDetails(pid uint32, p *alerts.Process) {
 }
 
 // originCandidates are the files whose download mark says where this came
-// from: the script a runtime runs, the program itself, then what started it
-// (a downloaded installer that unpacked the stealer into Temp).
+// from, before the alert: the program itself, then what started it (a
+// downloaded installer that unpacked the stealer into Temp), files Windows
+// named. The script a runtime runs comes from its command line, which the
+// program chose: that one's mark is read after the alert, safely (see
+// droppedScript and Engine.look).
 func originCandidates(p *alerts.Process) []string {
-	var files []string
-	if classify.ScriptHost(p.Image) {
-		if s, _ := classify.DroppedScript(p.CommandLine); s != "" {
-			files = append(files, s)
-		}
-	}
-	files = append(files, p.Image)
+	files := []string{p.Image}
 	for _, par := range p.Parents {
 		if !par.Exited && par.Image != "" {
 			files = append(files, par.Image)
 		}
 	}
 	return files
+}
+
+// droppedScript is the script a script host or runtime runs from a folder
+// downloads land in ("" none), as its command line names it.
+func droppedScript(p *alerts.Process) string {
+	if p == nil || !classify.ScriptHost(p.Image) {
+		return ""
+	}
+	s, _ := classify.DroppedScript(p.CommandLine)
+	return s
 }

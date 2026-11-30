@@ -204,3 +204,24 @@ func TestModulesCapped(t *testing.T) {
 		t.Fatalf("modules %d, more %d", len(a.Process.Modules), a.Process.ModulesMore)
 	}
 }
+
+// A payload the search didn't find because a link is in the way is reported
+// as reached through a link, not as gone.
+func TestHostProgramPayloadThroughALink(t *testing.T) {
+	e, f := setup("balanced")
+	f.images[100] = rundll32
+	f.sigs[rundll32] = provenance.Result{Signed: true, Valid: true, Signer: "Microsoft Windows"}
+	p := `C:\Users\bob\Downloads\j\x.dll`
+	f.forensics = func(pid uint32, pr *alerts.Process) {
+		pr.Hosted = &alerts.Hosted{Kind: "dll", Path: p, Entry: "S", Unchecked: true}
+	}
+	f.resolve = func(image, cmd, cwd, sid string) *hosted.Target {
+		return &hosted.Target{Kind: "dll", Path: p, Entry: "S", Missing: true}
+	}
+	f.examine = func(path string, o safefile.Options) safefile.Facts { return safefile.Facts{Skip: safefile.SkipLink} }
+	e.HandleAccess(ev(100, rundll32, desktopBait, 1))
+	a := savedWhere(t, f, func(a *alerts.Alert) bool { return a.Process.Hosted != nil && !a.Process.Hosted.Unchecked })
+	if h := a.Process.Hosted; h.Missing || h.Skip != safefile.SkipLink || !strings.Contains(h.Line(nil), "through a link") {
+		t.Fatalf("hosted = %+v, line %q", h, h.Line(nil))
+	}
+}
