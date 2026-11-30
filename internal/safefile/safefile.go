@@ -20,7 +20,6 @@
 package safefile
 
 import (
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -50,25 +49,6 @@ type Options struct {
 	Deadline time.Time // stop reading then (zero: no deadline)
 	// Bait names the bait a file ID is ("" none). May be nil.
 	Bait func(id string) string
-	// ScratchDir is a folder only ABA can write to, for the copy of a script
-	// whose signature is checked (see scriptType). "": scripts' signatures
-	// aren't checked.
-	ScratchDir string
-}
-
-// maxScript: a bigger script's signature isn't checked.
-const maxScript = 8 << 20
-
-// scriptType reports whether Windows checks a file of this kind's
-// signature by reading it again by its name (PowerShell, Windows Script
-// Host and installer files: their signature checkers don't take the
-// handle). Such a file is checked from ABA's own copy of what was read.
-func scriptType(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".ps1", ".psm1", ".psd1", ".ps1xml", ".psc1", ".cdxml", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".msi", ".msp":
-		return true
-	}
-	return false
 }
 
 // Words for Facts.Skip.

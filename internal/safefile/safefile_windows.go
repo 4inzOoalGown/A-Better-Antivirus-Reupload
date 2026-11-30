@@ -4,8 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 	"unsafe"
@@ -269,8 +267,6 @@ func Look(path string, o Options) Facts {
 	sum := sha256.New()
 	buf := make([]byte, 1<<20)
 	var total int64
-	script := scriptType(path)
-	var kept []byte // a script's bytes, for checking its signature from a copy
 	for {
 		if !o.Deadline.IsZero() && time.Now().After(o.Deadline) {
 			f.Skip = SkipSlow
@@ -281,9 +277,6 @@ func Look(path string, o Options) Facts {
 		if n > 0 {
 			sum.Write(buf[:n])
 			total += int64(n)
-			if script && total <= maxScript {
-				kept = append(kept, buf[:n]...)
-			}
 		}
 		if err != nil && err != windows.ERROR_HANDLE_EOF {
 			f.Skip = SkipFailed
@@ -298,40 +291,11 @@ func Look(path string, o Options) Facts {
 		}
 	}
 	f.SHA256 = hex.EncodeToString(sum.Sum(nil))
-	switch {
-	case script:
-		// Its checker would open it again by name (which could lead
-		// anywhere by now): check ABA's own copy of the bytes just read.
-		if total <= maxScript && o.ScratchDir != "" {
-			if sig, ok := verifyCopy(o.ScratchDir, filepath.Ext(path), kept); ok {
-				f.Signature = &sig
-			}
-		}
-	default:
-		if _, err := windows.Seek(rh, 0, 0); err == nil {
-			sig := provenance.VerifyHandle(path, rh)
-			f.Signature = &sig
-		}
+	// (Windows' checkers read through the handle, scripts' too: see
+	// TestVerifyHandleByName.)
+	if _, err := windows.Seek(rh, 0, 0); err == nil {
+		sig := provenance.VerifyHandle(path, rh)
+		f.Signature = &sig
 	}
 	return f
-}
-
-// verifyCopy writes data to a new file in dir (ABA's own, which only it
-// can write to) with the extension ext, checks its signature there, and
-// deletes it.
-func verifyCopy(dir, ext string, data []byte) (provenance.Result, bool) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return provenance.Result{}, false
-	}
-	tf, err := os.CreateTemp(dir, "verify-*"+strings.ToLower(ext))
-	if err != nil {
-		return provenance.Result{}, false
-	}
-	name := tf.Name()
-	defer os.Remove(name)
-	_, werr := tf.Write(data)
-	if cerr := tf.Close(); werr != nil || cerr != nil {
-		return provenance.Result{}, false
-	}
-	return provenance.VerifyUncached(name), true
 }
