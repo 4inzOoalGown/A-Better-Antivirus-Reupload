@@ -59,6 +59,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/sysenv"
 	"github.com/vulnix0x4/a-better-antivirus/internal/tour"
+	"github.com/vulnix0x4/a-better-antivirus/internal/whatsnew"
 )
 
 var version = "dev"
@@ -395,17 +396,29 @@ type Info struct {
 	// Tour is what the install left for the tour to ask (package tour's
 	// items), until it's finished (SetupDone). Home nudges while there is.
 	Tour []string `json:"tour"`
+	// WhatsNew is the "What's new" card's items (package whatsnew): what
+	// an update brought that this PC hasn't been shown. Never with the
+	// welcome tour. WhatsNewSeen says they were shown.
+	WhatsNew []whatsnew.Item `json:"whatsNew"`
 }
 
 func (p *API) Info() Info {
 	a := p.a
 	a.guard.wait(15 * time.Second)
 	in := Info{Mode: a.mode, Elevated: a.elevated, Version: a.version, Alert: a.alert,
-		Runtime: filepath.Base(a.runtimeDir), Guard: a.guard.status(), Selftest: a.selftest, Probe: a.probe, Tour: []string{}}
+		Runtime: filepath.Base(a.runtimeDir), Guard: a.guard.status(), Selftest: a.selftest, Probe: a.probe, Tour: []string{},
+		WhatsNew: []whatsnew.Item{}}
 	if a.mode == "full" && !a.selftest && !a.probe {
 		if left := tour.Left(); len(left) > 0 {
 			in.Tour, in.Welcome = left, !welcomed()
 		}
+		var ns *whatsnew.NetShieldFacts
+		if s, err := p.source(); err == nil {
+			if st := s.Settings(); st != nil {
+				ns = st.NetShield.WhatsNewFacts()
+			}
+		}
+		in.WhatsNew = whatsnew.Card(a.version, in.Welcome, ns)
 	}
 	return in
 }

@@ -48,7 +48,29 @@ type State struct {
 	// to someone else on purpose. Empty on installs from before it was kept
 	// (see install.Person).
 	Protected string `json:"protected,omitempty"`
+	// AppNews is the one notification after an update brought the desktop
+	// app to a PC that didn't have it: AppNewsOwed (since AppNewsSince)
+	// until the service has shown it (AppNewsSent), or it's no longer worth
+	// showing (AppNewsDropped: an install was run by hand, the app was left
+	// out, or it couldn't run for two weeks).
+	AppNews      string    `json:"appNews,omitempty"`
+	AppNewsSince time.Time `json:"appNewsSince,omitempty"`
+	// AppRefreshed is the version the service last refreshed ABA's entries
+	// for (Installed apps, Start menu, the notifications' name): an update
+	// by hand from v0.10.x ran the old version's code, which knew none of
+	// the new ones.
+	AppRefreshed string `json:"appRefreshed,omitempty"`
+	// WhatsNewBase: a first install of this version couldn't write the
+	// "What's new" list (whatsnew.MarkFresh); the service tries again.
+	WhatsNewBase string `json:"whatsNewBase,omitempty"`
 }
+
+// State.AppNews.
+const (
+	AppNewsOwed    = "owed"
+	AppNewsSent    = "sent"
+	AppNewsDropped = "dropped"
+)
 
 // UpdateStatus records what the auto-updater last did.
 type UpdateStatus struct {

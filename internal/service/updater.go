@@ -19,7 +19,21 @@ func (s *server) updateLoop(ctx context.Context) {
 	// The desktop app of this version, on a PC that doesn't have it yet
 	// (updated by a version from before the app): whether or not automatic
 	// updates are on, like the list of mining pools.
-	go s.safe("desktop app", func() { update.KeepApp(ctx, Version, s.log.Printf) })
+	go s.safe("desktop app", func() {
+		update.KeepApp(ctx, Version, s.log.Printf, func() { s.safe("app news", s.appNewsCheck) })
+	})
+	// An update by hand from before (the old version's code ran), a first
+	// install's "What's new" list: put right once. Then the app news: the
+	// app came with the update itself, so say so a minute after the new
+	// service starts (then at every health check, until someone's signed in).
+	go func() {
+		s.safe("app news", s.appNewsStart)
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Minute):
+			s.safe("app news", s.appNewsCheck)
+		}
+	}()
 	wait := 5*time.Minute + rand.N(15*time.Minute)
 	for {
 		select {

@@ -11,9 +11,9 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 )
 
-// appAvailable reports whether the desktop app is installed and can run
+// AppAvailable reports whether the desktop app is installed and can run
 // (the machine-wide WebView2 runtime it pins to is there).
-func appAvailable() bool {
+func AppAvailable() bool {
 	if fi, err := os.Stat(paths.InstalledApp()); err != nil || !fi.Mode().IsRegular() {
 		return false
 	}
@@ -27,7 +27,7 @@ func appAvailable() bool {
 // nothing else opens either). Any other failure: false, so the caller shows
 // the report in the browser instead.
 func openAppFor(a *alerts.Alert) (handled bool, err error) {
-	if !appAvailable() {
+	if !AppAvailable() {
 		return false, nil
 	}
 	err = RunElevated(paths.InstalledApp(), "--alert", a.ID)
@@ -39,7 +39,7 @@ func openAppFor(a *alerts.Alert) (handled bool, err error) {
 
 // reportButtonNote is what the popup says under its "Show full report" button.
 func reportButtonNote() string {
-	if appAvailable() {
+	if AppAvailable() {
 		return "Opens everything ABA found in the ABA app"
 	}
 	return "Opens everything ABA found in your web browser"

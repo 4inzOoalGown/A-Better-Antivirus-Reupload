@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/netshield"
+	"github.com/vulnix0x4/a-better-antivirus/internal/whatsnew"
 )
 
 // NetShield on the Settings screen (`Settings().netshield`).
@@ -197,4 +198,14 @@ func (s *Source) netShieldSummary() NetShieldSummary {
 	}
 	sort.SliceStable(out.ByCategory, func(i, j int) bool { return out.ByCategory[i].Count > out.ByCategory[j].Count })
 	return out
+}
+
+// WhatsNewFacts is NetShield as the "What's new" card needs it (package
+// whatsnew): whether it works here, whether it's on, and its lists.
+func (v NetShieldView) WhatsNewFacts() *whatsnew.NetShieldFacts {
+	f := &whatsnew.NetShieldFacts{Supported: v.Supported, On: v.On}
+	for _, l := range v.Lists {
+		f.Lists = append(f.Lists, whatsnew.Choice{ID: l.ID, Label: l.Label, On: l.On})
+	}
+	return f
 }

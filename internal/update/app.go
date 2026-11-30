@@ -31,6 +31,11 @@ var (
 	appRestore = func(backup string) error { return install.CopyFile(backup, appTarget()) }
 )
 
+// AppArrives reports whether an update now brings the desktop app to this
+// PC for the first time: it should have the app and doesn't. (Asked before
+// the update is applied; the app comes with it or soon after, see KeepApp.)
+func AppArrives() bool { return hasApp && appWanted() && !fileExists(appTarget()) }
+
 // errNoApp: the release has no app for this PC. Asking again won't change that.
 var errNoApp = errors.New("the release has no app for this PC")
 
@@ -39,7 +44,7 @@ var errNoApp = errors.New("the release has no app for this PC")
 // service starts, then hourly until it's there. One that keeps failing
 // (each try downloads 14 MB) is tried less and less often, down to once a
 // day. It returns when ctx ends or the release has no app.
-func KeepApp(ctx context.Context, version string, logf func(string, ...any)) {
+func KeepApp(ctx context.Context, version string, logf func(string, ...any), installed func()) {
 	wait := 2 * time.Minute
 	failed := 0
 	for {
@@ -48,7 +53,7 @@ func KeepApp(ctx context.Context, version string, logf func(string, ...any)) {
 			return
 		case <-time.After(wait):
 		}
-		installed, err := ensureApp(ctx, version, Dir())
+		done, err := ensureApp(ctx, version, Dir())
 		if err != nil {
 			failed++
 		} else {
@@ -60,8 +65,11 @@ func KeepApp(ctx context.Context, version string, logf func(string, ...any)) {
 			return
 		case err != nil:
 			logf("app: fetching the ABA app of %s: %v (next try in %v)", version, err, wait)
-		case installed:
+		case done:
 			logf("app: installed the ABA app of %s (signature and checksum verified)", version)
+			if installed != nil {
+				installed()
+			}
 		}
 	}
 }

@@ -41,6 +41,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
 	"github.com/vulnix0x4/a-better-antivirus/internal/sysenv"
 	"github.com/vulnix0x4/a-better-antivirus/internal/watchdog"
+	"github.com/vulnix0x4/a-better-antivirus/internal/whatsnew"
 )
 
 // Options chosen in the wizard (or flags).
@@ -297,7 +298,15 @@ func Steps(o Options) []Step {
 		Step{Name: "Starting the background service", Run: func() (string, error) {
 			// Start fresh in the event log: reads made by this installer must not be replayed as alerts.
 			// (And no health report from before: the new service's first check says.)
-			config.UpdateState(func(st *config.State) error { st.Bookmark = ""; st.Health = nil; return nil })
+			// (and no "ABA has an app now" notification: whoever ran this saw it)
+			config.UpdateState(func(st *config.State) error {
+				st.Bookmark = ""
+				st.Health = nil
+				if st.AppNews != config.AppNewsSent {
+					st.AppNews = config.AppNewsDropped
+				}
+				return nil
+			})
 			if err := svcctl.InstallOrUpdate(paths.InstalledService()); err != nil {
 				return "", AppControlHint(err)
 			}
@@ -312,7 +321,14 @@ func Steps(o Options) []Step {
 	steps = append(steps, appSteps(o.Version)...)
 	if o.Tour != nil {
 		left := *o.Tour
+		version := o.Version
 		steps = append(steps, Step{Name: "Optional extras", Soft: true, Run: func() (string, error) {
+			// A first install: the app's "What's new" card has nothing new
+			// to tell (the welcome tour shows the app as it is).
+			if err := whatsnew.MarkFresh(version); err != nil {
+				// (the service tries again: a brand-new install never gets the card)
+				config.UpdateState(func(st *config.State) error { st.WhatsNewBase = version; return nil })
+			}
 			return leaveTour(left)
 		}})
 	}
@@ -883,7 +899,7 @@ func UninstallSteps(purge bool) []Step {
 				return "everything deleted", err
 			}
 			for _, f := range []string{paths.ConfigFile(), paths.StateFile(), paths.SecretsFile(), paths.TestFile(), paths.ClipboardTestFile(), paths.PublicStatusFile(),
-				paths.AppWelcomedFile(), paths.TourFile()} { // (a new install has its welcome tour again)
+				paths.AppWelcomedFile(), paths.TourFile(), paths.WhatsNewFile()} { // (a new install has its welcome tour again)
 				os.Remove(f)
 			}
 			return "kept alert history in " + paths.DataDir(), nil

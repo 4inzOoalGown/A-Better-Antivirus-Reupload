@@ -50,6 +50,11 @@
   for (const k of ['clipboard', 'miners']) if (tourLeft.includes(k)) settings[k].on = snap.traps[k].on = false;
   if (tourLeft.includes('netshield')) { NS.on = false; NS.filtering = false; for (const l of NS.lists) { l.on = false; l.blockedToday = 0; } NS.today.blocked = 0; NS.recent = []; }
   if (Q.has('nsoff')) { NS.on = false; NS.filtering = false; }
+  // "What's new" after an update from the terminal-only ABA (internal/whatsnew, fixture whatsnew.json):
+  // ?whatsnew=1 shows every item, NetShield off; ?whatsnew=app only that one. Seen IDs are remembered.
+  const newsSeen = new Set();
+  let news = Q.has('whatsnew') ? clone(F.whatsnew).filter(it => Q.get('whatsnew') === '1' || Q.get('whatsnew').split(',').includes(it.id)) : [];
+  if (news.some(it => it.id === 'netshield')) { NS.on = false; NS.filtering = false; for (const l of NS.lists) { l.on = false; l.blockedToday = 0; } NS.today.blocked = 0; NS.recent = []; }
   if (Q.has('nsempty')) { NS.recent = []; NS.allow = []; NS.today = { blocked: 0, answered: 0, avgMs: 0 }; for (const l of NS.lists) l.blockedToday = 0; }
   if (Q.has('nspaused')) NS.pausedUntil = new Date(Date.parse(snap.now) + 3600000).toISOString();
   if (Q.has('nsstarting')) { NS.filtering = false; NS.problem = 'its block lists aren’t downloaded yet'; }
@@ -177,7 +182,8 @@
 
   const full = fn => (...a) => mode === 'full' ? fn(...a) : Promise.reject(new Error('this needs administrator rights: use Open ABA'));
   const API = {
-    Info: async () => ({ mode, elevated: mode === 'full', version: snap.version, alert: Q.has('open') ? (pick ? pick.id : snap.waiting[0] ? snap.waiting[0].id : '') : '', runtime: 'mock', guard: { ok: true }, selftest: false, probe: Q.has('probe'), welcome: mode === 'full' && tourLeft.length > 0 && !welcomed, tour: mode === 'full' ? tourLeft.slice() : [], os: Q.get("os") || "windows" }),
+    Info: async () => ({ mode, elevated: mode === 'full', version: snap.version, alert: Q.has('open') ? (pick ? pick.id : snap.waiting[0] ? snap.waiting[0].id : '') : '', runtime: 'mock', guard: { ok: true }, selftest: false, probe: Q.has('probe'), welcome: mode === 'full' && tourLeft.length > 0 && !welcomed, tour: mode === 'full' ? tourLeft.slice() : [], os: Q.get("os") || "windows",
+      whatsNew: mode === 'full' && !(tourLeft.length > 0 && !welcomed) ? clone(news.filter(it => !newsSeen.has(it.id))) : [] }),
     Snapshot: full(async () => { if (Q.has('nodata')) throw new Error('open C:\\ProgramData\\FileAccessMonitor\\config.json: Access is denied.'); return clone(snap); }),
     Alert: full(async id => { calls.push(['Alert', id]); if (!alerts[id]) throw new Error('no alert ' + id); return clone(alerts[id]); }),
     History: full(async () => clone(history)),
@@ -187,6 +193,7 @@
     Catalog: full(async () => { calls.push(['Catalog']); return clone(catalog); }),
     Trusted: full(async () => clone(trusted)),
     WelcomeDone: async () => { calls.push(['WelcomeDone']); welcomed = true; return mode === 'full'; },
+    WhatsNewSeen: async ids => { calls.push(['WhatsNewSeen', (ids || []).join(',')]); for (const id of ids || []) if (F.whatsnew.some(it => it.id === id)) newsSeen.add(id); return mode === 'full'; },
     SetupLeft: async left => { calls.push(['SetupLeft', (left || []).join(',')]); welcomed = true; tourLeft = tourLeft.filter(it => (left || []).includes(it)); if (!tourLeft.some(it => it !== 'updates')) tourLeft = []; return mode === 'full'; },
     Act: (kind, id, arg) => mode === 'full' ? act(kind, id, arg) : Promise.resolve({ ok: false, message: 'this needs administrator rights: use Open ABA' }),
     Progress: async () => clone(progress),
@@ -202,7 +209,7 @@
     screen: Q.get('screen') || '', stageH: Number(Q.get('stageh')) || 0, alert: pick && !Q.has('open') ? pick.id : '', fixedNow: !Q.has('realnow'), calls,
     // a catch while the app is open: the alert goes into the snapshot and the open request
     catchNow(name = 'frozen-sent') { const a = clone(F['alert-' + name]); alerts[a.id] = a; const fz = clone(F['home-frozen']); fz.preset = snap.preset; snap = fz; pending.push(a.id); },
-    state: () => ({ snap, settings, alerts, catalog, trusted, baits, uninstalled, tourLeft }),
+    state: () => ({ snap, settings, alerts, catalog, trusted, baits, uninstalled, tourLeft, newsSeen: [...newsSeen] }),
     secretsSent,
   };
 })();

@@ -35,7 +35,7 @@ an error.
 
 | method | returns | notes |
 |---|---|---|
-| `Info()` | `{mode, elevated, version, alert, runtime, guard, selftest, probe, welcome, tour, os?, service?, softwareGL?, gl?}` | `mode` "full" or "locked"; `alert` is the alert the app was opened for (`--alert`), or ""; `tour` is what a first install left for the welcome tour to ask (`internal/tour` items), `welcome` whether the tour comes up by itself now. macOS and Linux only (docs/app-unix.md): `os` (`darwin`, `linux`; absent: Windows) for the page's words and paths ("Mac", "computer", `/…`), `service` why ABA's service didn't answer, `softwareGL` the machine draws without a GPU (WebKit hides the renderer's name: the page draws its light scene), `gl` the renderer |
+| `Info()` | `{mode, elevated, version, alert, runtime, guard, selftest, probe, welcome, tour, whatsNew, os?, service?, softwareGL?, gl?}` | `mode` "full" or "locked"; `alert` is the alert the app was opened for (`--alert`), or ""; `tour` is what a first install left for the welcome tour to ask (`internal/tour` items), `welcome` whether the tour comes up by itself now; `whatsNew` is the "What's new" card's items (`internal/whatsnew`, fixture `whatsnew.json`): what an update brought that this PC wasn't shown, never with the tour. macOS and Linux only (docs/app-unix.md): `os` (`darwin`, `linux`; absent: Windows) for the page's words and paths ("Mac", "computer", `/…`), `service` why ABA's service didn't answer, `softwareGL` the machine draws without a GPU (WebKit hides the renderer's name: the page draws its light scene), `gl` the renderer |
 | `Snapshot()` | Snapshot | Home + the frame (title bar state, version) |
 | `Alert(id)` | Alert | Caught screen + Full report |
 | `History()` | History | |
@@ -49,6 +49,7 @@ an error.
 | `OpenElevated()` | string | locked view's "Open ABA": "" or why it didn't happen |
 | `Copy(text)` | bool | puts text (max 256 KB) on the clipboard (the page can't) |
 | `WelcomeDone()` | bool | the welcome tour was seen (or skipped): it doesn't come up by itself again |
+| `WhatsNewSeen(ids)` | bool | the "What's new" card showed these items (turned on or not): they don't come up again; only known IDs count |
 | `SetupLeft(left)` | bool | the tour was gone through to its end; `left` is what it still owes (a "Turn on" that failed), only items the install left count; nothing left: no more "Finish setting up" |
 | `Pending()` | string | an alert ID to show now ("" if none): set when ABA catches something while the app is open (poll every ~2 s) |
 

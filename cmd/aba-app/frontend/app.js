@@ -162,6 +162,7 @@ async function go(name, params = {}) {
   }
   entered();
   if (S.welcomeOwed && name !== 'caught' && name !== 'report' && !(S.snap && S.snap.waiting.length)) { S.welcomeOwed = false; setTimeout(() => screens.welcome.show(), 900); }
+  if (S.newsOwed && name !== 'caught' && name !== 'report' && !(S.snap && S.snap.waiting.length)) { S.newsOwed = false; setTimeout(showNews, 900); }
   if (!params.keepScene) syncCatch();
   if (scene) scene.go(name, { d: params.d });
   if (name === 'report') screens.report.enterScreen();
@@ -287,10 +288,10 @@ async function startLocked(info) {
 }
 
 async function startFull(info) {
-  const [home, caught, report, history, baits, settings, catalog, trusted, welcome] = await Promise.all([
+  const [home, caught, report, history, baits, settings, catalog, trusted, welcome, whatsnew] = await Promise.all([
     import('./js/screens/home.js'), import('./js/screens/caught.js'), import('./js/screens/report.js'),
     import('./js/screens/history.js'), import('./js/screens/baits.js'), import('./js/screens/settings.js'),
-    import('./js/screens/catalog.js'), import('./js/screens/trusted.js'), import('./js/screens/welcome.js')]);
+    import('./js/screens/catalog.js'), import('./js/screens/trusted.js'), import('./js/screens/welcome.js'), import('./js/screens/whatsnew.js')]);
   // The scene first (the screens hook into its clock); without WebGL there is none.
   if (gfx.tier !== 'none') {
     try {
@@ -313,6 +314,7 @@ async function startFull(info) {
   screens.home = home.createHome(app); screens.caught = caught.createCaught(app); screens.report = report.createReport(app);
   screens.history = history.createHistory(app); screens.baits = baits.createBaits(app); screens.settings = settings.createSettings(app);
   screens.catalog = catalog.createCatalog(app); screens.trusted = trusted.createTrusted(app); screens.welcome = welcome.createWelcome(app);
+  screens.whatsnew = whatsnew.createWhatsNew(app);
 
   const sn = await loadSnap();
   S.started = Date.now() - 5000;
@@ -340,6 +342,14 @@ async function startFull(info) {
   // follows once you leave it.
   if (app.tourLeft().includes('phone')) bridge.settings().then(notePhone).catch(() => {});
   if (info.welcome && !want) { if (a) S.welcomeOwed = true; else screens.welcome.show(); }
+  // The first time ABA opens after an update: what it brought ("What's new", never with the tour).
+  // Not over a catch either: it waits until you leave it.
+  else if (newsLeft().length && !want) { if (a) S.newsOwed = true; else setTimeout(showNews, 700); }
+}
+const newsLeft = () => (S.info && Array.isArray(S.info.whatsNew) ? S.info.whatsNew : []);
+function showNews() {
+  if (S.testing || (screens.welcome && screens.welcome.open)) return;
+  if (screens.whatsnew.show(newsLeft())) S.info.whatsNew = [];
 }
 
 (async () => {
