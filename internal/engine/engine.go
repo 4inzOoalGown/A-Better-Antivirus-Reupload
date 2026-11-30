@@ -1637,6 +1637,9 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		// opens: that store is "can't tell" (Case.Hijacked).
 		c := autopsy.Case{AlertID: a.ID, PID: injRoot.pid, Image: injRoot.image, Frozen: append([]uint32(nil), injFrozen...),
 			BaitAt: oa.Time, Blocked: hasString(alsoBlocked, injRoot.image), Hijacked: baitID, HijackedName: alerts.BrowserName(image)}
+		// The browser's own processes (in its tree when it started the
+		// browser) open your real data and send all day: "can't tell".
+		c.Running = e.ownApps(cls, append(append([]uint32{oa.PID}, host.inst.PIDs...), host.inst.Main))
 		go e.autopsy(a, c)
 	}
 	if test {

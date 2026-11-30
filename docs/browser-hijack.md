@@ -136,6 +136,14 @@ it.
   "did anything leave": the code could have sent through the browser before
   its internet was cut.
 
+- **A browser a script started** (a `.bat`, PowerShell) counts as started
+  by a program ABA wouldn't trust, under the rule `main` already had. When it
+  opens its fake profile, it's frozen whole with the script, like a stealer's
+  copy, even if its window is on screen (lab: "a Chrome started by cmd.exe",
+  frozen in 130 ms). That rule isn't new here. Whether it should stay for
+  windows on screen is a product call: a stealer can start a visible browser
+  from a script just as easily.
+
 What the person sees:
 
 - The popup: "ABA froze X: it holds a way into Chrome's memory, so it's the
@@ -187,6 +195,22 @@ the browser into another program of yours. The worst it gets out of that:
 - **Cutting the internet of that program's file**, but only if the file is
   unsigned and in your folders. ABA's own programs, Windows' tools (`cmd`,
   PowerShell, `ssh`, `wsl`) and anything signed can't be cut off this way.
+
+### Re-test after the review (Arm lab, branch build twb3/twb4, Chrome 158)
+
+| case | result |
+|---|---|
+| ChromElevator on Chrome | instant freeze 182 ms of that Chrome copy, the tool and `cmd`; kill ended all four |
+| elevated injector that **started Chrome itself** (Chrome in its tree, kept elevated with `--do-not-de-elevate`) | the person's-browser path; the injector frozen, **Chrome not frozen** (9 processes, no suspended threads), its internet cut; the injector's file cut off with its own action line |
+| elevated injector into the Chrome the person started | the injector frozen, Chrome left running and cut off |
+| `aba kill` on that alert | killed only `hijacktest.exe`; Chrome kept its 8 processes, alert still open ("Chrome's internet stays cut until you give it back") |
+| `aba resume` after the kill | Chrome's internet back; `hijacktest.exe` still cut off |
+| autopsy | of the injector, evidence saved; answer "can't tell… treat what's saved in that Chrome as taken", sent: "can't tell" |
+| `.bat` started Chrome, then an injector | whole Chrome frozen with the `cmd.exe` that started it (the existing starter rule, above) |
+
+Without `--do-not-de-elevate`, Chrome started by an elevated program
+relaunches itself un-elevated and the launcher's handle points at a process
+that has exited: nothing to inject into, no alert (correct).
 
 ## VirusTotal
 

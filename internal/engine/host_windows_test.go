@@ -246,7 +246,7 @@ func TestTheBrowserYoureUsingFreezesWhatPutItsCodeIn(t *testing.T) {
 	f.mu.Lock()
 	cases := append([]autopsy.Case(nil), f.cases...)
 	f.mu.Unlock()
-	if len(cases) != 1 || cases[0].PID != 900 || cases[0].Image != ghostExe || cases[0].Hijacked != "chrome-profile" || hasP(cases[0].Frozen, 1000) {
+	if len(cases) != 1 || cases[0].PID != 900 || cases[0].Image != ghostExe || cases[0].Hijacked != "chrome-profile" || hasP(cases[0].Frozen, 1000) || cases[0].Running[1000] != "chrome-profile" {
 		t.Fatalf("autopsy cases %+v", cases)
 	}
 }
