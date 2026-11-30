@@ -339,7 +339,13 @@ export function createSettings(app) {
       u.updatable ? h('ol.uh-track', { data: { busy: updBusy ? '1' : '0' } }, STEPS.map((t, i) => h('li', { class: i < stepAt ? 'done' : i === stepAt && updBusy ? 'now' : '' }, h('i'), h('span', t)))) : null,
       updBusy ? h('div.s-prog', spinner(), h('span', progress.length ? progress[progress.length - 1] : 'Working…'))
         : u.updatable ? h('div.s-ubtns', button('Check now', { icon: 'refresh', cls: 'sm', onClick: check }), u.available ? button(`Install ${u.latest}`, { icon: 'save', cls: 'sm ice', onClick: install }) : null) : null,
-      u.updatable ? h('div.uh-auto', toggle(u.auto, 'Updates install themselves', sw('auto-update', 'Automatic updates')), h('div', h('b', 'Install updates by themselves'), h('p', u.auto ? 'New versions go in as soon as they’re out.' : 'ABA tells you, and waits for you to install.'))) : null);
+      u.updatable ? h('div.uh-auto', toggle(u.auto, 'Updates install themselves', sw('auto-update', 'Automatic updates')), h('div', h('b', 'Install updates by themselves'), h('p', u.auto ? 'New versions go in as soon as they’re out.' : 'ABA tells you, and waits for you to install.'))) : null,
+      u.updatable ? h('div.uh-auto.uh-beta', toggle(!!u.beta, 'Get new versions early (beta)', setChannel), h('div', h('b', 'Get new versions early (beta)'), h('p', u.beta ? 'You get betas a few days before everyone else, signed and checked like every release. When the release is out, you move to it.' : 'Releases only. Turn this on to try new versions a few days before everyone else.'))) : null);
+  }
+  async function setChannel(on) {
+    const r = await app.bridge.act('update-channel', '', on ? 'beta' : 'stable');
+    toast(r.message || (r.ok ? (on ? 'Betas on.' : 'Releases only.') : "Couldn't change the update channel."), r.ok ? 'ok' : 'bad');
+    app.reload('settings'); return r.ok;
   }
   async function check() {
     const r = await app.bridge.act('update-check');

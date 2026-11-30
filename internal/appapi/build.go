@@ -290,11 +290,13 @@ func presetView(cfg *config.Config) PresetView {
 
 func (s *Source) updateView() UpdateView {
 	cfg, st := s.cfg(), s.state()
-	u := UpdateView{Version: s.Version, Auto: cfg.AutoUpdate, Updatable: s.Updatable}
+	u := UpdateView{Version: s.Version, Auto: cfg.AutoUpdate, Updatable: s.Updatable,
+		Beta: strings.EqualFold(strings.TrimSpace(cfg.UpdateChannel), "beta")}
 	if st.Update != nil {
 		u.Latest, u.LastResult = st.Update.Latest, st.Update.LastResult
 		u.LastCheck, u.UpdatedAt = tp(st.Update.LastCheck), tp(st.Update.UpdatedAt)
-		if u.Latest != "" && s.Updatable && s.Newer != nil {
+		// A beta seen before switching back to stable isn't on offer.
+		if u.Latest != "" && s.Updatable && s.Newer != nil && (u.Beta || !isBeta(u.Latest)) {
 			u.Available = s.Newer(s.Version, u.Latest)
 		}
 	}

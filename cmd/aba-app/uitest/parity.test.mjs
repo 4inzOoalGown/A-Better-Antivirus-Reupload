@@ -236,8 +236,12 @@ test('updates: check, install with progress, automatic', async () => {
   await o.page.locator('#sp-updates .btn', { hasText: 'Install v0.10.3' }).click();
   await o.page.waitForSelector('.uh-track li.now'); await toast(o.page, /Updated to v0\.10\.3/);
   await o.page.waitForFunction(() => /The newest/.test(document.querySelector('#sp-updates').innerText));
-  await o.page.locator('.uh-auto .tog').click(); await toast(o.page, /wait for you/);
-  assert.deepEqual((await o.acts()).map(c => c.join(' ').trim()), ['update-check', 'update', 'auto-update  off']);
+  await o.page.locator('.uh-auto:not(.uh-beta) .tog').click(); await toast(o.page, /wait for you/);
+  assert.match(await text(o.page, '.uh-beta'), /Releases only/);
+  await o.page.locator('.uh-beta .tog').click(); await toast(o.page, /gets betas now/);
+  await o.page.waitForFunction(() => /a few days before everyone else, signed/.test(document.querySelector('.uh-beta').innerText));
+  await o.page.locator('.uh-beta .tog').click(); await toast(o.page, /Releases only/);
+  assert.deepEqual((await o.acts()).map(c => c.join(' ').trim()), ['update-check', 'update', 'auto-update  off', 'update-channel  beta', 'update-channel  stable']);
   await o.done();
 });
 
