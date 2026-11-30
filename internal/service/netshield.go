@@ -42,7 +42,10 @@ var dns struct {
 
 var shield struct {
 	sync.Mutex
-	res      *netshield.Resolver
+	res *netshield.Resolver
+	// live is res, for the listener: answers never wait on the lock (the
+	// lists loading, macOS's guard asking the resolver while it switches in).
+	live     atomic.Pointer[netshield.Resolver]
 	cats     []string  // the categories the set in use was built for
 	index    time.Time // lists.json's time when it was built
 	missing  []string  // sources without a copy yet
@@ -66,10 +69,7 @@ func (s *server) dnsHandle(ctx context.Context, m []byte, tcp bool) []byte {
 			return resp
 		}
 	}
-	shield.Lock()
-	res := shield.res
-	shield.Unlock()
-	if res != nil {
+	if res := shield.live.Load(); res != nil {
 		return res.Handle(ctx, m, tcp)
 	}
 	return netshield.Refuse(m)
@@ -86,6 +86,9 @@ func (s *server) dnsListen(need bool) string {
 		if srv != nil {
 			srv.Stop() // (it waits for the answers under way: not under the lock)
 			s.log.Printf("DNS listener on %s: closed", minertrap.Addr)
+			if err := netshield.ReleaseAddr(minertrap.AddrIP); err != nil {
+				s.log.Printf("netshield: %v", err)
+			}
 		}
 		return ""
 	}
@@ -101,6 +104,16 @@ func (s *server) dnsListen(need bool) string {
 		}
 		dns.srv, dns.err = srv, ""
 		s.log.Printf("DNS listener on %s", srv.AddrPort())
+	}
+	return dns.srv.AddrPort().String()
+}
+
+// dnsAt is where the listener listens ("" when it doesn't).
+func (s *server) dnsAt() string {
+	dns.Lock()
+	defer dns.Unlock()
+	if dns.srv == nil {
+		return ""
 	}
 	return dns.srv.AddrPort().String()
 }
@@ -124,6 +137,7 @@ func (s *server) netShield(cfg *config.Config) {
 		return
 	}
 	if shield.res == nil {
+		netshield.GuardLog = s.log.Printf
 		shield.res = netshield.NewResolver(minertrap.AddrIP)
 		if u, err := netshield.Discover(); err == nil {
 			shield.res.SetUpstreams(u) // (the watcher follows changes from here)
@@ -136,6 +150,7 @@ func (s *server) netShield(cfg *config.Config) {
 		}
 	}
 	res := shield.res
+	shield.live.Store(res)
 	if _, err := os.Stat(netshield.ForgetFile()); err == nil {
 		res.Stats.Clear()
 		os.Remove(netshield.ForgetFile())
@@ -244,6 +259,7 @@ func (s *server) shieldOffLocked(why string) {
 		shield.res.SetOn(false)
 		s.saveShieldStatsLocked()
 		shield.res = nil
+		shield.live.Store(nil)
 		shield.cats = nil
 		s.log.Printf("netshield: off")
 	}
@@ -281,6 +297,19 @@ func (s *server) watchUpstreams(ctx context.Context) {
 	for {
 		u, err := netshield.Discover()
 		shield.Lock()
+		if shield.res != nil && ctx.Err() == nil && shield.engaged {
+			if why := netshield.Lost(); why != "" {
+				// (macOS's guard ended: the service was stopped for a moment,
+				// or someone took the setting out.) Back in at once, unless
+				// NetShield was switched off meanwhile (`aba netshield off`
+				// takes the setting out before the service hears of it).
+				s.log.Printf("netshield: its DNS setting went away (%s)", why)
+				shield.engaged = false
+				if cfg, err := config.LoadConfig(); err == nil && cfg.NetShield.On {
+					s.engageLocked(s.dnsAt())
+				}
+			}
+		}
 		if shield.res != nil && ctx.Err() == nil {
 			cur := shield.res.CurrentUpstreams()
 			if err != nil && s.once("netshield-discover|"+err.Error(), time.Hour) {
@@ -289,13 +318,7 @@ func (s *server) watchUpstreams(ctx context.Context) {
 			if err == nil && len(u.Default) > 0 && !u.Equal(cur) {
 				shield.res.SetUpstreams(u)
 				s.log.Printf("netshield: this PC's DNS servers: %v", shield.res.CurrentUpstreams().Default)
-				dns.Lock()
-				at := ""
-				if dns.srv != nil {
-					at = dns.srv.AddrPort().String()
-				}
-				dns.Unlock()
-				s.engageLocked(at)
+				s.engageLocked(s.dnsAt())
 			}
 		}
 		shield.Unlock()
@@ -388,12 +411,7 @@ func (s *server) dnsAlive() bool {
 	if !engaged {
 		return true
 	}
-	dns.Lock()
-	at := ""
-	if dns.srv != nil {
-		at = dns.srv.AddrPort().String()
-	}
-	dns.Unlock()
+	at := s.dnsAt()
 	if at == "" {
 		return false
 	}
