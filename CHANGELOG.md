@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+**Setup asks nothing; the app asks on first open (Windows)**
+
+- **ABA-Setup.exe is welcome, Install, Finish.** Its phone, traps, NetShield, updates and WebView2 pages are gone.
+  ABA protects the PC as soon as Setup is done, with the recommended baits, the Balanced response and automatic
+  updates. The last page opens the ABA app (ticked), where the welcome tour offers phone alerts, the clipboard bait,
+  the miner trap and NetShield, with the recommended ones already chosen (both traps, NetShield's malware and ads
+  lists): accepting is one click a step, and the tour ends with the safe test. Skipped, they stay off, and Home (and
+  Settings › Upkeep) says "Finish setting up" until the tour is gone through. "What Setup changes on your PC" is a
+  link on the welcome page now. WebView2, when missing, is downloaded without asking (`/WEBVIEW2=0` still doesn't).
+- **`install.ps1` works the same:** no questions, then the app opens (Windows asks for permission once for setup and
+  once for the app). Without the app (`ABA_NO_APP=1`) the extras stay off; `aba configure` turns them on. For the
+  terminal's full guided setup, `$env:ABA_ARGS = 'install'`.
+- **For IT, every silent option still works** (`/NTFYTOPIC`, `/CLIPPERS`, `/MINERS`, `/NETSHIELD`, `/PRESET`,
+  `/LEARNING`, `/CANARYEMAIL`, `/BAITS`, `/AUTOUPDATE`, `/USER`), and now on a double-click too. What one decides
+  isn't asked again in the tour; with all five tour options given, the tour doesn't come up at all.
+- **Updates and repairs never ask, and never change a setting.** Installs from before this change are treated as
+  having seen the tour: no tour, no "Finish setting up".
+- Linux and macOS are unchanged: their setup is still the terminal's guided setup.
+
 **Who is protected, and when protection stops (every system)**
 
 - **ABA protects the person using the computer, not the administrator whose password was typed.** A child's
