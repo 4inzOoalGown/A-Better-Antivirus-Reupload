@@ -92,7 +92,7 @@ func TestScutilAddScript(t *testing.T) {
 	if strings.Contains(s, "remove") {
 		t.Fatal("remove in the session: it answers \"No such key\" when there's none")
 	}
-	for _, w := range []string{"d.add ServerAddresses * 127.97.98.97\n", "d.add SupplementalMatchDomains * \"\"\n", "add " + MacKey + " temporary\n"} {
+	for _, w := range []string{"d.add ServerAddresses * 127.97.98.97\n", "d.add SupplementalMatchOrders * # 1\n", "d.add SupplementalMatchDomains * \"\"\n", "add " + MacKey + " temporary\n"} {
 		if !strings.Contains(s, w) {
 			t.Fatalf("missing %q in %q", w, s)
 		}

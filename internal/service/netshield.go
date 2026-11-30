@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -56,6 +57,7 @@ var shield struct {
 	fails    int
 	backoff  time.Time // after the check failed: don't switch in again before
 	checking bool      // a check is under way
+	conflict bool      // standing back for another program (Conflict)
 	fetching atomic.Bool
 	watching bool
 	cancel   context.CancelFunc
@@ -132,6 +134,9 @@ func (s *server) dnsNeeded() bool {
 // netShield brings NetShield in line with cfg. Called on every reload and
 // every minute.
 func (s *server) netShield(cfg *config.Config) {
+	if cfg.NetShield.On {
+		netshield.Conflict() // (before the lock: see watchUpstreams)
+	}
 	shield.Lock()
 	defer shield.Unlock()
 	on := cfg.NetShield.On && netshield.Supported() && len(cfg.NetShield.Categories) > 0
@@ -179,6 +184,11 @@ func (s *server) netShield(cfg *config.Config) {
 	if !slices.Equal(cats, shield.cats) || !ixTime.Equal(shield.index) || res.CurrentSet() == nil {
 		set, missing := netshield.LoadSet(cats)
 		res.SetSet(set)
+		tlds, routed, total := netshield.RouteTLDs(cats, netshield.MaxRouteTLDs)
+		netshield.SetRouteTLDs(tlds)
+		if runtime.GOOS == "linux" && total > 0 {
+			s.log.Printf("netshield: while a VPN claims every name, %d top-level domains come here only: %.2f%% of the listed names (the rest go to NetShield and the VPN's server at once)", len(tlds), 100*float64(routed)/float64(total))
+		}
 		shield.cats, shield.index, shield.missing = cats, ixTime, missing
 		s.log.Printf("netshield: %d names blocked (%s); %.1f MB", set.Len(), fmt.Sprint(cats), float64(set.Bytes())/1e6)
 	}
@@ -199,6 +209,7 @@ func (s *server) engageLocked(at string) {
 	res := shield.res
 	why := ""
 	up := res.CurrentUpstreams()
+	shield.conflict = false
 	switch {
 	case at == "":
 		dns.Lock()
@@ -213,6 +224,7 @@ func (s *server) engageLocked(at string) {
 		why = "lookups through the system didn't reach it; it tries again at " + shield.backoff.Local().Format("15:04")
 	default:
 		why = netshield.Conflict()
+		shield.conflict = why != ""
 	}
 	if why != "" {
 		s.disengageLocked(why)
@@ -310,6 +322,10 @@ func (s *server) watchUpstreams(ctx context.Context) {
 	defer tick.Stop()
 	for {
 		u, err := netshield.Discover()
+		// Asked before the lock (on Windows it may ask NetShield's own
+		// address: up to 0.8 s behind a firewall that drops silently); the
+		// calls under the lock below get the same answer from its cache.
+		netshield.Conflict()
 		shield.Lock()
 		if shield.res != nil && ctx.Err() == nil && shield.engaged {
 			if why := netshield.Lost(); why != "" {
@@ -327,6 +343,11 @@ func (s *server) watchUpstreams(ctx context.Context) {
 				// connecting): step back now, not at the next minute.
 				s.engageLocked(s.dnsAt())
 			}
+		} else if shield.res != nil && ctx.Err() == nil && shield.conflict && netshield.Conflict() == "" && shieldWanted() {
+			// The program it stood back for is gone (the VPN disconnected):
+			// back in now, not at the next minute.
+			s.log.Printf("netshield: the other program's DNS setting is gone; switching back in")
+			s.engageLocked(s.dnsAt())
 		}
 		if shield.res != nil && ctx.Err() == nil {
 			cur := shield.res.CurrentUpstreams()

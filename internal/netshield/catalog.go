@@ -47,11 +47,14 @@ type Source struct {
 
 // Category is one switch: what the person picks.
 type Category struct {
-	ID          string
-	Label       string
-	Says        string // one sentence: what it blocks
-	Caveat      string // what to know before switching it on ("" if nothing)
-	Default     bool   // on for a new install (setup's Recommended)
+	ID     string
+	Label  string
+	Says   string // one sentence: what it blocks
+	Caveat string // what to know before switching it on ("" if nothing)
+	// Warn: a few words next to its switch in the terminal setup and the
+	// app's welcome tour, where the caveat isn't shown ("" if nothing).
+	Warn        string
+	Default     bool // on for a new install (setup's Recommended)
 	Recommended bool
 	Sources     []Source
 }
@@ -107,7 +110,8 @@ var Categories = []Category{
 		Sources: []Source{hagezi("anti.piracy", "Anti-Piracy", 5_000, 600_000)}},
 	{ID: "bypass", Label: "DNS bypass (encrypted DNS, VPNs, proxies)",
 		Says:    "Services that let browsers and apps skip NetShield: public encrypted DNS, free VPNs and proxies, Tor.",
-		Caveat:  "Breaks those services, including a VPN you use on purpose and iCloud Private Relay.",
+		Caveat:  "Can stop your own VPN app from connecting or signing in (it blocks VPN providers' sites), and iCloud Private Relay. Use a VPN? Leave this off, or unblock your VPN's site in Lately blocked.",
+		Warn:    "can stop VPN apps",
 		Sources: []Source{hagezi("doh-vpn-proxy-bypass", "Encrypted DNS/VPN/Tor/Proxy Bypass", 2_000, 200_000)}},
 }
 

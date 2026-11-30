@@ -27,8 +27,8 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
-	"sort"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 
@@ -70,7 +70,9 @@ func Conflict() string {
 	}
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, nrptLocal, registry.ENUMERATE_SUB_KEYS)
 	if err != nil {
-		return ""
+		// No name rules at all yet (the first switch-in): a kill switch can
+		// be on already.
+		return selfBlockedCached()
 	}
 	defer k.Close()
 	subs, _ := k.ReadSubKeyNames(-1)
@@ -88,7 +90,7 @@ func Conflict() string {
 			return "another program (a VPN, as a rule) already sends every DNS lookup to its own server, so NetShield stands back while it does"
 		}
 	}
-	return ""
+	return selfBlockedCached()
 }
 
 var (
@@ -114,6 +116,9 @@ func createVolatile(parent registry.Key, name string) (registry.Key, error) {
 	}
 	return registry.Key(h), nil
 }
+
+// refreshed: Engage told the DNS Client to read its rules again in this run.
+var refreshed atomic.Bool
 
 // Engage puts the rule in place (or repairs it), with fallback as the PC's
 // own servers after ABA's. Idempotent; it tells Windows only when something
@@ -167,8 +172,14 @@ func Engage(fallback []netip.Addr) (changed bool, err error) {
 		str("Comment", ruleComment),
 		str("DisplayName", "A Better Antivirus NetShield"),
 	)
-	if changed {
+	if changed || !refreshed.Load() {
+		// Also the first time in this run when the rule was already there
+		// (the service was killed and came back: Windows keeps the volatile
+		// rule): the DNS Client, which went on to the fallback servers while
+		// ABA's didn't answer, keeps asking them first until it reads its
+		// rules again. Found in the lab: no block for minutes after a restart.
 		dnsclient.Refresh(false)
+		refreshed.Store(true)
 	}
 	return changed, errors.Join(errs...)
 }
@@ -222,18 +233,12 @@ func Discover() (Upstreams, error) {
 			return Upstreams{}, fmt.Errorf("reading the network adapters: %w", err)
 		}
 	}
-	type adapter struct {
-		metric   uint32
-		gateway  bool
-		servers  []netip.AddrPort
-		suffixes []string
-	}
-	var ads []adapter
+	var ads []winAdapter
 	for a := (*windows.IpAdapterAddresses)(unsafe.Pointer(&buf[0])); a != nil; a = a.Next {
 		if a.OperStatus != windows.IfOperStatusUp || a.IfType == windows.IF_TYPE_SOFTWARE_LOOPBACK {
 			continue
 		}
-		ad := adapter{metric: a.Ipv4Metric, gateway: a.FirstGatewayAddress != nil}
+		ad := winAdapter{index: a.IfIndex, metric: a.Ipv4Metric, gateway: a.FirstGatewayAddress != nil}
 		if a.Ipv4Metric == 0 || (a.Ipv6Metric != 0 && a.Ipv6Metric < a.Ipv4Metric) {
 			ad.metric = a.Ipv6Metric
 		}
@@ -265,33 +270,13 @@ func Discover() (Upstreams, error) {
 		}
 		ads = append(ads, ad)
 	}
-	// Lowest interface metric first, as Windows asks them: a VPN's tunnel
-	// (metric 5 as a rule, and often no gateway address at all: WireGuard's
-	// routes have no next hop) before Wi-Fi or Ethernet. Same metric: the one
-	// with a gateway first.
-	sort.SliceStable(ads, func(i, j int) bool {
-		if ads[i].metric != ads[j].metric {
-			return ads[i].metric < ads[j].metric
-		}
-		return ads[i].gateway && !ads[j].gateway
-	})
-	var u Upstreams
-	for _, ad := range ads {
-		// An adapter's link-local IPv6 servers last (a router's or a VM
-		// host's that often never answers): Windows asks IPv4 ones first too.
-		sort.SliceStable(ad.servers, func(i, j int) bool {
-			return !ad.servers[i].Addr().IsLinkLocalUnicast() && ad.servers[j].Addr().IsLinkLocalUnicast()
-		})
-		for _, sv := range ad.servers {
-			if !slices.Contains(u.Default, sv) {
-				u.Default = append(u.Default, sv)
-			}
-		}
-		for _, s := range ad.suffixes {
-			u.ByDomain = append(u.ByDomain, DomainServers{Suffix: s, Servers: ad.servers})
-		}
+	// The adapter Windows sends internet traffic through (a full-tunnel
+	// VPN's while one is connected). Only a route lookup: nothing is sent.
+	var best uint32
+	if windows.GetBestInterfaceEx(&windows.SockaddrInet4{Addr: [4]byte{8, 8, 8, 8}}, &best) != nil {
+		best = 0
 	}
-	return u, nil
+	return windowsUpstreams(ads, best), nil
 }
 
 // FailOpenGuard is what keeps lookups working if ABA's service dies: on

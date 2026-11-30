@@ -68,6 +68,15 @@
   service stops, dies or hangs (its resolver missing three questions in a row), so lookups go straight to your DNS
   servers again within seconds; nothing of it is written to disk. A VPN's own company names and `/etc/resolver`
   files keep going to their servers. `aba netshield` and `aba install --netshield=` work on a Mac.
+- **Works with VPNs** (tested with real WireGuard and OpenVPN clients on all three systems, full and split
+  tunnel, kill switches on and off; table in docs/netshield.md). Fixed on the way: with a full-tunnel VPN,
+  NetShield no longer asks your home network's DNS server past the tunnel (a DNS leak; Linux, Windows); on Linux
+  a full-tunnel VPN no longer undoes the blocks after the first lookup (NetworkManager, wg-quick); on a Mac an
+  OpenVPN 2.7 connection no longer takes every lookup past NetShield; on Windows a VPN's kill switch (WireGuard's
+  "Block untunneled traffic", OpenVPN's block-outside-dns) no longer makes every lookup a second slower:
+  NetShield stands back while it's on, says so, and is back within seconds of the VPN disconnecting (as it now
+  is, everywhere, when a VPN that took over all of DNS lets go). The "DNS bypass" list says plainly that it can
+  stop VPN apps from connecting.
 
 **Linux and macOS**
 
