@@ -4,12 +4,18 @@ package baits
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
+	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 )
 
 // ErrRedirect is what a link on the way to a bait gets (on Windows: see
@@ -47,7 +53,7 @@ func (*bfs) readOwn(p string, max int64) ([]byte, int64, error) {
 	if fi.Size() > max {
 		return nil, fi.Size(), nil
 	}
-	file, err := os.Open(p)
+	file, err := paths.OpenRegular(p)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -88,30 +94,85 @@ func (*bfs) indexedLikeFolder(p string)           { indexedLikeFolder(p) }
 func (*bfs) setTripwire(p string) error           { return SetTripwire(p) }
 func (*bfs) clearTripwire(p string) error         { return ClearTripwire(p) }
 
-// CustomPath gives file p as ABA keeps it as a bait (here: as it is; the
-// planting is done with your own rights, see asOwner).
-func CustomPath(p string, u config.UserInfo) (string, error) { return filepath.Clean(p), nil }
+// CustomPath checks file p (a full path) before it's made a bait. As on
+// Windows: it has to be in your own home folder, reached from there without
+// links, not a folder, and if it's there already, an ordinary file of yours
+// with no other name (a hard link). The planting itself is done with your
+// own rights (see asOwner), so a link put on the way later leads nowhere you
+// couldn't go anyway; this keeps a bait from being somewhere else's file to
+// begin with.
+func CustomPath(p string, u config.UserInfo) (string, error) {
+	if !filepath.IsAbs(p) {
+		return "", fmt.Errorf("%s isn't a full path", p)
+	}
+	p = filepath.Clean(p)
+	home := filepath.Clean(u.Profile)
+	if u.Profile == "" || home == "/" {
+		return "", errors.New("ABA doesn't know your home folder")
+	}
+	rel, err := filepath.Rel(home, p)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+		return "", fmt.Errorf("it isn't in your home folder (%s)", home)
+	}
+	cur := home
+	parts := strings.Split(rel, "/")
+	for i, part := range parts {
+		cur = filepath.Join(cur, part)
+		fi, err := os.Lstat(cur)
+		if errors.Is(err, os.ErrNotExist) {
+			return p, nil // made when it's planted (as you, see asOwner)
+		}
+		if err != nil {
+			return "", err
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("%s %w: use the place it leads to, if that's yours", cur, ErrRedirect)
+		}
+		last := i == len(parts)-1
+		switch {
+		case !last && !fi.IsDir():
+			return "", fmt.Errorf("%s isn't a folder", cur)
+		case last && fi.IsDir():
+			return "", fmt.Errorf("%s is a folder: a bait is a file", cur)
+		case last && !fi.Mode().IsRegular():
+			return "", fmt.Errorf("%s isn't an ordinary file", cur)
+		}
+		if last {
+			st, ok := fi.Sys().(*syscall.Stat_t)
+			if !ok {
+				return "", fmt.Errorf("%s: can't tell whose it is", cur)
+			}
+			if u.SID != "" && strconv.FormatUint(uint64(st.Uid), 10) != u.SID {
+				return "", fmt.Errorf("%s isn't yours (it belongs to user %d)", cur, st.Uid)
+			}
+			if uint64(st.Nlink) > 1 {
+				return "", fmt.Errorf("%s %w (it has another name: a hard link): ABA won't use it", cur, ErrRedirect)
+			}
+		}
+	}
+	return p, nil
+}
 
 // busy: a delete that failed with err may work in a moment.
 func busy(err error) bool { return !errors.Is(err, ErrRedirect) }
 
 // WriteNewFile makes file p with data, never over something that's there
-// already (os.ErrExist), with the rights of whoever controls p's folder
-// (asOwner): run as root (sudo) in a folder of the person's, a link they put
-// on the way then leads nowhere they couldn't write themselves, and the file
-// is theirs. (Windows: see guard_windows.go.)
+// already (os.ErrExist), with the person's own rights, never root's (see
+// asPerson): ABA runs as root, the folder is theirs, so a link on the way
+// leads nowhere they couldn't write anyway, and the file is theirs.
+// (Windows: see guard_windows.go.)
 func WriteNewFile(u config.UserInfo, p string, data []byte) error {
 	var err error
-	if e := asOwner(p, func() { err = newFS(u).writeNew(p, data) }); e != nil {
+	if e := asPerson(u, p, func() { err = newFS(u).writeNew(p, data) }); e != nil {
 		return e
 	}
 	return err
 }
 
-// RemoveFile deletes file p, the same way.
+// RemoveFile deletes file p, with the same rights.
 func RemoveFile(u config.UserInfo, p string) error {
 	var err error
-	if e := asOwner(p, func() { err = os.Remove(p) }); e != nil {
+	if e := asPerson(u, p, func() { err = os.Remove(p) }); e != nil {
 		return e
 	}
 	return err
@@ -126,4 +187,62 @@ func Downloads(u config.UserInfo) string {
 		return filepath.Join(u.Profile, "Downloads")
 	}
 	return ""
+}
+
+// asPerson runs fn, which makes or removes files for the person u (their
+// baits, an export into their Downloads), with u's own file rights, never
+// root's. asOwner goes by who controls the place, which is root for a place
+// that's all root's: a folder setting of theirs pointing at /etc/cron.d would
+// then have root write there. Without a known person (tests), it's whoever
+// controls the place, and still never root.
+func asPerson(u config.UserInfo, path string, fn func()) error {
+	if os.Geteuid() != 0 {
+		fn()
+		return nil
+	}
+	uid, gid := personIDs(u, path)
+	if uid == 0 {
+		return fmt.Errorf("%s: ABA won't make or remove files there with root's rights (it isn't in a folder of yours)", path)
+	}
+	return asIDs(uid, gid, path, fn)
+}
+
+// personIDs is the user and group the person's files are made with.
+func personIDs(u config.UserInfo, path string) (uid, gid uint32) {
+	n, err := strconv.ParseUint(u.SID, 10, 32)
+	if err != nil || n == 0 {
+		return controller(path)
+	}
+	uid, gid = uint32(n), uint32(n)
+	if usr, err := user.LookupId(u.SID); err == nil {
+		if g, err := strconv.ParseUint(usr.Gid, 10, 32); err == nil {
+			gid = uint32(g)
+		}
+	} else if cu, cg := controller(path); cu == uid {
+		gid = cg
+	}
+	return uid, gid
+}
+
+// OpenUserFile opens the ordinary file at p in someone's folders, to read
+// it: with the rights of whoever controls the place (see asOwner), never a
+// device or a pipe (see paths.OpenRegular), wherever links lead. ABA runs as
+// root, and the names in your folders are yours to point anywhere.
+func OpenUserFile(p string) (*os.File, error) {
+	var f *os.File
+	var err error
+	if e := asOwner(p, func() { f, err = paths.OpenRegular(p) }); e != nil {
+		return nil, e
+	}
+	return f, err
+}
+
+// ReadUserFile reads at most max bytes of the file at p (see OpenUserFile).
+func ReadUserFile(p string, max int64) ([]byte, error) {
+	f, err := OpenUserFile(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, max))
 }

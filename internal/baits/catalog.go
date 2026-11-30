@@ -285,7 +285,7 @@ type localState struct {
 }
 
 func readLocalState(userData string) (ls localState, ok bool) {
-	b, err := os.ReadFile(j(userData, "Local State"))
+	b, err := ReadUserFile(j(userData, "Local State"), 16<<20)
 	if err != nil {
 		return ls, false
 	}
@@ -442,7 +442,7 @@ func (s Spec) profilesFile() string {
 // profiles.ini names: the only ones Firefox opens.
 func firefoxProfiles(root string) map[string]bool {
 	out := map[string]bool{}
-	b, err := os.ReadFile(j(root, firefoxIndex))
+	b, err := ReadUserFile(j(root, firefoxIndex), 1<<20)
 	if err != nil {
 		return out
 	}

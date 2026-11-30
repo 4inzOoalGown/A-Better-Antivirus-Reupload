@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -38,7 +39,7 @@ func Create(s Spec, u config.UserInfo, g *Gen) (bs *config.BaitState, err error)
 	if len(files) == 0 {
 		return create(s, u, g)
 	}
-	if e := asOwner(files[0].Path, func() { bs, err = create(s, u, g) }); e != nil {
+	if e := asPerson(u, files[0].Path, func() { bs, err = create(s, u, g) }); e != nil {
 		return &config.BaitState{ID: s.ID, Name: s.Name, Kind: s.Kind, Status: "error", CreatedAt: time.Now()}, e
 	}
 	return bs, err
@@ -216,7 +217,7 @@ func Blend(bs *config.BaitState, s Spec, u config.UserInfo, g *Gen) (changed boo
 	if len(bs.Files) == 0 {
 		return false
 	}
-	asOwner(bs.Files[0].Path, func() { changed = blend(bs, s, u, g) })
+	asPerson(u, bs.Files[0].Path, func() { changed = blend(bs, s, u, g) })
 	return changed
 }
 
@@ -364,7 +365,7 @@ func Repair(bs *config.BaitState, s Spec, u config.UserInfo, g *Gen, probs []Pro
 	if len(probs) == 0 {
 		return nil
 	}
-	if e := asOwner(probs[0].File, func() { err = repair(bs, s, u, g, probs) }); e != nil {
+	if e := asPerson(u, probs[0].File, func() { err = repair(bs, s, u, g, probs) }); e != nil {
 		return e
 	}
 	return err
@@ -548,6 +549,19 @@ func removeEmptyTree(fs *bfs, dir string) bool {
 		return fs.removeDir(dir)
 	}
 	return false
+}
+
+// RemoveCreatedDirs makes a last pass over folders ABA created for baits
+// that are all gone now. One made for one bait can hold another's (~/.config,
+// made for the first bait planted in it, holds the next one's folder too), so
+// it's only empty once the last of them is removed: uninstalling left it.
+// Only the folders ABA recorded making, deepest first, and only when empty:
+// one an app made in there since (~/.config/autostart) keeps it.
+func RemoveCreatedDirs(dirs []string, u config.UserInfo) {
+	sort.Slice(dirs, func(i, j int) bool { return len(dirs[i]) > len(dirs[j]) })
+	for _, d := range dirs {
+		asOwner(d, func() { newFS(u).removeDir(d) })
+	}
 }
 
 // Index maps lowercase file paths to bait IDs, for event lookup.
