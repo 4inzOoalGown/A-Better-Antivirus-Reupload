@@ -1,9 +1,10 @@
 // Settings: everything `aba configure` and the CLI's switches do, one thing
 // at a time, in tabs: Protection (the knob, your own response, learning
 // mode, the safe test), Traps (each trap with its own test, canary tokens,
-// Recent files, a bait wallet's key), NetShield, Phone alerts, Updates,
-// Upkeep (the health check, letting go of everything, the tour, removing
-// ABA), and Display (the app's theme, language and text size).
+// Recent files, a bait wallet's key), NetShield, Undo (ransomware undo:
+// its copies and settings), Phone alerts, Updates, Upkeep (the health
+// check, letting go of everything, the tour, removing ABA), and Display
+// (the app's theme, language and text size).
 //
 // Secrets typed here (phone tokens, the SMTP password) go only to Act
 // 'phone-set', are never shown or put back, and the fields are cleared once
@@ -13,11 +14,13 @@ import { h, $, fill, ago, dayTime, now } from '../dom.js';
 import { tile, line, COLORS } from '../icons.js';
 import { enter, knob, toggle, button, toast, spinner, confirmDialog, field, segmented, tick, said, words } from '../ui.js';
 import { createShield } from './netshield.js';
-import { ex } from '../os.js';
-import { t, tx, goT, goN, LANGS, NATIVE, longDay, language } from '../i18n.js';
+import { ex, host } from '../os.js';
+import { t, tx, goT, goN, num, LANGS, NATIVE, longDay, language } from '../i18n.js';
 import { presetName, presetCard } from '../words.js';
 
 const DOES = { alert: ['bell', COLORS.amber], freeze: ['snow', COLORS.ice], cut: ['netoff', COLORS.red], offline: ['pc', COLORS.red] };
+// ntfy's own server: the default, and the example of a plain address.
+const NTFY = 'https://ntfy.sh';
 const VIA = { ntfy: 'ntfy', pushover: 'Pushover', discord: 'Discord', email: 'via.email' };
 const viaName = v => VIA[v] ? (VIA[v].startsWith('via.') ? t(VIA[v]) : VIA[v]) : v;
 // your own response: what each action looks like
@@ -34,13 +37,13 @@ const CHANNELS = () => [
   { id: 'pushover', label: 'Pushover', icon: 'phone', color: COLORS.amber, sub: t('ch.pushover') },
   { id: 'email', label: t('via.emailCap'), icon: 'mail', color: COLORS.teal, sub: t('ch.email') },
 ];
-const TABS = [['protection', 'shield'], ['traps', 'hook'], ['netshield', 'netshield'], ['phone', 'phone'], ['updates', 'update'], ['upkeep', 'wrench'], ['display', 'eye']];
+const TABS = [['protection', 'shield'], ['traps', 'hook'], ['netshield', 'netshield'], ['undo', 'history'], ['phone', 'phone'], ['updates', 'update'], ['upkeep', 'wrench'], ['display', 'eye']];
 
 // The page's own checks, for a quick answer (ABA checks everything again).
 const isEmail = v => /^[^\s@<>()",;:]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(v);
 export const checks = {
   email: v => !v ? t('chk.email') : isEmail(v) ? '' : t('chk.notEmail'),
-  server: v => !v ? '' : /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?\/?$/.test(v) ? '' : t('chk.server'),
+  server: v => !v ? '' : /^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?\/?$/.test(v) ? '' : t('chk.server', { example: NTFY }),
   topic: v => !v ? t('chk.topic') : /^[A-Za-z0-9_-]{1,64}$/.test(v) ? (v.length < 12 ? t('chk.topicShort') : '') : t('chk.topicChars'),
   webhook: v => /^https:\/\/(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)\/api\/webhooks\/\d+\/[A-Za-z0-9_-]+$/.test(v) ? '' : t('chk.webhook'),
   pushKey: v => /^[A-Za-z0-9]{30}$/.test(v) ? '' : t('chk.pushKey'),
@@ -221,10 +224,78 @@ export function createSettings(app) {
   /* ================ NetShield (netshield.js) ================ */
   const shield = createShield(app, panes.netshield);
 
+  /* ================ Ransomware undo ================ */
+  const undoHero = enter(h('div.panel.s-undo'), 'up', .2), undoHow = enter(h('div.panel.s-udhow'), 'right', .3);
+  panes.undo.append(undoHero, undoHow);
+  const mac = () => host.os === 'darwin';
+  function drawUndoHow() {
+    fill(undoHow, h('div.ph', h('h3', t('ud.how'))), h('ul.ud-list',
+      [['history', COLORS.ice, 'ud.h1', 'ud.h1Text'], ['shield', COLORS.green, 'ud.h2', 'ud.h2Text'],
+        ['lock', COLORS.green, 'ud.h3', 'ud.h3Text'], ['warn', COLORS.amber, 'ud.h4', 'ud.h4Text']]
+        .map(([ic, c, b, p]) => h('li', tile(ic, c, 't-lg', { live: true }), h('div', h('b', t(b)), h('p', t(p)))))));
+  }
+  const pct = n => t('ud.pct', { n });
+  const EVERY = [2, 4, 8, 24].map(n => ({ id: String(n), label: n === 24 ? t('ud.daily') : t('ud.hours', { n }) }));
+  const KEEP = [1, 3, 7].map(n => ({ id: String(n), label: t('ud.days', { n }) }));
+  const CAP = [5, 10, 15, 20].map(n => ({ id: String(n), label: pct(n) }));
+  const undoSet = (kind, key) => async v => {
+    const r = await app.bridge.act(kind, '', v);
+    if (!said(r, t(key), t('ns.cantChangeIt'))) drawUndo(); else app.reload('settings', true);
+  };
+  const uEvery = segmented(t('ud.every'), EVERY, '4', undoSet('undo-every', 'ud.chEvery'), { cls: 'sm' });
+  const uKeep = segmented(t('ud.keep'), KEEP, '3', undoSet('undo-keep', 'ud.chKeep'), { cls: 'sm' });
+  const uCap = segmented(t('ud.cap'), CAP, '10', undoSet('undo-cap', 'ud.chCap'), { cls: 'sm' });
+  let undoBusy = false;
+  // (one decimal for GB, as `aba undo status` writes it)
+  const size = n => n >= 1 << 30 ? t('size.GB', { v: num(n / (1 << 30), 1, 1) }) : n >= 1 << 20 ? t('size.MB', { v: num(Math.round(n / (1 << 20))) }) : t('size.KB', { v: num(Math.max(0, Math.round(n / 1024))) });
+  // What ABA's service wrote about it (English): a sentence, as one.
+  const sentence = w => goN(w.replace(/^./, c => c.toUpperCase()).replace(/([^.])$/, '$1.'));
+  async function undoSwitch(on) {
+    if (on) {
+      undoBusy = true; drawUndo();
+      const r = await app.bridge.act('undo', '', 'on');
+      undoBusy = false; said(r, t('ud.onTaken'), t('ud.cantOn')); app.reload('settings'); return r.ok;
+    }
+    const r = await confirmDialog(t('ud.offQ'), [t('ud.off1'), t('ud.off2')], { yes: t('ud.offYes'), icon: 'history', color: COLORS.amber,
+      doIt: async () => { const r2 = await app.bridge.act('undo', '', 'off'); if (r2.ok) toast(words(r2, t('ud.isOff'), '') || t('ud.isOff'), 'ok'); return r2; } });
+    app.reload('settings'); return !!r;
+  }
+  async function undoNow() {
+    undoBusy = true; drawUndo();
+    const r = await app.bridge.act('undo-now');
+    undoBusy = false; said(r, t('ud.taken'), t('ud.cantTake')); app.reload('settings');
+  }
+  function drawUndo() {
+    const u = S.undo;
+    const disk = (u.disks || [])[0];
+    const n = u.on ? u.copies : 0;
+    let line1 = u.copies > 0 ? t('ud.offLeft', { n: u.copies }) : t('ud.offTurnOn');
+    if (u.on && u.copies === 0) line1 = t('ud.firstBeing');
+    else if (u.on) line1 = [u.copies > 1 ? t('ud.newestOldest', { newest: dayTime(u.newest), oldest: dayTime(u.oldest) }) : t('ud.newest', { newest: dayTime(u.newest) }),
+      u.held ? ' ' + t('ud.held', { n: u.held }) : ''];
+    let line2 = '';
+    if (disk && disk.total) line2 = disk.known ? (disk.max > 0 ? t('ud.diskAll', { used: size(disk.used), max: size(disk.max), free: size(disk.free), total: size(disk.total) })
+      : t('ud.diskAllNoMax', { used: size(disk.used), free: size(disk.free), total: size(disk.total) })) : t('ud.diskFree', { free: size(disk.free), total: size(disk.total) });
+    uEvery.set(String(u.everyHours)); uKeep.set(String(u.keepDays)); uCap.set(String(u.capPercent));
+    fill(undoHero,
+      h('div.ud-top2', tile('history', u.on ? COLORS.ice : COLORS.dim, 't-xl', { live: true }), h('div', h('h3', t('ud.title')),
+        h('b.ud-big', u.on ? String(n) : t('ud.off')), h('span.state', { data: { on: u.on && !u.problem ? '1' : '0' } }, !u.on ? t('ud.off') : u.problem ? t('ud.needsLook') : t('ud.copies', { n })))),
+      h('p.ud-line', line1), line2 ? h('p.ud-disk', line2) : null,
+      u.on && u.notes ? u.notes.map(x => h('p.ud-disk', sentence(x))) : null,
+      u.on && u.problem ? h('p.sp-problem', { role: 'alert' }, sentence(u.problem)) : u.on && u.warn ? h('p.sp-problem', sentence(u.warn)) : null,
+      u.on ? h('div.ud-sets', h('div.ud-set', h('h4', t('ud.every')), uEvery.el),
+        mac() ? h('div.ud-set', h('h4', t('ud.keep')), h('p.fine', t('ud.macKeep'))) : h('div.ud-set', h('h4', t('ud.keep')), uKeep.el),
+        mac() ? null : h('div.ud-set', h('h4', t('ud.cap')), uCap.el)) : null,
+      undoBusy ? h('div.ud-prog', spinner(), h('span', t('ud.taking'))) : u.on ? h('div.ud-acts', button(t('ud.takeNow'), { icon: 'history', cls: 'sm', onClick: undoNow })) : null,
+      h('div.ud-auto', toggle(u.on, t('ud.title'), undoSwitch), h('div', h('b', t('ud.keepMine')), h('p', u.on ? (mac() ? t('ud.saysMac') : t('ud.saysWin', { h: u.everyHours, d: u.keepDays, cap: pct(u.capPercent) }))
+        : t('ud.usesSpace')))));
+  }
+  drawUndoHow();
+
   /* ================ Phone alerts ================ */
   let via = '';
   const f = {
-    server: field(t('pf.server'), { placeholder: 'https://ntfy.sh', value: 'https://ntfy.sh', max: 200, check: checks.server }),
+    server: field(t('pf.server'), { placeholder: NTFY, value: NTFY, max: 200, check: checks.server }),
     topic: field(t('pf.topic'), { placeholder: 'aba-' + 'k3m9…', mono: true, max: 64, check: checks.topic, hint: t('pf.topicHint') }),
     token: field(t('pf.token'), { secret: true, max: 200, placeholder: '' }),
     webhook: field(t('pf.webhook'), { secret: true, max: 300, placeholder: t('pf.webhookPh'), hint: t('pf.webhookHint') }),
@@ -285,7 +356,7 @@ export function createSettings(app) {
     if (via === 'ntfy') {
       if (!f.server.ok()) return null;
       if (f.topic.value || !same) { if (!f.topic.ok()) return null; }
-      out.ntfy = { server: f.server.value || 'https://ntfy.sh', topic: f.topic.value, token: f.token.value };
+      out.ntfy = { server: f.server.value || NTFY, topic: f.topic.value, token: f.token.value };
     } else if (via === 'discord') {
       if (!need(f.webhook, t('pf.pasteWebhook'))) return null;
       if (f.webhook.value && !f.webhook.error(checks.webhook(f.webhook.value))) return null;
@@ -483,6 +554,11 @@ export function createSettings(app) {
     const nsTab = tabBtns.find(b => b.dataset.tab === 'netshield');
     nsTab.hidden = !(ns && ns.supported);
     if (ns && ns.supported) shield.update(ns); else if (tab === 'netshield') show('protection');
+    // ransomware undo (its tab only where it works)
+    const uTab = tabBtns.find(b => b.dataset.tab === 'undo');
+    uTab.hidden = !(st.undo && st.undo.supported);
+    if (st.undo && st.undo.supported) { drawUndoHow(); drawUndo(); } else if (tab === 'undo') show('protection');
+    fitTabs(); // (a tab came or went)
     // phone
     const ph = st.phone;
     if (!via || (ph.on && !document.activeElement.closest('.s-pform'))) { via = ph.on ? ph.via : via; chan.set(via); }

@@ -67,13 +67,14 @@ const focused = page => page.evaluate(() => {
 });
 
 for (const theme of ['dark', 'light']) {
-  test(`a11y: Tab goes through the rail and Home in order, every stop shows its focus, nothing traps it (${theme})`, async () => {
+  test(`a11y: Tab goes through Home and round to the rail in order, every stop shows its focus, nothing traps it (${theme})`, async () => {
     const { page, ctx } = await open('home=protected', { theme });
     const stops = [];
     for (let i = 0; i < 30; i++) { await page.keyboard.press('Tab'); stops.push(await focused(page)); }
     const names = stops.map(s => s.what);
     for (const want of ['Home', 'History', 'Baits', 'Trusted', 'Settings', 'Protection level', 'Run the safe test']) assert.ok(names.some(n => n.startsWith(want)), `Tab never reaches ${want}: ${names.join(' | ')}`);
-    assert.ok(names.indexOf('Home') < names.findIndex(n => n.startsWith('Protection level')), 'the rail comes before the screen');
+    // (the screen's heading has the focus first, so Tab goes into the screen, then the window's buttons, then round to the rail)
+    assert.ok(names.findIndex(n => n.startsWith('Protection level')) < names.indexOf('Home'), 'the screen comes first, then round to the rail');
     for (const s of stops.filter(s => s.what !== 'body')) { assert.ok(s.visible, `focus on something not shown: ${s.what}`); assert.ok(s.outline, `no focus ring on ${s.what}`); }
     assert.ok(new Set(names).size > 12, 'focus seems stuck: ' + names.join(' | '));
     await ctx.close();

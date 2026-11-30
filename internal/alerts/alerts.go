@@ -123,6 +123,9 @@ type Alert struct {
 	Autopsy *Autopsy `json:"autopsy,omitempty"`
 	// Mine is what a program caught by the miner trap asked for.
 	Mine *Mine `json:"mine,omitempty"`
+	// Undone: when the files it changed were restored (ransomware undo,
+	// through the CLI).
+	Undone time.Time `json:"undone,omitzero"`
 
 	// Ticks are the steps of "Do these now" (the autopsy's steps, or the
 	// checklist) the person ticked off, by StepKey. Only the CLI writes them
@@ -461,7 +464,8 @@ func SaveFromService(a *Alert) error {
 //   - the bait hits are both lists together;
 //   - an autopsy only on disk stays, and the evidence folder the CLI saved
 //     (see respond.Preserve) is kept in the service's autopsy;
-//   - the ticks and takedowns are the file's (only the CLI writes them);
+//   - the ticks and takedowns are the file's (only the CLI writes them),
+//     and so is the time its files were restored (undone);
 //
 // and everything else is the service's.
 func Merge(disk, svc *Alert) *Alert {
@@ -471,6 +475,9 @@ func Merge(disk, svc *Alert) *Alert {
 	out := *svc
 	if disk.Status == "resolved" && out.Status != "resolved" {
 		out.Status, out.Note = disk.Status, disk.Note
+	}
+	if out.Undone.IsZero() {
+		out.Undone = disk.Undone
 	}
 	out.Actions = append([]ActionResult(nil), svc.Actions...)
 	for _, d := range disk.Actions {

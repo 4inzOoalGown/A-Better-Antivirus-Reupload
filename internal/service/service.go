@@ -38,6 +38,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/recorder"
 	"github.com/vulnix0x4/a-better-antivirus/internal/session"
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
+	"github.com/vulnix0x4/a-better-antivirus/internal/undo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/watchdog"
 )
 
@@ -85,6 +86,7 @@ type server struct {
 
 	watchers // this operating system's way of noticing bait opens: service_<os>.go
 	recorderState
+	undoState
 }
 
 func newServer(echo bool) *server {
@@ -96,6 +98,7 @@ func newServer(echo bool) *server {
 	if _, err := os.Stat(s.cliExe); err != nil {
 		s.cliExe = exe // dev builds: one binary
 	}
+	s.undoKick = make(chan struct{}, 1)
 	s.eng = engine.New(s, uint32(os.Getpid()))
 	s.rec = recorder.New()
 	s.netRec = netrec.New()
@@ -146,6 +149,13 @@ func (s *server) reload() error {
 	s.netShield(cfg)
 	s.baitsChanged(st)
 	s.syncRecorder(st)
+	if undo.Sys().Supported() == nil {
+		s.undoNoticeOff(cfg) // (at once: also before the first look after a start)
+	}
+	select { // ransomware undo looks again (settings changed)
+	case s.undoKick <- struct{}{}:
+	default:
+	}
 	return nil
 }
 
@@ -223,6 +233,7 @@ func (s *server) run(ctx context.Context, ctl <-chan svcctl.Signal) error {
 	defer dialRefresh.Stop()
 	s.refreshDial(ctx)
 	go s.updateLoop(ctx)
+	go s.undoLoop(ctx)
 
 	for {
 		select {
@@ -467,6 +478,7 @@ func (s *server) SaveAlert(a *alerts.Alert) error {
 	// answered through the CLI meanwhile (see alerts.Merge).
 	err := alerts.SaveFromService(a)
 	s.publishSoon()
+	s.undoOnAlert(a)
 	return err
 }
 

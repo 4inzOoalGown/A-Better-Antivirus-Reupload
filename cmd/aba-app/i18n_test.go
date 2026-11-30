@@ -245,3 +245,55 @@ func TestGoWordsStillExist(t *testing.T) {
 		}
 	}
 }
+
+// The glossary (docs/translations.md) holds across a language: a place in
+// Settings is named as its tab is ("Settings › Phone alerts" when the tab
+// says "Phone alerts"), the words ABA chose aren't swapped for synonyms,
+// the reader is addressed one way (tú, você, vous, Sie), and French puts
+// a no-break space before : ; ? and !.
+func TestCatalogsKeepTheGlossary(t *testing.T) {
+	settings := map[string]string{"en": "Settings", "es": "Ajustes", "pt-BR": "Configurações", "fr": "Paramètres", "de": "Einstellungen"}
+	// (a word: no letter right before or after, accents included)
+	w := func(x string) string { return `(?:^|[^\p{L}])` + x + `(?:[^\p{L}]|$)` }
+	never := map[string][]string{
+		// (synonyms of a glossary word; the other way to address the reader)
+		"es":    {`señuelo`, `carnada`, w(`[Uu]sted(es)?`), w(`vosotros`), w(`ordenador`)},
+		"pt-BR": {`chamariz`, `ficheiro`, `utilizador`, w(`ecrã`), w(`telemóvel`), w(`registo`)},
+		"fr":    {w(`leurres?`), w(`[Tt]u`), w(`[Tt]on`), w(`[Tt]es`), w(`[Tt]oi`)},
+		"de":    {`Lockvogel`, w(`[Dd]u`), w(`[Dd]ein(e|en|em|er|es)?`), w(`[Dd]ich`)},
+	}
+	tabs := []string{"protection", "traps", "netshield", "undo", "phone", "updates", "upkeep", "display"}
+	en := loadCatalog(t, "en")
+	for _, lang := range catalogLangs {
+		cat := loadCatalog(t, lang)
+		names := map[string]bool{}
+		for _, tab := range tabs {
+			names[cat["tab."+tab]] = true
+		}
+		ref := regexp.MustCompile(regexp.QuoteMeta(settings[lang]) + `\s*›\s*`)
+		for k, v := range cat {
+			for _, loc := range ref.FindAllStringIndex(v, -1) {
+				rest, ok := v[loc[1]:], false
+				for n := range names {
+					// (the whole name: "Handy" isn't "Handy-Benachrichtigungen")
+					if after, found := strings.CutPrefix(rest, n); found && (after == "" || !regexp.MustCompile(`^[\p{L}-]`).MatchString(after)) {
+						ok = true
+					}
+				}
+				if !ok {
+					t.Errorf("%s %s: %q names no Settings tab (%v)", lang, k, v[loc[0]:min(len(v), loc[1]+30)], names)
+				}
+			}
+			for _, re := range never[lang] {
+				if m := regexp.MustCompile(re).FindString(v); m != "" {
+					t.Errorf("%s %s: %q isn't the glossary's word or way of address: %s", lang, k, m, v)
+				}
+			}
+			if lang == "fr" && v != en[k] { // (what stays English, such as a phone alert shown as it arrives, is English)
+				if m := regexp.MustCompile(`[^\s\x{00a0}\x{202f}][:;?!](\s|$)| [:;?!]`).FindString(v); m != "" && !strings.Contains(v, "://") {
+					t.Errorf("fr %s: %q wants a no-break space before the mark: %s", k, m, v)
+				}
+			}
+		}
+	}
+}

@@ -66,6 +66,71 @@ type State struct {
 	// Weekly is what the service keeps about the weekly phone summary
 	// (package weekly).
 	Weekly WeeklyState `json:"weekly,omitzero"`
+	// Undo is ransomware undo's record (docs/ransomware-undo.md): the copies
+	// ABA made (only those are ever deleted), what it changed in Windows'
+	// shadow storage limits, and the copies held for a catch.
+	Undo *UndoState `json:"undo,omitempty"`
+}
+
+// UndoState is what ransomware undo keeps (see package undo).
+type UndoState struct {
+	Copies []UndoCopy `json:"copies,omitempty"`
+	// Storage: Windows' shadow storage limits ABA set, with what they were.
+	Storage []UndoStorage `json:"storage,omitempty"`
+	// LastTry, LastError: the last time a copy was due, and why it failed
+	// ("" if it worked or was skipped for a reason in LastSkip).
+	LastTry   time.Time `json:"lastTry,omitzero"`
+	LastError string    `json:"lastError,omitempty"`
+	LastSkip  string    `json:"lastSkip,omitempty"`
+	// LastCatchCopy: the last copy taken because of a catch (at most one an hour).
+	LastCatchCopy time.Time `json:"lastCatchCopy,omitzero"`
+	// Vanished: ABA's copies that disappeared without ABA (already told).
+	Vanished []UndoCopy `json:"vanished,omitempty"`
+	// Disks: each disk's room as the service last saw it.
+	Disks []UndoDisk `json:"disks,omitempty"`
+	// WasOn: undo was on when the service last looked (it tells you when
+	// it goes off).
+	WasOn bool `json:"wasOn,omitempty"`
+	// Baselines: what everyone else's copies (System Restore's) held on
+	// each disk when ABA had none there: ABA's cap counts only what's above.
+	Baselines map[string]int64 `json:"baselines,omitempty"`
+}
+
+// UndoDisk is a disk's room, and its copies' share of it (Used, Max: Windows'
+// shadow storage; Max -1 unlimited, 0 none; Known false elsewhere).
+type UndoDisk struct {
+	Volume string    `json:"volume"`
+	Total  int64     `json:"total"`
+	Free   int64     `json:"free"`
+	Known  bool      `json:"known,omitempty"`
+	Used   int64     `json:"used,omitempty"`
+	Max    int64     `json:"max,omitempty"`
+	At     time.Time `json:"at"`
+}
+
+// UndoCopy is one copy ABA made.
+type UndoCopy struct {
+	ID      string    `json:"id"`               // Windows: the shadow copy's GUID; macOS: the snapshot's date
+	Volume  string    `json:"volume"`           // Windows: \\?\Volume{...}\; macOS: /
+	Device  string    `json:"device,omitempty"` // Windows: the shadow copy's device
+	Created time.Time `json:"created"`
+	// Held: kept beyond the keep setting until then, for a ransomware catch
+	// (HeldFor) whose files it can bring back.
+	Held    time.Time `json:"held,omitzero"`
+	HeldFor []string  `json:"heldFor,omitempty"`
+}
+
+// UndoStorage is a Windows shadow storage limit ABA changed.
+type UndoStorage struct {
+	Volume string `json:"volume"`
+	// Before: the maximum it had (-1 unlimited); Created: there was no shadow
+	// storage on that volume before ABA's first copy.
+	Before  int64 `json:"before"`
+	Created bool  `json:"created,omitempty"`
+	Set     int64 `json:"set"` // what ABA set it to (or found, if it left it alone)
+	// Theirs: someone changed it since ABA set it (or saw it): ABA leaves
+	// it alone from then on, and doesn't put it back.
+	Theirs bool `json:"theirs,omitempty"`
 }
 
 // WeeklyState: when the weekly phone summary last went out, and was tried.

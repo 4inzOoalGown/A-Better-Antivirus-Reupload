@@ -235,5 +235,34 @@
   "canary": {
     "on": false,
     "tokens": []
+  },
+  "undo": {
+    "supported": true,
+    "on": false,
+    "everyHours": 4,
+    "keepDays": 3,
+    "capPercent": 10,
+    "copies": 0,
+    "held": 0,
+    "disks": [],
+    "choices": {
+      "everyHours": [
+        4,
+        2,
+        8,
+        24
+      ],
+      "keepDays": [
+        3,
+        1,
+        7
+      ],
+      "capPercent": [
+        10,
+        5,
+        15,
+        20
+      ]
+    }
   }
 }

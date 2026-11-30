@@ -164,6 +164,7 @@ export function createCaught(app) {
     fill(more,
       a.buttons.length === 0 ? h('span.c-out', { data: { o: a.outcome } }, t('outcome.' + (OUTCOMES.includes(a.outcome) ? a.outcome : 'answered'))) : null,
       h('button.lnk', { type: 'button', data: { go: 'report' }, on: { click: () => app.go('report', { id: a.id }) } }, t('caught.seeReport'), line('chev')),
+      a.undo && a.undo.supported && a.undo.ransomware && !a.undo.restored ? h('button.lnk', { type: 'button', data: { go: 'undo' }, on: { click: () => app.go('report', { id: a.id }) } }, t('ud.titleRansom'), line('chev')) : null,
       a.buttons.length === 0 ? h('button.lnk.dim', { type: 'button', on: { click: () => app.go('home') } }, t('caught.backHome')) : null);
 
     held.dataset.on = a.frozenNow && a.frozenSince ? '1' : '0';

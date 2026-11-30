@@ -66,6 +66,8 @@ func fixtures() []fixture {
 		{"baits", func() any { return frozen.Baits() }},
 		{"settings", func() any { return settingsSource().Settings() }},
 		{"settings-custom", func() any { return customSettingsSource().Settings() }},
+		{"settings-undo", func() any { return undoSource().Settings() }},
+		{"alert-ransomware", func() any { return undoSource().Alert(ransomware()) }},
 		{"catalog", func() any { return catalogSource().Catalog() }},
 		{"trusted", func() any { return trustedSource().Trusted() }},
 		{"locked", func() any { return LockedView(pub(baseState(), 0), "v0.10.2", "", now) }},

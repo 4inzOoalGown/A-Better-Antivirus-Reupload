@@ -8,7 +8,7 @@
 // they're shown as they are, marked English (goN), under the page's own words.
 import { h, s, $, fill, bytes, offset, span, clock, dayTime, baseName, cap, clamp, now } from '../dom.js';
 import { tile, line, COLORS, alertIcon } from '../icons.js';
-import { button, spinner, copyButton, toast, dialog, confirmDialog, words } from '../ui.js';
+import { button, spinner, copyButton, toast, dialog, confirmDialog, words, tick } from '../ui.js';
 import { reduced } from '../gfx.js';
 import { didWhat, eventLabel, gist } from './caught.js';
 import { t, tx, goT, goN, language } from '../i18n.js';
@@ -314,6 +314,76 @@ export function createReport(app) {
     return panel('r-full', t('full.title'), tog, language() === 'en' ? null : h('p.fine', t('full.english')), body);
   }
 
+  /* ---- undo the damage (ransomware undo: docs/ransomware-undo.md) ---- */
+  // The plan (the dry run) and what a restore did, per alert, kept while
+  // the report is redrawn. Every path is shown as text; what ABA's service
+  // wrote (a reason, a note, a step) is English, marked as such.
+  const U = { id: '', busy: '', plan: null, out: null, err: null, step: '' };
+  const SHOW = 40;
+  // (a list that scrolls takes the focus, so the keyboard can scroll it)
+  const pathList = (items, label, cls = '') => h('ul.r-list.ud-files', { class: cls, tabindex: '0', 'aria-label': label }, items.slice(0, SHOW).map(it => h('li', h('span.mono.sel', it.path), it.why ? h('small', ' ', goN(it.why)) : null)));
+  const more = (n, shown) => n > shown ? h('p.fine', ...tx('ud.more', { n: n - shown, cmd: h('span.mono', 'aba undo preview') })) : null;
+  async function undoPreview(a) {
+    U.busy = 'preview'; U.err = null; U.out = null; update(A, true);
+    const r = await app.bridge.act('undo-preview', a.id);
+    U.busy = ''; U.plan = r.ok && r.details && Array.isArray(r.details.restore) ? r.details : null;
+    if (!U.plan) U.err = words({ ok: false, message: r.message }, '', t('ud.cantCompare'));
+    update(A, true);
+  }
+  async function undoRestore(a, unsure) {
+    const p = U.plan; const n = p.counts.restore + (unsure ? p.counts.unsure : 0);
+    const ok = await confirmDialog(t('ud.confirmT', { n }), [t('ud.confirm1', { when: dayTime(p.copies[0].created) }), t('ud.confirm2')],
+      { yes: t('ud.restoreThem'), icon: 'history', color: COLORS.ice });
+    if (!ok) return;
+    U.busy = 'restore'; U.step = ''; update(A, true);
+    const stop = app.watchProgress(evs => { const st = evs.filter(e => e.event === 'step'); U.step = st.length ? st[st.length - 1].text : ''; update(A, true); });
+    // (the preview's digest: ABA restores only if a fresh look finds the same)
+    const r = await app.bridge.act('undo-restore', a.id, p.digest + (unsure ? ',unsure' : ''));
+    stop(); U.busy = '';
+    U.out = r.details && Array.isArray(r.details.restored) ? r.details : null;
+    toast(U.out ? (U.out.failed.length ? t('ud.someFailed', { n: U.out.restored.length, f: U.out.failed.length }) : t('ud.restoredN', { n: U.out.restored.length }))
+      : words({ ok: false, message: r.message }, '', t('ud.didntFinish')), r.ok ? 'ok' : 'bad');
+    U.plan = null; await app.refreshAlert(a.id); update(A, true);
+  }
+  function undoPanel(a) {
+    const u = a.undo; if (!u || !u.supported) return null;
+    if (U.id !== a.id) Object.assign(U, { id: a.id, busy: '', plan: null, out: null, err: null });
+    const kids = [];
+    kids.push(h('div.ud-top', tile('history', COLORS.ice, 't-lg', { live: true }), h('div', h('p', t(u.ransomware ? 'ud.introRansom' : 'ud.introReader')),
+      !u.on ? h('p.fine', t('ud.offNote')) : null,
+      u.restored ? h('p.ud-done', line('check'), t('ud.restoredAt', { when: dayTime(u.restored) })) : null)));
+    if (U.busy === 'preview') kids.push(h('div.s-prog', spinner(), h('span', t('ud.comparing'))));
+    else if (U.busy === 'restore') kids.push(h('div.s-prog', spinner(), h('span', U.step ? goN(U.step) : t('ud.restoring'))));
+    else if (U.out) {
+      const o = U.out;
+      kids.push(h('p.ud-sum', line(o.failed.length ? 'warn' : 'check'), t('ud.restoredN', { n: o.restored.length }), o.failed.length ? [' ', t('ud.failedN', { n: o.failed.length })] : null));
+      if (o.failed.length) kids.push(h('ul.r-list.ud-files.bad', { tabindex: '0', 'aria-label': t('ud.lFailed') }, o.failed.slice(0, SHOW).map(d => h('li', h('span.mono.sel', d.path), h('small', ' ', goN(d.error))))), more(o.failed.length, SHOW));
+      const moved = o.restored.filter(d => d.as);
+      if (moved.length) kids.push(h('h4', t('ud.putBackNext')), h('ul.r-list.ud-files', { tabindex: '0', 'aria-label': t('ud.putBackNext') }, moved.slice(0, SHOW).map(d => h('li', h('span.mono.sel', d.as)))));
+      if (o.record) kids.push(h('p.fine', ...tx('ud.record', { path: h('span.mono.sel', o.record) })));
+    } else if (U.plan) {
+      const p = U.plan, c = p.counts;
+      for (const n of p.notes) kids.push(h('p.ud-note', line('warn'), goN(n)));
+      const when = p.copies.length ? dayTime(p.copies[0].created) : '';
+      const un = c.unsure ? tick(false, t('ud.alsoRestore')) : null;
+      if (!c.restore && !c.unsure) kids.push(h('p.ud-sum', line('check'), when ? t('ud.nothingFrom', { when }) : t('ud.nothing')));
+      else kids.push(h('p.ud-sum', when ? t('ud.toRestoreFrom', { n: c.restore, size: bytes(c.bytes), when }) : t('ud.toRestore', { n: c.restore, size: bytes(c.bytes) })),
+        // (the button first: the lists can be long)
+        h('div.ud-btns', button(t('ud.restoreThese'), { icon: 'history', cls: 'primary sm', onClick: () => undoRestore(a, un && un.getAttribute('aria-checked') === 'true') }),
+          button(t('ud.lookAgain'), { icon: 'refresh', cls: 'sm ghost', onClick: () => undoPreview(a) }),
+          h('span.fine', t('ud.keptRenamed'))));
+      if (c.restore) kids.push(pathList(p.restore, t('ud.lRestore')), more(c.restore, Math.min(SHOW, p.restore.length)));
+      if (c.unsure) kids.push(h('h4', t('ud.unsureH', { n: c.unsure })), pathList(p.unsure, t('ud.lUnsure')), more(c.unsure, Math.min(SHOW, p.unsure.length)), h('label.ud-un', un, h('span', t('ud.alsoRestoreN', { n: c.unsure }))));
+      if (c.new) kids.push(h('h4', t('ud.newH', { n: c.new })), pathList(p.new, t('ud.lNew')), more(c.new, Math.min(SHOW, p.new.length)));
+      if (c.kept) kids.push(h('p.fine', t('ud.keptOther', { n: c.kept })));
+    } else {
+      if (U.err) kids.push(h('p.ud-note', line('warn'), h('span', U.err)));
+      kids.push(h('div.ud-btns', button(t(u.ransomware ? 'ud.seeRestorable' : 'ud.seeChanged'), { icon: 'history', cls: 'sm' + (u.ransomware ? ' primary' : ''), onClick: () => undoPreview(a) })),
+        h('p.fine', t('ud.nothingChanges')));
+    }
+    return panel('r-undo', t(u.ransomware ? 'ud.titleRansom' : 'ud.titleReader'), null, kids);
+  }
+
   /* ---- share it, copy it raw, look again ---- */
   function tools(a) {
     const exp = button(t('tools.save'), { icon: 'save', cls: 'sm', onClick: () => exportIoc(a) });
@@ -341,9 +411,9 @@ export function createReport(app) {
     ], { wide: true });
   }
 
-  function update(a) {
+  function update(a, force) {
     if (!a) return;
-    const key = JSON.stringify(a); if (key === last) return; last = key;
+    const key = JSON.stringify(a); if (key === last && !force) return; last = key;
     const fresh = !A || A.id !== a.id; A = a; const keep = el.scrollTop;
     const r = a.report, p = a.program, ready = r && !r.pending;
     const title = p ? t('report.title', { name: p.name }) : goT(a.title);
@@ -358,12 +428,14 @@ export function createReport(app) {
     const two = (cls, ...kids) => { kids = kids.filter(Boolean); return kids.length ? h('div.r-two', { class: cls + (kids.length === 1 ? ' one' : '') }, kids) : null; };
     flowBox = null; flowData = null;
     fill(wrap, head,
+      a.undo && a.undo.ransomware ? undoPanel(a) : null,
       ready ? unsure(r) : null,
       ready ? timeline(a, r) : null,
       two('', todo(a, ready ? r : null), sending(a, ready ? r : null)),
       ready ? flow(a, r) : null,
       two('b', ready ? files(r) : null, program(a)),
       two('c', evidence(a, ready ? r : null), ready ? seen(r) : null),
+      a.undo && !a.undo.ransomware ? undoPanel(a) : null,
       ready && r.steps.length && a.checklist.length ? panel('r-after', t('report.after'), null, h('ol.r-check', a.checklist.map(w => h('li', goN(w))))) : null,
       ready ? fullText(r) : null);
     for (const pn of wrap.querySelectorAll('[data-reveal]')) { if (fresh && !reduced) io.observe(pn); else pn.classList.add('in'); }
