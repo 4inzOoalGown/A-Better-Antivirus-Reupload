@@ -5,9 +5,11 @@
 
 .DESCRIPTION
   The real thing, end to end: a silent install, then the service, `aba doctor`,
-  the "Installed apps" entry, the Start menu shortcut, a second run (settings
-  must survive), an older installer (must be refused), and an uninstall through
-  the command Windows itself would run, after which nothing may be left.
+  the "Installed apps" entry, the Start menu shortcut, what's left for the
+  app's welcome tour, a second run (settings must survive), an older installer
+  (must be refused), and an uninstall through the command Windows itself would
+  run, after which nothing may be left. Then two more installs: with no option
+  (what a double-click installs) and with every tour option given.
 
   DO NOT run this on a PC you care about: it installs ABA, plants baits and
   removes ABA again, including an install that was already there. It is meant
@@ -74,6 +76,17 @@ function Run-Setup([string]$exe, [string]$name, [string[]]$more = @()) {
 }
 function SetupLog([string]$name) { Get-Content (Join-Path $logDir "$name.log") -Raw }
 function Config { Get-Content "$data\config.json" -Raw | ConvertFrom-Json }
+# What the install left for the app's welcome tour to ask (internal/tour): '' when nothing.
+$tourFile = Join-Path $data 'welcome-tour.json'
+function TourLeft { if (Test-Path $tourFile) { ((Get-Content $tourFile -Raw | ConvertFrom-Json).left) -join ',' } else { '' } }
+function Uninstall([string]$name) {
+    $quiet = (Get-ItemProperty $appKey).QuietUninstallString
+    $p = Start-Process -FilePath $env:ComSpec -ArgumentList "/d /s /c `"$quiet`"" -PassThru -NoNewWindow
+    $null = $p.Handle
+    if (-not $p.WaitForExit(300000)) { $p.Kill(); Fail "${name}: aba uninstall was still running after 5 minutes" }
+    Check ($p.ExitCode -eq 0) "${name}: ran $quiet (exit code $($p.ExitCode))"
+    Check (WaitFor { -not (Test-Path $installDir) -and -not (Get-Service FileAccessMonitor -ErrorAction SilentlyContinue) } 60) "${name}: ABA is gone again"
+}
 function BaitCount { @((Get-Content "$data\state.json" -Raw | ConvertFrom-Json).baits.PSObject.Properties).Count }
 # Everything in Windows' lists of installed programs that looks like ABA or its installer.
 function AppEntries {
@@ -160,11 +173,15 @@ Check ($baits -ge 10) "$baits baits planted"
 Check ((SetupLog 'install') -match 'Sending a test to your phone') 'a phone test was sent (the ntfy topic reached ABA)'
 Check ($cfg.minerTrap -eq $true) 'the miner trap is on, as asked'
 Check (-not $cfg.clipboardBait) 'the clipboard bait is off: a silent install never switches a trap on by itself'
+Check (-not $cfg.netshield.on) 'NetShield is off: not asked for'
 Check (WaitFor { @(TrapRules).Count -gt 0 } 60) "the miner trap's name rules are in place ($(@(TrapRules).Count))"
 Check (WaitFor { PoolLeadsToTrap } 60) 'a mining pool''s name leads to the trap'
 $poolsFile = Join-Path $installDir 'miner-pools.txt'
 Check ((Test-Path $poolsFile) -and (Get-FileHash $poolsFile).Hash -eq (Get-FileHash (Join-Path $PSScriptRoot '..\internal\minertrap\miner-pools.txt')).Hash) 'the list of mining pools is installed next to aba.exe, as published'
 Check ((MachinePath) -contains $installDir) 'the program folder is on PATH'
+# Setup asks nothing: the app's welcome tour asks what no option decided.
+Check ((TourLeft) -eq 'clipboard,netshield') "the app's welcome tour is left the clipboard bait and NetShield, not what the options decided ($(TourLeft))"
+Check ((SetupLog 'install') -match 'Optional extras') 'aba install said so'
 # What Setup ran, it ran from a folder of its own in Program Files (checked
 # against the hashes it was built with), and took that folder away after.
 Check ((SetupLog 'install') -match "Setup's own folder: .*\\ABA Setup \d+") 'Setup ran ABA from a folder of its own in Program Files'
@@ -215,6 +232,7 @@ Check ($cfg.autoUpdate -eq $false) 'automatic updates are still off'
 Check ($cfg.preset -eq 'balanced') 'the response is still Balanced'
 Check ($cfg.minerTrap -eq $true -and -not $cfg.clipboardBait) 'the traps are as they were'
 Check ((BaitCount) -eq $baits) "still $baits baits"
+Check ((TourLeft) -eq 'clipboard,netshield') "what's left for the tour is as it was ($(TourLeft))"
 Check ((Get-Service FileAccessMonitor).Status -eq 'Running') 'the service is running again'
 Check (@(AppEntries).Count -eq 1) 'still one entry in Installed apps'
 Check ((Test-Path $appShortcut) -and -not (Test-Path $shortcut) -and -not (Test-Path $reportsShortcut)) 'the Start menu still has just ABA'
@@ -245,9 +263,31 @@ Check (-not (Test-Path $reportsShortcut)) 'the ABA reports shortcut is gone'
 Check (-not (Test-Path $webview)) 'the app''s WebView2 profile is gone'
 Check (-not ((MachinePath) -contains $installDir)) 'the program folder is off PATH'
 Check (-not (Test-Path "$data\config.json")) 'the settings are gone'
+Check (-not (Test-Path $tourFile)) 'and what was left for the welcome tour'
 Check (-not @(TrapRules).Count) 'the miner trap''s name rules are gone'
 Check (-not (PoolLeadsToTrap)) 'mining pools'' names resolve normally again'
 # aba.exe can't delete its own folder while it runs; a helper does it right after.
 Check (WaitFor { -not (Test-Path $installDir) } 60) 'the program folder is gone'
+
+# ---------------------------------------------------------------- no options at all
+Step 'A silent install with no options is what a double-click installs'
+$code = Run-Setup $Setup 'plain'
+Check ($code -eq 0) 'the installer reported success (exit code 0)'
+$cfg = Config
+Check ($cfg.preset -eq 'balanced' -and $cfg.autoUpdate -eq $true) 'Balanced, automatic updates on'
+Check (-not $cfg.clipboardBait -and -not $cfg.minerTrap -and -not $cfg.netshield.on) 'the clipboard bait, the miner trap and NetShield are off'
+Check ((BaitCount) -ge 10) "$(BaitCount) baits planted"
+Check ((TourLeft) -eq 'phone,clipboard,miners,netshield,updates') "the app's welcome tour asks all of it ($(TourLeft))"
+Check (-not (Test-Path (Join-Path $data 'app\welcomed'))) 'and comes up the first time the app opens'
+Uninstall 'plain'
+
+# ---------------------------------------------------------------- every tour option given
+Step 'A silent install with every tour option given leaves the tour nothing to ask'
+$code = Run-Setup $Setup 'decided' @("/NTFYTOPIC=$topic", '/AUTOUPDATE=1', '/CLIPPERS=0', '/MINERS=0', '/NETSHIELD=off')
+Check ($code -eq 0) 'the installer reported success (exit code 0)'
+$cfg = Config
+Check (-not $cfg.clipboardBait -and -not $cfg.minerTrap -and -not $cfg.netshield.on -and $cfg.autoUpdate -eq $true) 'as given'
+Check (-not (Test-Path $tourFile)) 'nothing is left for the welcome tour: it never comes up by itself'
+Uninstall 'decided'
 
 Write-Host "`nABA-Setup.exe installs, repairs, refuses to downgrade and uninstalls cleanly ($Arch)." -ForegroundColor Green

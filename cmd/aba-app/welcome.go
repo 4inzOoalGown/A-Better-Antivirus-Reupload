@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"slices"
 	"time"
 )
 
@@ -22,4 +23,16 @@ func welcomedAt(path string) bool {
 // markWelcomed leaves the marker (the time, for whoever looks).
 func markWelcomed(path string, now time.Time) error {
 	return os.WriteFile(path, []byte(now.UTC().Format(time.RFC3339)+"\n"), 0o600)
+}
+
+// stillOwed is what of owed the page says is still left: never anything the
+// install didn't leave (the page isn't trusted).
+func stillOwed(owed, page []string) []string {
+	var out []string
+	for _, it := range owed {
+		if slices.Contains(page, it) {
+			out = append(out, it)
+		}
+	}
+	return out
 }

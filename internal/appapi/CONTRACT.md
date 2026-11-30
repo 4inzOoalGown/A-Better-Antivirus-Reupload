@@ -35,7 +35,7 @@ an error.
 
 | method | returns | notes |
 |---|---|---|
-| `Info()` | `{mode, elevated, version, alert, runtime, guard, selftest, probe}` | `mode` "full" or "locked"; `alert` is the alert the app was opened for (`--alert`), or "" |
+| `Info()` | `{mode, elevated, version, alert, runtime, guard, selftest, probe, welcome, tour}` | `mode` "full" or "locked"; `alert` is the alert the app was opened for (`--alert`), or ""; `tour` is what a first install left for the welcome tour to ask (`internal/tour` items), `welcome` whether the tour comes up by itself now |
 | `Snapshot()` | Snapshot | Home + the frame (title bar state, version) |
 | `Alert(id)` | Alert | Caught screen + Full report |
 | `History()` | History | |
@@ -48,6 +48,8 @@ an error.
 | `Progress()` | `{running, kind, events: [Event]}` | events of the running `test` / `update` (poll every ~300 ms while Act is pending) |
 | `OpenElevated()` | string | locked view's "Open ABA": "" or why it didn't happen |
 | `Copy(text)` | bool | puts text (max 256 KB) on the clipboard (the page can't) |
+| `WelcomeDone()` | bool | the welcome tour was seen (or skipped): it doesn't come up by itself again |
+| `SetupLeft(left)` | bool | the tour was gone through to its end; `left` is what it still owes (a "Turn on" that failed), only items the install left count; nothing left: no more "Finish setting up" |
 | `Pending()` | string | an alert ID to show now ("" if none): set when ABA catches something while the app is open (poll every ~2 s) |
 
 In full mode the data methods read the files fresh on every call: call

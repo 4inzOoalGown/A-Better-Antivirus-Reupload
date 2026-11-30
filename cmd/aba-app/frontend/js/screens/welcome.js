@@ -1,8 +1,17 @@
 // The welcome tour: the first time ABA opens after it's installed (and from
-// Settings › Upkeep any time). Five steps over the bait web: what ABA does,
+// Settings › Upkeep any time). Steps over the bait web: what ABA does,
 // phone alerts (a quick ntfy setup, optional), the clipboard and miner
 // traps, NetShield's lists (where it works), automatic updates, then the safe
 // test with its live freeze.
+//
+// Setup asks nothing: it leaves the extras off and the tour asks
+// (app.tourLeft(): what the install left, package tour). Those steps come
+// with the recommended choice already made (both traps on, NetShield's
+// malware and ads lists), and Next turns it on: accepting is one click a
+// step. Skip leaves them off, and Home says "Finish setting up" until the
+// tour is gone through to its end (SetupLeft: what's still owed, such as a
+// "Turn on" that failed, keeps it there). What an administrator chose
+// on Setup's command line isn't asked again.
 // Skippable at every step; seen or skipped, it doesn't come up by itself
 // again (WelcomeDone).
 import { h, $, fill, plural } from '../dom.js';
@@ -26,7 +35,7 @@ export function createWelcome(app) {
   const count = h('span.wl-count');
   const body = h('div.wl-body', { 'aria-live': 'polite' }), hero = h('div.wl-hero', { 'aria-hidden': 'true' });
   const backB = button('Back', { icon: 'back', cls: 'sm ghost', onClick: async () => go(i - 1) });
-  const nextB = button('Next', { cls: 'sm primary', onClick: async () => go(i + 1) });
+  const nextB = button('Next', { cls: 'sm primary', onClick: async () => { await settle(STEPS[i]); go(i + 1); } });
   nextB.append(line('chev'));
   const skip = h('button.lnk.dim.wl-skip', { type: 'button', on: { click: () => close() } }, 'Skip the tour');
   const card = h('div.panel.wl-card', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Welcome to ABA' },
@@ -34,13 +43,29 @@ export function createWelcome(app) {
   el.append(h('div.wl-shade'), hero, card);
 
   let i = 0, open = false, st = null, sn = null, prevFocus = null;
+  // Setup mode: what the install left to ask (owed), and what the steps show
+  // chosen for it until Next (stage). Empty owed: the tour as a tour.
+  let owed = [], asked = [], stage = {};
+  const asks = it => owed.includes(it);
   const topic = field('Your topic', { mono: true, max: 64, check: checks.topic, hint: 'Long and hard to guess: whoever knows it can read your alerts.' });
 
   async function show() {
     if (open) return; open = true; i = 0; prevFocus = document.activeElement;
     [st, sn] = await Promise.all([app.bridge.settings().catch(() => null), app.bridge.snapshot().catch(() => null)]);
     topic.value = newTopic();
-    STEPS = ALL_STEPS.filter(x => x !== 'shield' || (st && st.netshield && st.netshield.supported));
+    owed = app.tourLeft().slice(); asked = owed.slice();
+    stage = { clipboard: true, miners: true, shield: true,
+      lists: new Set(st && st.netshield ? st.netshield.lists.filter(l => l.recommended).map(l => l.id) : ['malware', 'ads']) };
+    const has = { shield: !!(st && st.netshield && st.netshield.supported) };
+    if (owed.length) {
+      const trapsLeft = (asks('clipboard') && st && st.clipboard.supported) || (asks('miners') && st && st.miners.supported);
+      STEPS = ALL_STEPS.filter(x => ({ phone: asks('phone'), traps: trapsLeft, shield: asks('netshield') && has.shield,
+        updates: asks('updates') && !!(st && st.update && st.update.updatable) })[x] ?? true);
+      // (what this system has no step for isn't owed: there's nothing to turn on)
+      const stepFor = { phone: 'phone', clipboard: 'traps', miners: 'traps', netshield: 'shield', updates: 'updates' };
+      owed = owed.filter(it => STEPS.includes(stepFor[it]) && (stepFor[it] !== 'traps' || (st && st[it].supported)));
+    } else STEPS = ALL_STEPS.filter(x => x !== 'shield' || has.shield);
+    skip.textContent = owed.length ? 'Skip for now' : 'Skip the tour';
     fill(dots, STEPS.map(() => h('li', h('i'))));
     el.hidden = false; document.body.classList.add('touring');
     for (const s of document.querySelectorAll('#rail, #stage, #wc')) s.inert = s.id !== 'wc';
@@ -67,7 +92,49 @@ export function createWelcome(app) {
     if (!f.length) return; const k = f.indexOf(document.activeElement);
     if (e.shiftKey && k <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && k === f.length - 1) { e.preventDefault(); f[0].focus(); }
   }
-  function go(n) { if (n < 0 || n >= STEPS.length) { if (n >= STEPS.length) close(); return; } i = n; draw(true); }
+  function go(n) {
+    if (n < 0) return;
+    if (n >= STEPS.length) { finished(); close(); return; }
+    i = n; if (STEPS[i] === 'test') finished(); draw(true);
+  }
+  // Every question was answered (the last step is the test): only what didn't turn on is still owed.
+  function finished() { if (!asked.length) return; asked = []; app.setupLeft(owed.slice()); }
+
+  // Next on a step that asks what the install left: what it shows is chosen.
+  // (An action that fails says so; it stays off, and Home asks again.)
+  async function settle(step) {
+    if (!owed.length) return;
+    const fail = (r, what) => { if (!r.ok) toast(r.message || `Couldn't turn on ${what}.`, 'bad'); return r.ok; };
+    const done = it => { owed = owed.filter(x => x !== it); };
+    if (step === 'phone') done('phone');
+    if (step === 'updates') done('updates');
+    if (step === 'traps') {
+      for (const [it, name] of [['clipboard', 'the clipboard bait'], ['miners', 'the miner trap']]) {
+        if (!asks(it)) continue;
+        if (stage[it] && !fail(await app.bridge.act(it, '', 'on'), name)) continue;
+        done(it);
+      }
+    }
+    if (step === 'shield' && asks('netshield')) {
+      let ok = true;
+      if (stage.shield) for (const id of stage.lists) ok = fail(await app.bridge.act('netshield-list', id, 'on'), 'NetShield') && ok;
+      if (ok) done('netshield');
+    }
+    if (step === 'traps' || step === 'shield') { st = await app.bridge.settings().catch(() => st); app.reload('settings', true); app.refresh(); }
+  }
+  // What Next does on this step: turn on what it shows chosen, or just go on.
+  function nextWords() {
+    if (i === STEPS.length - 1) return 'Finish';
+    if (i === 0) return 'Show me around';
+    const step = STEPS[i];
+    const turnsOn = (step === 'traps' && ['clipboard', 'miners'].some(it => asks(it) && stage[it] && st && st[it].supported))
+      || (step === 'shield' && asks('netshield') && stage.shield && stage.lists.size > 0);
+    return turnsOn ? 'Turn on and continue' : 'Next';
+  }
+  const setNext = () => { nextB.querySelector('span').textContent = nextWords(); };
+  // A switch for what the install left: it only changes what Next turns on.
+  const staged = (on, label, put) => toggle(on, label, async v => { put(v); setNext(); return true; });
+  const pending = () => h('p.wl-or.wl-note', 'What’s switched on here turns on when you continue. ', h('b', 'Skip for now'), ' leaves it off.');
 
   const sw = (kind, name) => async on => {
     const r = await app.bridge.act(kind, '', on ? 'on' : 'off');
@@ -83,7 +150,7 @@ export function createWelcome(app) {
     [...dots.children].forEach((d, k) => { d.classList.toggle('done', k < i); d.classList.toggle('now', k === i); });
     count.textContent = `${i + 1} of ${STEPS.length}`;
     backB.hidden = i === 0;
-    nextB.querySelector('span').textContent = i === STEPS.length - 1 ? 'Finish' : i === 0 ? 'Show me around' : 'Next';
+    setNext();
     const s = { web, phone, traps, shield, updates, test }[step]();
     fill(body, s.body); fill(hero, s.hero || null);
     if (anim) { for (const x of [body, hero]) { x.classList.remove('in'); void x.offsetWidth; x.classList.add('in'); } }
@@ -128,11 +195,15 @@ export function createWelcome(app) {
   /* ---- 3: clipper and miner traps ---- */
   function traps() {
     const rows = [];
-    if (st && st.clipboard.supported) rows.push(h('div.wl-trap', tile('clipboard', COLORS.amber, 't-xl', { live: true }), h('div', h('b', 'Clipboard bait'), h('p', 'Clippers swap a crypto address you copied for the thief’s. ABA puts a bait address out now and then, and catches whatever swaps it.')), toggle(st.clipboard.on, 'Clipboard bait', sw('clipboard', 'the clipboard bait'))));
-    if (st && st.miners.supported) rows.push(h('div.wl-trap', tile('pick', COLORS.green, 't-xl', { live: true }), h('div', h('b', 'Miner trap'), h('p', 'Hidden miners use your PC to make money for someone else. ABA runs a fake mining pool they walk into.')), toggle(st.miners.on, 'Miner trap', sw('miners', 'the miner trap'))));
+    // (setup mode: only what the install left; what Setup was told stays as it is)
+    const shows = it => st && st[it].supported && (!asked.length || asked.includes(it));
+    const sw2 = (it, label, name) => asks(it) ? staged(stage[it], label, v => { stage[it] = v; }) : toggle(st[it].on, label, sw(it, name));
+    if (shows('clipboard')) rows.push(h('div.wl-trap', tile('clipboard', COLORS.amber, 't-xl', { live: true }), h('div', h('b', 'Clipboard bait'), h('p', 'Clippers swap a crypto address you copied for the thief’s. ABA puts a bait address out now and then, and catches whatever swaps it.')), sw2('clipboard', 'Clipboard bait', 'the clipboard bait')));
+    if (shows('miners')) rows.push(h('div.wl-trap', tile('pick', COLORS.green, 't-xl', { live: true }), h('div', h('b', 'Miner trap'), h('p', 'Hidden miners use your PC to make money for someone else. ABA runs a fake mining pool they walk into. Turn it off if you mine crypto on this PC yourself.')), sw2('miners', 'Miner trap', 'the miner trap')));
+    const waiting = asks('clipboard') || asks('miners');
     return {
-      body: [h('p.wl-kick', 'Recommended: on'), h('h2', 'Two more traps'),
-        rows.length ? [h('p.wl-text', 'Not every thief steals files. These two catch the ones that steal money another way.'), rows]
+      body: [h('p.wl-kick', 'Recommended: on'), h('h2', rows.length === 1 ? 'One more trap' : 'Two more traps'),
+        rows.length ? [h('p.wl-text', 'Not every thief steals files. These catch the ones that steal money another way.'), rows, waiting ? pending() : null]
           : h('p.wl-text', 'This system has no clipboard or miner trap: the baits do all the work.')],
       hero: h('div.wl-orbs', tile('clipboard', COLORS.amber, 't-xl o1', { live: true }), tile('pick', COLORS.green, 't-xl o2', { live: true }), tile('virus', COLORS.red, 't-xl o3', { live: true })),
     };
@@ -147,9 +218,25 @@ export function createWelcome(app) {
       st = await app.bridge.settings().catch(() => st); app.reload('settings', true); draw(false);
       return r.ok;
     };
+    const intro = h('p.wl-text', 'NetShield keeps every app on this PC away from sites on public block lists: malware and scams, ads and trackers, and more if you like. If ABA ever stops, your internet works as before.');
+    const kick = h('p.wl-kick', 'Recommended: malware and ads on');
+    if (asks('netshield')) {
+      // What the install left: chosen, not yet on.
+      const words = () => !stage.shield ? 'Stays off.' : stage.lists.size ? `Blocks ${n.lists.filter(l => stage.lists.has(l.id)).map(l => short(l.label).toLowerCase()).join(', ')}.` : 'No list picked: stays off.';
+      const say = h('p', words());
+      const put = (id, v) => { if (v) stage.lists.add(id); else stage.lists.delete(id); say.textContent = words(); };
+      const items = n.lists.map(l => { const [ic, c] = kindIcon(l.id); const li = h('li', { class: stage.lists.has(l.id) ? 'on' : '', title: l.says }, tile(ic, c, 't-sm'), h('span', short(l.label)),
+        staged(stage.lists.has(l.id), l.label, v => { put(l.id, v); li.classList.toggle('on', v); })); return li; });
+      return {
+        body: [kick, h('h2', 'Block bad sites'), intro,
+          h('div.wl-trap', tile('netshield', COLORS.green, 't-xl', { live: true }), h('div', h('b', 'NetShield'), say),
+            staged(stage.shield, 'NetShield', v => { stage.shield = v; say.textContent = words(); })),
+          h('ul.wl-lists', items), pending()],
+        hero: h('div.wl-orbs', tile('netshield', COLORS.green, 't-xl o1', { live: true }), tile('megaphone', COLORS.amber, 't-xl o2', { live: true }), tile('virus', COLORS.red, 't-xl o3', { live: true })),
+      };
+    }
     return {
-      body: [h('p.wl-kick', 'Recommended: malware and ads on'), h('h2', 'Block bad sites'),
-        h('p.wl-text', 'NetShield keeps every app on this PC away from sites on public block lists: malware and scams, ads and trackers, and more if you like. If ABA ever stops, your internet works as before.'),
+      body: [kick, h('h2', 'Block bad sites'), intro,
         h('div.wl-trap', tile('netshield', COLORS.green, 't-xl', { live: true }), h('div', h('b', 'NetShield'), h('p', n.on ? `On: ${n.lists.filter(l => l.on).map(l => short(l.label).toLowerCase()).join(', ')}.` : 'Off.')),
           toggle(n.on, 'NetShield', async on => { const ok = await sw('netshield', 'NetShield')(on); draw(false); return ok; })),
         h('ul.wl-lists', n.lists.map(l => { const [ic, c] = kindIcon(l.id);
