@@ -7,7 +7,8 @@
 - When the browser you're using opens its fake profile, something put its code into it. ABA already left the browser
   running (you'd lose your tabs) and cut its internet. Now it also finds **the program that put the code there** (it
   holds a handle that can write into the browser's memory) and, if ABA would stop it for reading a bait itself, freezes
-  it and cuts its internet: that program is where the stolen data goes next. The popup offers to kill it; the browser
+  it (elevated or not, never the browser, even when that program started it) and looks into it: that program is where
+  the stolen data goes next. Its file loses its internet only when it's an unsigned program in your folders. The popup offers to kill it; the browser
   stays cut off until you give it its internet back. Tested with real tools: ChromElevator (App-Bound Encryption
   bypass) on Chrome, Edge and Brave 158 caught 9 of 9 times, frozen 132–235 ms after it opened the fake profile.
   Details and evidence: docs/browser-hijack.md.
