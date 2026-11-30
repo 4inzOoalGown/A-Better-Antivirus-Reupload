@@ -210,3 +210,23 @@ func TestPopupGetsTheDownloadMarkQuickly(t *testing.T) {
 		t.Fatalf("stuck mark: popup after %v, %v %+v", d, f2.desktop, f2.shownOrigin)
 	}
 }
+
+// The program's fingerprint is saved before the autopsy is done (it can
+// take seconds): "It's mine" on an unsigned program, said at once, trusts
+// that fingerprint.
+func TestFingerprintSavedBeforeTheAutopsy(t *testing.T) {
+	e, f := setup("balanced")
+	img := `C:\Users\bob\AppData\Local\Temp\mytool.exe`
+	f.images[100] = img
+	f.hashes[img] = "ab12"
+	f.autopsyGate = make(chan struct{})
+	defer close(f.autopsyGate)
+	e.HandleAccess(ev(100, img, desktopBait, 1))
+	a := savedWhere(t, f, func(a *alerts.Alert) bool { return a.Process.SHA256 != "" })
+	f.mu.Lock()
+	cases := len(f.cases)
+	f.mu.Unlock()
+	if a.Process.SHA256 != "ab12" || cases != 0 {
+		t.Fatalf("fingerprint %q, autopsies done %d", a.Process.SHA256, cases)
+	}
+}

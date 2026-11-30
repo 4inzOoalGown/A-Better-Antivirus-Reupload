@@ -1795,11 +1795,14 @@ func (e *Engine) autopsy(a *alerts.Alert, c autopsy.Case, kill ...uint32) {
 	// meanwhile the program stays frozen and held (Hold came before the
 	// alert went out).
 	more := !c.Test && e.afterAlert(a, c, true)
+	if more {
+		// Saved now, not after the autopsy (seconds later): "It's mine" on
+		// an unsigned program trusts its fingerprint, and you may well say
+		// so before the autopsy is done.
+		e.saveCopy(a, "with what it ran and loaded")
+	}
 	res := e.Ops.Autopsy(c)
 	if res == nil {
-		if more {
-			e.saveCopy(a, "with what it ran and loaded")
-		}
 		return
 	}
 	e.mu.Lock()

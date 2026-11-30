@@ -38,6 +38,7 @@ type fakeOps struct {
 	saved             map[string]*alerts.Alert
 	desktop           []string
 	shownOrigin       []*origin.Origin // the program's download mark, as the popup had it
+	autopsyGate       chan struct{}    // Autopsy waits for it (nil: it doesn't)
 	phone             []string
 	retired           []string
 	state             *config.State
@@ -200,6 +201,9 @@ func (f *fakeOps) SuspendMore(root uint32, already []uint32) []uint32 {
 func (f *fakeOps) UpdateState(fn func(*config.State) error) error { return fn(f.state) }
 
 func (f *fakeOps) Autopsy(c autopsy.Case) *alerts.Autopsy {
+	if f.autopsyGate != nil {
+		<-f.autopsyGate
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.cases = append(f.cases, c)

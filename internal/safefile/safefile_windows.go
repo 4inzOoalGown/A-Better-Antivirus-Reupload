@@ -506,6 +506,23 @@ func FinalPath(path string) (string, error) {
 	}
 }
 
+// Fingerprint is path's SHA-256, read the safe way (Look) within d, if
+// it's at most max bytes; skip says why not.
+func Fingerprint(path string, d time.Duration, max int64) (sum, skip string) {
+	f, skip := BoundedWhy(d, func() Facts {
+		return Look(path, Options{NoSignature: true, MaxHash: max, Deadline: time.Now().Add(d)})
+	})
+	switch {
+	case skip != "":
+		return "", skip
+	case f.Missing:
+		return "", SkipGone
+	case f.SHA256 == "" && f.Skip == "":
+		return "", SkipFailed
+	}
+	return f.SHA256, f.Skip
+}
+
 // Signature checks path's signature the safe way within d (see Unchecked
 // for what it is when it couldn't be).
 func Signature(path string, d time.Duration) provenance.Result {
