@@ -125,7 +125,8 @@ for (const name of ALERTS) {
       assert.match(t, a.frozenNow ? /Frozen\./ : a.test ? /Test passed\./ : /Killed\.|Trusted\.|Noted\.|Stopped\./);
       assert.equal(await o.page.locator('.c-actions button').count(), a.buttons.length, 'its answers');
       if (a.report && !a.report.pending) assert.ok(t.includes(a.report.headline), 'did it take real data');
-      if (a.frozenNow) assert.match(await text(o.page, '#held'), /Held in ice for\s+\d+:\d\d/);
+      // (its words, shown or not: the badge shows only over the 3D scene, and is hidden from screen readers when it isn't)
+      if (a.frozenNow) assert.match(await o.page.locator('#held').textContent(), /Held in ice for\s+\d+:\d\d/);
       await o.done();
 
       o = await open(`home=${a.frozenNow ? 'frozen' : 'protected'}&alert=${name}&screen=report&tier=${tier}`);

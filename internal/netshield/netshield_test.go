@@ -547,17 +547,18 @@ func TestParseSite(t *testing.T) {
 	}
 }
 
-// Setup's /NETSHIELD= option (installer/aba.iss) names the same lists, in
-// the same order, when it tells IT what it takes.
+// Setup's /NETSHIELD= option (installer/aba.iss; its words are in
+// installer/messages.iss) names the same lists, in the same order, when it
+// tells IT what it takes.
 func TestInstallerLists(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join("..", "..", "installer", "aba.iss"))
+	b, err := os.ReadFile(filepath.Join("..", "..", "installer", "messages.iss"))
 	if err != nil {
 		t.Skip(err)
 	}
 	const lead = "/NETSHIELD must be lists separated by commas ("
 	i := strings.Index(string(b), lead)
 	if i < 0 {
-		t.Fatal("aba.iss has no /NETSHIELD message")
+		t.Fatal("messages.iss has no /NETSHIELD message")
 	}
 	rest := string(b)[i+len(lead):]
 	ids := strings.Split(rest[:strings.Index(rest, ")")], ",")
@@ -566,7 +567,7 @@ func TestInstallerLists(t *testing.T) {
 		want = append(want, c.ID)
 	}
 	if !slices.Equal(ids, want) {
-		t.Fatalf("aba.iss lists %v, the catalog %v", ids, want)
+		t.Fatalf("messages.iss lists %v, the catalog %v", ids, want)
 	}
 }
 

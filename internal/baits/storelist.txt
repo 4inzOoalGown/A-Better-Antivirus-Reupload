@@ -1,0 +1,50 @@
+# The real stores' files the flight recorder watches (see stores.go).
+#
+# macOS builds read these lists from storelist.bin, the same text scrambled
+# (storelist.go): a plain list of browser, keychain and wallet files in a
+# program is what password stealers carry, and Kaspersky called ABA for macOS
+# a stealer for it. Windows and Linux builds keep them written out in Go
+# (stores_plain.go, stores_windows.go, stores_linux.go): change them there
+# too. After editing this file, run:
+#
+#     go test ./internal/baits -run TestStoreList -update-storelist
+#
+# and commit both files. Tests fail while storelist.bin, or the lists a
+# build carries, differ from this file.
+#
+# Lines are tab-separated. Files and folders use "/"; "*" is any one folder or
+# part of a name.
+#
+#   chromium <file>   a Chromium-family browser's secrets, in every profile
+#   firefox  <file>   Firefox's, in every profile folder
+#   extra <os> <id> <kind> <base> <root> <files> <skip> <name>
+#       a real store no bait stands in for. base: profile, roaming or local
+#       (the person's home, roaming and local app data folders); root is the
+#       folder under it. files and skip: patterns under root, "|" between
+#       them, "-" for none.
+
+chromium	Local State
+chromium	*/Login Data
+chromium	*/Login Data For Account
+chromium	*/Ya Passman Data
+chromium	*/Cookies
+chromium	*/Network/Cookies
+chromium	*/Web Data
+chromium	*/Local Extension Settings/nkbihfbeogaeaoehlefnkodbefgpgknn/*
+
+firefox	*/logins.json
+firefox	*/key4.db
+firefox	*/cookies.sqlite
+
+extra	windows	ssh	keys	profile	.ssh	id_*|*.pem	*.pub	your SSH keys
+extra	windows	credman	keys	roaming	Microsoft/Credentials	*	-	your Windows Credential Manager
+extra	windows	credman-local	keys	local	Microsoft/Credentials	*	-	your Windows Credential Manager
+
+extra	darwin	ssh	keys	profile	.ssh	id_*|*.pem	*.pub	your SSH keys
+extra	darwin	aws-keys	keys	profile	.aws	credentials	-	your AWS keys
+extra	darwin	keychain	keys	profile	Library/Keychains	login.keychain-db|login.keychain	-	your login keychain
+extra	darwin	safari	browser	profile	Library	Cookies/Cookies.binarycookies|Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies	-	your Safari
+
+extra	linux	ssh	keys	profile	.ssh	id_*|*.pem	*.pub	your SSH keys
+extra	linux	aws-keys	keys	profile	.aws	credentials	-	your AWS keys
+extra	linux	keyring	keys	profile	.local/share	keyrings/*.keyring|kwalletd/*.kwl	-	your desktop's password store (GNOME Keyring or KWallet)

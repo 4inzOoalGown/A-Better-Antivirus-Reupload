@@ -40,7 +40,7 @@ const (
 // toHosted is t as an alert keeps it.
 func toHosted(t *hosted.Target) *alerts.Hosted {
 	return &alerts.Hosted{Kind: t.Kind, Path: t.Path, Entry: t.Entry, Via: t.Via, Code: t.Code, CLSID: t.CLSID,
-		Remote: t.Remote, Missing: t.Missing, Unchecked: t.Unchecked, Skip: t.Skip, Aside: t.Aside}
+		Remote: t.Remote, Missing: t.Missing, Unchecked: t.Unchecked, Skip: t.Skip, LinkedBefore: t.LinkedBefore}
 }
 
 // withinValue is safefile.Bounded (a cap on calls given up on included).
