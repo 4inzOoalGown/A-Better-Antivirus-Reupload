@@ -186,7 +186,7 @@ test('hostile strings render as plain text', async () => {
     if (screen === 'report') {
       for (const s of [a.program.commandLine, a.program.origin.line, a.report.addresses[0].value, a.report.addresses[1].value, 'loot<b>.zip', '<iframe src=javascript:alert(6)>.txt']) assert.ok(t.includes(s), 'shown as text: ' + s);
       assert.ok(t.includes('‹U+202E›'), 'the right-to-left override is made visible');
-      for (const s of ['<svg onload=alert(8)>.dll', a.program.payload.entry, '<script>alert(10)</script>.dll', '<s>Kaspersky</s> Lab', 'Evil <b>Corp</b>']) assert.ok(t.includes(s), 'shown as text: ' + s);
+      for (const s of ['<svg onload=alert(8)>.dll', a.program.payload.entry, '<script>alert(10)</script>.dll', 'Started by <marquee>‹U+202E›.exe, which is signed by AO Kaspersky Lab (Kaspersky, a security company)', 'Evil <b>Corp</b>']) assert.ok(t.includes(s), 'shown as text: ' + s);
     }
     const dom = await page.evaluate(() => ({
       injected: document.querySelectorAll('img, iframe, textarea, object, embed, form, a[href], base, meta[http-equiv], link:not([href="style.css"]), style').length,
