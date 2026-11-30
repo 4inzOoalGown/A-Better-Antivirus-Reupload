@@ -97,7 +97,7 @@ func Run() []Result {
 	// The warning that says so on the screen when the service isn't running.
 	if ok, detail := watchdog.Status(); ok {
 		add(OK, "Stopped warning", detail, "")
-	} else if admin {
+	} else if admin && s != svcctl.NotInstalled {
 		add(Warning, "Stopped warning", "nothing would tell you if ABA stopped: "+detail, "aba doctor --fix")
 	}
 
