@@ -15,7 +15,7 @@ import (
 // uses): a folder placeholder, a file written inside it (on this PC), and
 // a file placeholder whose contents aren't here.
 var (
-	cldapi              = windows.NewLazySystemDLL("cldapi.dll")
+	cldapi               = windows.NewLazySystemDLL("cldapi.dll")
 	cfRegisterSyncRoot   = cldapi.NewProc("CfRegisterSyncRoot")
 	cfUnregisterSyncRoot = cldapi.NewProc("CfUnregisterSyncRoot")
 	cfCreatePlaceholders = cldapi.NewProc("CfCreatePlaceholders")
@@ -33,24 +33,24 @@ type cfSyncRegistration struct {
 }
 
 type cfSyncPolicies struct {
-	StructSize                             uint32
+	StructSize                              uint32
 	HydrationPrimary, HydrationModifier     uint16
 	PopulationPrimary, PopulationModifier   uint16
 	InSync, HardLink, PlaceholderManagement uint32
 }
 
 type cfPlaceholderCreateInfo struct {
-	RelativeFileName                         *uint16
+	RelativeFileName                        *uint16
 	Creation, LastAccess, LastWrite, Change int64
-	FileAttributes                           uint32
-	_                                        uint32
-	FileSize                                 int64
-	FileIdentity                             unsafe.Pointer
-	FileIdentityLength                       uint32
-	Flags                                    uint32
-	Result                                   int32
-	_                                        uint32
-	CreateUsn                                int64
+	FileAttributes                          uint32
+	_                                       uint32
+	FileSize                                int64
+	FileIdentity                            unsafe.Pointer
+	FileIdentityLength                      uint32
+	Flags                                   uint32
+	Result                                  int32
+	_                                       uint32
+	CreateUsn                               int64
 }
 
 func TestCloudFolders(t *testing.T) {
