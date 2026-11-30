@@ -160,3 +160,18 @@ func TestAnEmptyFileIsNoCopyOfAnEmptyBait(t *testing.T) {
 		t.Errorf("an empty temp file was taken for a bait: %s", what)
 	}
 }
+
+// Run from the CLI (Case.NoBaitReads), the autopsy never opens a bait to
+// compare a staged file with it: that read would be an alert against ABA. A
+// copy is then known by its name only.
+func TestNoBaitReadsNeverOpensABait(t *testing.T) {
+	root := t.TempDir()
+	bait := filepath.Join(root, "Vivaldi", "User Data", "Default", "Login Data")
+	write(t, bait, []byte("fake logins"))
+	k := newKnown(map[string]string{bait: "Vivaldi browser profile"}, nil, nil)
+	k.noBaitReads = true
+	v, _ := k.classify(filepath.Join(root, "Temp", "x", "Default", "Login Data"), 11, func() (uint32, bool) { return 1, true })
+	if v != likeBait || k.baits[0].crcDone {
+		t.Fatalf("verdict %v, bait read: %v", v, k.baits[0].crcDone)
+	}
+}

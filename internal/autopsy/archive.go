@@ -55,9 +55,10 @@ func archiveKind(p string) string {
 // known is what an archive's entries (and loose staged files) are checked
 // against: the baits and the real stores' files.
 type known struct {
-	baits  []knownFile
-	reals  []knownFile
-	stores []baits.Store
+	noBaitReads bool // never checksum a bait (see Case.NoBaitReads)
+	baits       []knownFile
+	reals       []knownFile
+	stores      []baits.Store
 }
 
 type knownFile struct {
@@ -157,7 +158,7 @@ func (k *known) classify(name string, size int64, crc func() (uint32, bool)) (ve
 	}
 	for i := range k.baits {
 		b := &k.baits[i]
-		if b.size != size {
+		if b.size != size || k.noBaitReads {
 			continue
 		}
 		if s, ok := getSum(); ok {

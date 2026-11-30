@@ -61,6 +61,10 @@ type Case struct {
 	// real stores: what's found is checked against both.
 	BaitFiles map[string]string
 	Stores    []baits.Store
+	// NoBaitReads: whoever runs the autopsy must never open a bait (the CLI,
+	// when the service didn't run it: its read would be an alert against ABA
+	// itself). A copy of a bait is then recognised by its name only.
+	NoBaitReads bool
 	// Own are processes that are the genuine app of a store (pid -> store
 	// ID): a real browser frozen for something else (a sweep it was part
 	// of). Its opens of its own data are the browser at work, not a theft,
@@ -303,6 +307,7 @@ func Run(c Case, h Hooks) *alerts.Autopsy {
 		}
 	}
 	k := newKnown(c.BaitFiles, c.Stores, realFiles)
+	k.noBaitReads = c.NoBaitReads
 
 	// Files it has open.
 	open := map[string]bool{}

@@ -206,6 +206,7 @@ func Preserve(a *alerts.Alert, rep *Report) {
 	if err != nil {
 		return
 	}
+	c.NoBaitReads = true // (this is the CLI, not the service: see Case.NoBaitReads)
 	ap := autopsy.Run(c, autopsy.SystemHooks(cfg == nil || !cfg.NoMemoryImage))
 	alerts.Update(a.ID, func(x *alerts.Alert) {
 		if x.Autopsy == nil || x.Autopsy.Finished.IsZero() {
