@@ -29,6 +29,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/recorder"
+	"github.com/vulnix0x4/a-better-antivirus/internal/safefile"
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
 	"github.com/vulnix0x4/a-better-antivirus/internal/winsec"
 )
@@ -485,7 +486,9 @@ func (s *server) indexBaitFiles(st *config.State) {
 				continue
 			}
 			live[strings.ToLower(f.Path)] = true
-			if id, ok := paths.FileID(f.Path); ok {
+			// (Its identity without following a link: a link put in a
+			// bait's place says nothing about the bait.)
+			if id, ok := safefile.ID(f.Path); ok {
 				ids[id] = f.Path
 			}
 		}
@@ -510,7 +513,7 @@ func (s *server) indexBaitFiles(st *config.State) {
 // indexBaitFiles): every identity on record for path that isn't the file
 // there now.
 func (s *server) formerCopies(path string) []formerCopy {
-	cur, _ := paths.FileID(path)
+	cur, _ := safefile.ID(path) // (no link followed: see indexBaitFiles)
 	s.mu.Lock()
 	var ids []string
 	for id, p := range s.baitIDs {

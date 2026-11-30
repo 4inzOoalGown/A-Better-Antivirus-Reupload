@@ -17,7 +17,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -438,7 +437,7 @@ func (s *server) ImagePath(pid uint32) (string, error)     { return procinfo.Ima
 func (s *server) UserSession(pid uint32) bool              { return procinfo.UserSession(pid) }
 func (s *server) Elevated(pid uint32) bool                 { return procinfo.Elevated(pid) }
 func (s *server) CreateTime(pid uint32) int64              { t, _ := procinfo.CreateTime(pid); return t }
-func (s *server) Verify(p string) provenance.Result        { return provenance.Verify(p) }
+func (s *server) Verify(p string) provenance.Result        { return s.verifyFile(p) }
 func (s *server) SuspendTree(pid uint32) ([]uint32, error) { return s.suspendTree(pid) }
 func (s *server) KillTree(pid uint32) error                { return procinfo.KillTree(pid) }
 func (s *server) Forensics(pid uint32, p *alerts.Process)  { engine.ProcessDetails(pid, p) }
@@ -484,8 +483,8 @@ func (s *server) SaveAlert(a *alerts.Alert) error {
 	return err
 }
 
-func (s *server) SideLoaded(pid uint32, image string) (string, bool) {
-	return procinfo.SideLoaded(pid, image, func(p string) bool { return provenance.Verify(p).Valid })
+func (s *server) SideLoaded(pid uint32, image string) (dll, unsure string) {
+	return s.sideLoaded(pid, image)
 }
 
 func (s *server) Hold(pids []uint32) {
@@ -838,52 +837,18 @@ func (s *server) decideOpenAlone(path string, op detect.Op, at time.Time, pid ui
 	return true
 }
 
-var (
-	selfHashOnce sync.Once
-	selfHash     string
-	cliHash      string
-	hashCacheMu  sync.Mutex
-	hashCache    = map[string]string{}
-)
+// IsSelf reports whether image is a copy of ABA's own executable (see
+// isSelf in filesafety_<os>.go). (A path check isn't enough: the CLI may run
+// from Downloads or a build folder.)
+func (s *server) IsSelf(image string) bool { return image != "" && s.isSelf(image) }
 
-// IsSelf reports whether image is a copy of ABA's own executable, by SHA-256.
-// (A path check isn't enough: the CLI may run from Downloads or a build folder.)
-// The installed CLI counts too: on macOS it isn't byte for byte the service's
-// program, because signing the app bundle changes the bundle's main program.
-func (s *server) IsSelf(image string) bool {
-	selfHashOnce.Do(func() {
-		selfHash, _ = procinfo.FileSHA256(s.selfExe)
-		cliHash, _ = procinfo.FileSHA256(s.cliExe)
-	})
-	if image == "" {
-		return false
-	}
-	h := s.Hash(image)
-	return h != "" && (h == selfHash || h == cliHash)
-}
-
-// Hash returns a file's SHA-256, cached by path, size and modification time.
+// Hash returns a file's SHA-256 ("" when it couldn't be read safely in
+// time: see hashFile).
 func (s *server) Hash(image string) string {
 	if image == "" {
 		return ""
 	}
-	key := strings.ToLower(image)
-	if fi, err := os.Stat(image); err == nil {
-		key += fmt.Sprintf("|%d|%d", fi.Size(), fi.ModTime().UnixNano())
-	}
-	if id, ok := paths.FileID(image); ok {
-		key += "|" + id
-	}
-	hashCacheMu.Lock()
-	h, ok := hashCache[key]
-	hashCacheMu.Unlock()
-	if !ok {
-		h, _ = procinfo.FileSHA256(image)
-		hashCacheMu.Lock()
-		hashCache[key] = h
-		hashCacheMu.Unlock()
-	}
-	return h
+	return s.hashFile(image)
 }
 
 func (s *server) markReady() { s.once2.Do(func() { close(s.ready) }) }

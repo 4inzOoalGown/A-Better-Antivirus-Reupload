@@ -624,9 +624,11 @@ func (s *Source) Alert(a *alerts.Alert) *Alert {
 
 func program(a *alerts.Alert) *Program {
 	p := a.Process
-	out := &Program{Name: exeName(a), Path: p.Image, PID: p.PID, Signed: p.Signature.Valid, Signer: p.Signature.Signer,
-		Signature: signatureWords(p), SHA256: p.SHA256, Folder: folderWords(p.Image), CommandLine: p.CommandLine,
-		User: p.User, Exited: p.Exited}
+	// (What the program chose is made visible here too, not only by the
+	// page: see Payload.)
+	out := &Program{Name: alerts.Visible(exeName(a)), Path: alerts.Visible(p.Image), PID: p.PID, Signed: p.Signature.Valid,
+		Signer: alerts.Visible(p.Signature.Signer), Signature: signatureWords(p), SHA256: p.SHA256, Folder: folderWords(p.Image),
+		CommandLine: alerts.Visible(p.CommandLine), User: alerts.Visible(p.User), Exited: p.Exited}
 	if !p.Signature.Valid {
 		out.Signer = ""
 	}
@@ -635,7 +637,7 @@ func program(a *alerts.Alert) *Program {
 		if par.Exited || par.Image == "" {
 			out.StartedBy = "a program that has ended since"
 		} else {
-			out.StartedBy = base(par.Image)
+			out.StartedBy = alerts.Visible(base(par.Image))
 		}
 	}
 	if o := p.Origin; o != nil {
@@ -643,7 +645,7 @@ func program(a *alerts.Alert) *Program {
 		if o.File != "" && !strings.EqualFold(o.File, p.Image) {
 			l += " (" + base(o.File) + ")"
 		}
-		out.Origin = &Origin{URL: o.URL, Referrer: o.Referrer, Via: o.Via, Line: l}
+		out.Origin = &Origin{URL: alerts.Visible(o.URL), Referrer: alerts.Visible(o.Referrer), Via: alerts.Visible(o.Via), Line: alerts.Visible(l)}
 	}
 	if len(p.Parents) > 1 {
 		out.StartChain = alerts.StartChain(p, exeName(a))
@@ -681,7 +683,7 @@ func signatureWords(p *alerts.Process) string {
 	sig := p.Signature
 	switch {
 	case sig.Valid:
-		return "Signed by " + sig.Signer + "."
+		return "Signed by " + alerts.Visible(sig.Signer) + "."
 	case sig.Signed:
 		e := sig.Error
 		if e == "" {

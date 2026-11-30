@@ -11,3 +11,6 @@ func Probe(path string) (found bool, skip string) { return false, "" }
 
 // ID is Windows only for now.
 func ID(path string) (string, bool) { return "", false }
+
+// Stat is Windows only for now.
+func Stat(path string) (id string, size int64, mtime int64, skip string) { return "", 0, 0, SkipFailed }

@@ -33,7 +33,6 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/detect"
 	"github.com/vulnix0x4/a-better-antivirus/internal/hosted"
-	"github.com/vulnix0x4/a-better-antivirus/internal/origin"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
@@ -68,8 +67,10 @@ type Ops interface {
 	// file on disk (a stealer injected into a legitimate program).
 	InjectedCode(pid uint32) (string, bool)
 	// SideLoaded looks for an unsigned DLL loaded from the program's own folder
-	// (a stealer riding inside a signed program) and returns its path.
-	SideLoaded(pid uint32, image string) (string, bool)
+	// (a stealer riding inside a signed program) and returns its path; unsure
+	// says why ABA couldn't tell (a DLL it couldn't check, a list it couldn't
+	// finish), which counts against the program.
+	SideLoaded(pid uint32, image string) (dll, unsure string)
 	// Modules lists the files mapped into pid as its program and DLLs, as
 	// the system names them (nil where it doesn't say); complete is false
 	// when the list couldn't be finished (procinfo.Modules).
@@ -1042,7 +1043,16 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		// DLL from that same folder: the stealer is the DLL (sideloading). That
 		// also means it isn't "the real app reading its own data".
 		if !v.Evasion && !v.ByRule && sig.Valid && cls.UserWritable(image) && (v.DecoyOwner || (!v.Ignored && v.Tier != config.TierCritical)) {
-			if dll, found := e.Ops.SideLoaded(oa.PID, image); found {
+			switch dll, unsure := e.Ops.SideLoaded(oa.PID, image); {
+			case unsure != "":
+				// It's judged on what it loaded: what couldn't be checked is
+				// held against it (a stealer would hold its DLL or hide it).
+				why := []string{filepath.Base(image) + " is signed and runs from a folder anyone can write to, but " + unsure + ": a stealer riding inside a signed program looks like that"}
+				if dll != "" {
+					why = append(why, "the DLL: "+dll)
+				}
+				v = classify.Verdict{Tier: config.TierCritical, Swept: v.Swept, Reasons: append(why, v.Reasons...)}
+			case dll != "":
 				v = classify.Verdict{Tier: config.TierCritical, Swept: v.Swept, Reasons: append([]string{
 					filepath.Base(image) + " is signed, but it's running an unsigned DLL from its own folder (" + filepath.Base(dll) + "): that's how stealers ride inside legitimate programs", "the DLL: " + dll}, v.Reasons...)}
 			}
@@ -1433,6 +1443,26 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		}
 		return nil
 	})
+	// Once handle is done with a (the alert saved, held, told, or noted
+	// quietly), its program's details that need its files are looked up
+	// in the background, unless the autopsy does it (it lists what's
+	// loaded while the program is frozen): see Engine.afterAlert.
+	autopsied := false
+	defer func() {
+		if test || autopsied || a.Process == nil {
+			return
+		}
+		go func() {
+			defer func() {
+				if r := recover(); r != nil {
+					e.Ops.Logf("PANIC looking at what %s ran: %v", a.ID, r)
+				}
+			}()
+			if e.afterAlert(a, autopsy.Case{AlertID: a.ID, PID: oa.PID, Image: image}) {
+				e.saveCopy(a, "with its program's details")
+			}
+		}()
+	}()
 	if err := e.Ops.SaveAlert(a); err != nil {
 		e.Ops.Logf("save alert: %v", err)
 	}
@@ -1574,20 +1604,9 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		} else {
 			go e.autopsy(a, c, kill...)
 		}
-	} else if !test && a.Process != nil && (a.Process.Hosted != nil || droppedScript(a.Process) != "") {
-		// No autopsy (nothing frozen): what a host program ran is on disk
-		// all the same.
-		go func() {
-			defer func() {
-				if r := recover(); r != nil {
-					e.Ops.Logf("PANIC looking at what %s ran: %v", a.ID, r)
-				}
-			}()
-			if e.afterAlert(a, autopsy.Case{AlertID: a.ID, PID: oa.PID, Image: image}) {
-				e.saveCopy(a, "with what it ran")
-			}
-		}()
+		autopsied = true
 	}
+
 	if test {
 		e.Ops.KillTree(oa.PID)
 		// The test reader is gone: don't leave it on the frozen list.
@@ -2439,10 +2458,9 @@ func ProcessDetails(pid uint32, p *alerts.Process) {
 		pids = []uint32{pid}
 	}
 	p.Connections, _ = procinfo.Connections(pids)
-	if p.Image != "" {
-		p.SHA256, _ = procinfo.FileSHA256(p.Image)
-	}
-	p.Origin = origin.Find(originCandidates(p)...)
+	// Its fingerprint and download mark are read once the alert is out
+	// (Engine.afterAlert): its file is its own choice, and it could hold
+	// it (an oplock), pad it to gigabytes or put a link in its way.
 }
 
 // originCandidates are the files whose download mark says where this came

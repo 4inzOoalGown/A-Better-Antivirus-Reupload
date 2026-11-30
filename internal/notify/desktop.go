@@ -146,9 +146,9 @@ func Details(a *alerts.Alert) string {
 	var b strings.Builder
 	fmt.Fprintln(&b, sentence(a.Summary))
 	if p := a.Process; p != nil {
-		fmt.Fprintf(&b, "\nProgram: %s (pid %d)\n", a.ExeName(), p.PID)
+		fmt.Fprintf(&b, "\nProgram: %s (pid %d)\n", alerts.Visible(a.ExeName()), p.PID)
 		if p.Image != "" {
-			fmt.Fprintln(&b, p.Image)
+			fmt.Fprintln(&b, alerts.Visible(p.Image))
 		}
 		sig := p.Signature.String()
 		if a.Kind == alerts.KindMiner && p.Signature.Valid {
@@ -158,7 +158,7 @@ func Details(a *alerts.Alert) string {
 		}
 		fmt.Fprintf(&b, "%s: %s\n", vouchLabel, sig)
 		if p.Origin != nil {
-			fmt.Fprintln(&b, p.Origin.Line(p.Image))
+			fmt.Fprintln(&b, alerts.Visible(p.Origin.Line(p.Image)))
 		}
 		if h := p.Hosted; h != nil {
 			fmt.Fprintln(&b, h.Line(nil))
@@ -167,7 +167,7 @@ func Details(a *alerts.Alert) string {
 		case len(p.Parents) > 1:
 			fmt.Fprintf(&b, "Started by: %s\n", alerts.StartChain(p, a.ExeName()))
 		case len(p.Parents) == 1 && !p.Parents[0].Exited:
-			fmt.Fprintf(&b, "Started by: %s\n", procBase(p.Parents[0].Image))
+			fmt.Fprintf(&b, "Started by: %s\n", alerts.Visible(procBase(p.Parents[0].Image)))
 		}
 		for _, l := range alerts.SecurityLines(p) {
 			fmt.Fprintln(&b, l)

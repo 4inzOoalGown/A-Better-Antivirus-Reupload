@@ -49,6 +49,9 @@ type Options struct {
 	Deadline time.Time // stop reading then (zero: no deadline)
 	// Bait names the bait a file ID is ("" none). May be nil.
 	Bait func(id string) string
+	// NoHash: only the signature (and the download mark); NoSignature: only
+	// the fingerprint.
+	NoHash, NoSignature bool
 }
 
 // Words for Facts.Skip.

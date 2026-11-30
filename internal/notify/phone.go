@@ -97,13 +97,13 @@ func FromAlert(a *alerts.Alert) Message {
 		fmt.Fprintln(&b, l)
 	}
 	if a.Process != nil {
-		fmt.Fprintf(&b, "Process: %s (pid %d)\n", a.ExeName(), a.Process.PID)
+		fmt.Fprintf(&b, "Process: %s (pid %d)\n", alerts.Visible(a.ExeName()), a.Process.PID)
 		if a.Process.Image != "" {
-			fmt.Fprintf(&b, "Path: %s\n", a.Process.Image)
+			fmt.Fprintf(&b, "Path: %s\n", alerts.Visible(a.Process.Image))
 		}
 		fmt.Fprintf(&b, "Signature: %s\n", a.Process.Signature)
 		if o := a.Process.Origin; o != nil {
-			fmt.Fprintln(&b, o.Line(a.Process.Image))
+			fmt.Fprintln(&b, alerts.Visible(o.Line(a.Process.Image)))
 		}
 		if h := a.Process.Hosted; h != nil {
 			// One short line: the file's name, never a folder (a bait's
