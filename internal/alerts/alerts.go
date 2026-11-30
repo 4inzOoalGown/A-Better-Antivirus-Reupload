@@ -348,7 +348,8 @@ func SaveFromService(a *Alert) error {
 // the service's copy, plus what the CLI wrote to the file meanwhile. The
 // service adds to an alert (what it found, did and saw), the CLI resolves it.
 // So:
-//   - a resolution on disk (status "resolved" and its note) stays;
+//   - a resolution on disk (status "resolved" and its note) stays, and so
+//     does a note on disk the service's copy doesn't have;
 //   - the actions are both lists together (the CLI adds "killed by you");
 //   - the bait hits are both lists together;
 //   - an autopsy only on disk stays, and the evidence folder the CLI saved
@@ -362,6 +363,9 @@ func Merge(disk, svc *Alert) *Alert {
 	out := *svc
 	if disk.Status == "resolved" && out.Status != "resolved" {
 		out.Status, out.Note = disk.Status, disk.Note
+	}
+	if out.Note == "" {
+		out.Note = disk.Note // (what the CLI said while leaving it open: a kill that left the browser cut off)
 	}
 	out.Actions = append([]ActionResult(nil), svc.Actions...)
 	for _, d := range disk.Actions {
