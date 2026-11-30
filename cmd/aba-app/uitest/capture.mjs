@@ -18,7 +18,7 @@ const [mode, ...rest] = process.argv.slice(2);
 async function open(query, dpr = 2, h = 900, w = 1440) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: dpr }); const page = await ctx.newPage();
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') console.log('[page]', m.text()); }); page.on('pageerror', e => console.log('[pageerror]', e.message));
-  await page.goto(srv.url + '?manual=1&' + (/slow=1/.test(query) ? '' : 'fast=1&') + query); await page.waitForFunction(() => window.__abaReady === true, null, { timeout: 30000 });
+  await page.goto(srv.url + '?manual=1&' + (/slow=1/.test(query) ? '' : 'fast=1&') + query + (process.env.EXTRA ? '&' + process.env.EXTRA : '')); await page.waitForFunction(() => window.__abaReady === true, null, { timeout: 30000 });
   await page.evaluate(() => document.fonts.ready);
   return page;
 }

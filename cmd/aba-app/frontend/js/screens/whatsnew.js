@@ -12,6 +12,7 @@ import { tile, line, COLORS } from '../icons.js';
 import { button, tick, toast } from '../ui.js';
 import { kindIcon, short } from './netshield.js';
 import { PC } from '../os.js';
+import { paint } from '../theme.js';
 
 const color = c => COLORS[c] || COLORS.green;
 
@@ -111,7 +112,7 @@ export function createWhatsNew(app) {
       const nb = button('Next', { cls: 'sm primary', onClick: async () => next() }); nb.append(line('chev'));
       foot = [nb];
     }
-    return { hero: [h('div.wn-glow', { vars: { '--c': c } }), tile(it.icon, c, 'wn-big', { live: true })], body: parts, foot };
+    return { hero: [paint(h('div.wn-glow'), '--c', c), tile(it.icon, c, 'wn-big', { live: true })], body: parts, foot };
   }
 
   function done() {
@@ -119,7 +120,7 @@ export function createWhatsNew(app) {
       what.length ? ': ' + what.map(ch => short(ch.label).toLowerCase()).join(', ') + '.' : '.')));
     const fin = button('Done', { cls: 'sm primary', onClick: async () => close() });
     return {
-      hero: [h('div.wn-glow', { vars: { '--c': COLORS.green } }), tile('check', COLORS.green, 'wn-big', { live: true })],
+      hero: [paint(h('div.wn-glow'), '--c', COLORS.green), tile('check', COLORS.green, 'wn-big', { live: true })],
       body: [h('p.wl-kick', 'That’s all'), h('h2', 'You’re up to date'),
         lines.length ? h('ul.wn-did', lines) : h('p.wn-text', 'Nothing was changed. Everything here is in Settings whenever you want it.'),
         h('p.wn-fine', 'Your baits, settings and history came along with the update.')],
