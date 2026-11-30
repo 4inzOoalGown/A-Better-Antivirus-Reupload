@@ -188,6 +188,7 @@
     "latest": "v0.10.2",
     "available": false,
     "auto": true,
+    "beta": false,
     "updatable": true,
     "lastCheck": "2026-11-27T08:00:00Z",
     "lastResult": "up to date"

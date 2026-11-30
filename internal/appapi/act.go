@@ -27,21 +27,23 @@ import (
 
 // Kinds of action.
 const (
-	ActKill        = "kill"
-	ActResume      = "resume"
-	ActTrust       = "trust"
-	ActRelease     = "release"
-	ActInstant     = "instant"
-	ActClipboard   = "clipboard"
-	ActMiners      = "miners"
-	ActRecorder    = "recorder"
-	ActAutoUpdate  = "auto-update"
-	ActPreset      = "preset"
-	ActBaitShow    = "bait-show"
-	ActTest        = "test"
-	ActUpdateCheck = "update-check"
-	ActUpdate      = "update"
-	ActPhoneTest   = "phone-test"
+	ActKill       = "kill"
+	ActResume     = "resume"
+	ActTrust      = "trust"
+	ActRelease    = "release"
+	ActInstant    = "instant"
+	ActClipboard  = "clipboard"
+	ActMiners     = "miners"
+	ActRecorder   = "recorder"
+	ActAutoUpdate = "auto-update"
+	// ActUpdateChannel: arg stable or beta (docs/beta.md).
+	ActUpdateChannel = "update-channel"
+	ActPreset        = "preset"
+	ActBaitShow      = "bait-show"
+	ActTest          = "test"
+	ActUpdateCheck   = "update-check"
+	ActUpdate        = "update"
+	ActPhoneTest     = "phone-test"
 
 	// The rest of the CLI (PARITY.md).
 	ActAlertJSON     = "alert-json"
@@ -171,6 +173,14 @@ func Prepare(kind, id, arg string, ex Exists) (Invocation, error) {
 			err = fmt.Errorf("%s takes no ID", kind)
 		}
 		args = []string{"update", "auto", arg}
+	case ActUpdateChannel:
+		switch {
+		case id != "":
+			err = errors.New("update-channel takes no ID")
+		case arg != "stable" && arg != "beta":
+			err = fmt.Errorf("update-channel takes stable or beta, not %q", arg)
+		}
+		args = []string{"update", "channel", arg}
 	case ActPreset:
 		switch {
 		case id != "":

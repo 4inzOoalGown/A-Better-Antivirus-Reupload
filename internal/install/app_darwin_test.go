@@ -14,6 +14,9 @@ func TestBundleFiles(t *testing.T) {
 			t.Errorf("Info.plist lacks %s", want)
 		}
 	}
+	if b := InfoPlist("v1.2.3-beta.4"); !strings.Contains(b, "<string>1.2.3</string>") || strings.Contains(b, "beta") {
+		t.Error("a beta's bundle version should be its release's numbers")
+	}
 	if !strings.Contains(InfoPlist("ci-xyz"), "<string>0.0.0</string>") {
 		t.Error("a dev build's version isn't 0.0.0")
 	}

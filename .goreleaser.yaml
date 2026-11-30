@@ -103,6 +103,11 @@ signs:
     signature: "${artifact}.sig"
 
 release:
+  # A beta (v1.2.3-beta.4, docs/beta.md) is published as a pre-release and
+  # never as "Latest": the website's releases/latest links, install.ps1,
+  # install.sh and every PC on the stable channel keep getting the release.
+  prerelease: auto
+  make_latest: "{{ if .Prerelease }}false{{ else }}true{{ end }}"
   # No version in the name: the website links to
   # releases/latest/download/ABA-Setup.exe, which must keep working.
   extra_files:
@@ -110,6 +115,12 @@ release:
     - glob: ./internal/minertrap/miner-pools.txt
   header: |
     ## A Better Antivirus {{ .Tag }}
+    {{- if .Prerelease }}
+
+    > **This is a beta.** It goes to PCs that chose to get new versions early (Settings → Updates in the app,
+    > or `aba update channel beta`), a few days before the release. It's signed and checked exactly like a release.
+    > For everyone else: the latest release is at [releases/latest](https://github.com/vulnix0x4/a-better-antivirus/releases/latest).
+    {{- end }}
 
     > It's not an antivirus. It's a better one.
 
@@ -133,8 +144,9 @@ release:
     ```
     or use the `.deb`, `.rpm` or tarball below.
 
-    Then try it safely with `aba test`. Already installed with automatic updates on? You'll get
-    this version within a day, or run `aba update` now. What's new: [CHANGELOG.md](https://github.com/vulnix0x4/a-better-antivirus/blob/main/CHANGELOG.md).
+    Then try it safely with `aba test`. {{ if .Prerelease }}On the beta channel with automatic updates on? You'll get
+    this version within a day, or run `aba update` now.{{ else }}Already installed with automatic updates on? You'll get
+    this version within a day, or run `aba update` now.{{ end }} What's new: [CHANGELOG.md](https://github.com/vulnix0x4/a-better-antivirus/blob/main/CHANGELOG.md).
 
     [Watch it catch a real Discord token stealer (47 s video)](https://github.com/vulnix0x4/a-better-antivirus/blob/main/docs/demo.mp4)
   footer: |
