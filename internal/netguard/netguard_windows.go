@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -118,30 +120,81 @@ func isolationRuleIDs() []wf.RuleID {
 	return ids
 }
 
+// self is ABA's own app ID, learnt once (PrepareSelf, at the service's
+// start): cutting the network must never depend on looking at a file in
+// that moment (a stuck look, or every look under way: see safefile).
+var self struct {
+	sync.Mutex
+	exe, appID string
+}
+
+// PrepareSelf learns selfExe's app ID (ABA's own program, so its alerts
+// still get out once the PC is cut off). ABA's own install path is the
+// administrator's choice, not a caught program's, so it's asked the plain
+// way, links and all (Program Files moved to another drive by a junction
+// is still Program Files), not through safefile.
+func PrepareSelf(selfExe string) error {
+	id, err := plainAppID(selfExe)
+	if err != nil {
+		return err
+	}
+	self.Lock()
+	self.exe, self.appID = selfExe, id
+	self.Unlock()
+	return nil
+}
+
+func selfAppID(selfExe string) (string, error) {
+	self.Lock()
+	exe, id := self.exe, self.appID
+	self.Unlock()
+	if id != "" && exe == selfExe {
+		return id, nil
+	}
+	if err := PrepareSelf(selfExe); err != nil {
+		return "", err
+	}
+	return selfAppID(selfExe)
+}
+
 // Isolate blocks all inbound and outbound connections except loopback and
-// selfExe (ABA's service, so phone alerts still get out).
+// selfExe (ABA's service, so phone alerts still get out). Without ABA's own
+// app ID the PC is cut off all the same (and so are ABA's phone alerts):
+// SelfPermitted says whether it was.
 func Isolate(selfExe string) error {
 	s, err := open()
 	if err != nil {
 		return err
 	}
 	defer s.Close()
-	appID, err := appIDFor(selfExe)
-	if err != nil {
-		return fmt.Errorf("app id for %s: %w", selfExe, err)
-	}
+	appID, idErr := selfAppID(selfExe)
+	lastSelfErr.Store(&idErr)
 	// Permits go in before the blocks so ABA itself is never cut off, even briefly.
 	var permits, blocks []*wf.Rule
 	for _, l := range allLayers {
 		permits = append(permits,
 			&wf.Rule{ID: ruleID("isolate", l.String(), "loopback"), Name: "ABA: isolate (allow loopback)", Layer: l, Weight: wPermitLoop, Action: wf.ActionPermit,
-				Conditions: []*wf.Match{{Field: wf.FieldFlags, Op: wf.MatchTypeFlagsAllSet, Value: wf.ConditionFlagIsLoopback}}},
-			&wf.Rule{ID: ruleID("isolate", l.String(), "self"), Name: "ABA: isolate (allow ABA alerts)", Layer: l, Weight: wPermitSelf, Action: wf.ActionPermit,
-				Conditions: []*wf.Match{{Field: wf.FieldALEAppID, Op: wf.MatchTypeEqual, Value: appID}}})
+				Conditions: []*wf.Match{{Field: wf.FieldFlags, Op: wf.MatchTypeFlagsAllSet, Value: wf.ConditionFlagIsLoopback}}})
+		if idErr == nil {
+			permits = append(permits,
+				&wf.Rule{ID: ruleID("isolate", l.String(), "self"), Name: "ABA: isolate (allow ABA alerts)", Layer: l, Weight: wPermitSelf, Action: wf.ActionPermit,
+					Conditions: []*wf.Match{{Field: wf.FieldALEAppID, Op: wf.MatchTypeEqual, Value: appID}}})
+		}
 		blocks = append(blocks,
 			&wf.Rule{ID: ruleID("isolate", l.String(), "block"), Name: "ABA: isolate (block all)", Layer: l, Weight: wBlockAll, Action: wf.ActionBlock})
 	}
 	return addRules(s, append(permits, blocks...))
+}
+
+var lastSelfErr atomic.Pointer[error]
+
+// SelfPermitted says why the last Isolate couldn't let ABA's own alerts
+// out (nil: it could).
+func SelfPermitted() error {
+	if e := lastSelfErr.Load(); e != nil {
+		return *e
+	}
+	return nil
 }
 
 // Unisolate removes isolation.
@@ -309,24 +362,83 @@ const volumeNameNT = 0x2
 // itself, which is what the running program's name is. (The kernel's name
 // for a running program has no link in it, so the safe open that refuses
 // links refuses nothing real.)
+//
+// A program on another computer (a UNC or WebDAV path) isn't opened at all
+// (Windows would sign in there as this computer): its name is the network
+// redirector's, \device\mup\server\share\..., which is what Windows'
+// helper makes of it too.
 func appIDFor(exe string) (string, error) {
+	if id, ok := networkAppID(exe); ok {
+		return id, nil
+	}
 	// The caught program's own file, named by Windows: opened the safe way
 	// (safefile: a local drive, no link followed, attributes only) and not
-	// for longer than a moment. A program on another computer isn't
-	// opened (Windows would sign in there as this computer).
+	// for longer than a moment.
 	type res struct {
 		name string
 		err  error
 	}
-	r, ok := safefile.Bounded(3*time.Second, func() res {
+	r, skip := safefile.BoundedWhy(3*time.Second, func() res {
 		n, err := safefile.FinalPath(exe)
 		return res{n, err}
 	})
-	if !ok {
+	switch {
+	case skip == safefile.SkipBusy:
+		return "", errors.New("finding the program's name: " + safefile.SkipBusy)
+	case skip != "":
 		return "", errors.New("finding the program's name took too long")
-	}
-	if r.err != nil {
+	case r.err != nil:
 		return "", r.err
 	}
 	return strings.ToLower(r.name), nil
+}
+
+// networkAppID is the app ID of a program on another computer, made from
+// its path alone (ok false: it isn't one). \\server\share\x.exe and
+// \\?\UNC\server\share\x.exe are \device\mup\server\share\x.exe; a
+// WebDAV path keeps its server part as it is (\\host@SSL\DavWWWRoot\...).
+func networkAppID(exe string) (string, bool) {
+	if !safefile.Remote(exe) {
+		return "", false
+	}
+	l := strings.ToLower(strings.ReplaceAll(exe, "/", `\`))
+	for _, prefix := range []string{`\\?\unc\`, `\??\unc\`, `\device\mup\`, `\\`} {
+		if strings.HasPrefix(l, prefix) {
+			rest := l[len(prefix):]
+			if rest == "" || strings.HasPrefix(rest, `\`) {
+				return "", false
+			}
+			return `\device\mup\` + rest, true
+		}
+	}
+	return "", false
+}
+
+// plainAppID is appIDFor by the plain route (links followed): only for
+// ABA's own program (see PrepareSelf).
+func plainAppID(exe string) (string, error) {
+	p, err := windows.UTF16PtrFromString(paths.Long(exe))
+	if err != nil {
+		return "", err
+	}
+	// Opened only to ask its name: no read, no write, and never in the way
+	// of anyone else's use of it.
+	h, err := windows.CreateFile(p, windows.FILE_READ_ATTRIBUTES,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return "", err
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]uint16, 512)
+	for {
+		n, err := windows.GetFinalPathNameByHandle(h, &buf[0], uint32(len(buf)), volumeNameNT)
+		if err != nil {
+			return "", err
+		}
+		if int(n) < len(buf) {
+			return strings.ToLower(windows.UTF16ToString(buf[:n])), nil
+		}
+		buf = make([]uint16, n+1)
+	}
 }

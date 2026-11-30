@@ -112,7 +112,7 @@ func (c *Classifier) SweepExempt(image string, pid uint32, sig *provenance.Resul
 		return true
 	}
 	for _, p := range builtinIgnore {
-		if Glob(c.Env.expand(p), image) && (sig == nil || (sig.Valid && osVendor(signer))) {
+		if Glob(c.Env.expand(p), image) && (sig == nil || sig.Unchecked == provenance.UncheckedBusy || (sig.Valid && osVendor(signer))) {
 			return true
 		}
 	}
@@ -252,7 +252,9 @@ func (c *Classifier) decide(image string, pid uint32, bait Bait, sig *provenance
 		}
 	}
 	for _, p := range builtinIgnore {
-		if Glob(c.Env.expand(p), image) && (sig == nil || (valid && osVendor(signer))) {
+		// (Matched by its admin-only path; then by Microsoft's signature,
+		// unless ABA was too busy to check it.)
+		if Glob(c.Env.expand(p), image) && (sig == nil || sig.Unchecked == provenance.UncheckedBusy || (valid && osVendor(signer))) {
 			return Verdict{Tier: config.TierInfo, Ignored: true, Builtin: true, Reasons: []string{"built-in: antivirus / search indexer"}}
 		}
 	}
@@ -262,6 +264,14 @@ func (c *Classifier) decide(image string, pid uint32, bait Bait, sig *provenance
 		return Verdict{Tier: config.TierWarn, Reasons: []string{"read by the kernel: usually a remote read over a network share (SMB)"}}
 	}
 
+	if sig != nil && sig.Unchecked == provenance.UncheckedBusy && bait.OwnerSigner != "" && contains(bait.OwnerExes, name) && c.installedAt(image, bait.OwnerDirs) {
+		// It may well be the genuine app reading its own decoy, but ABA had
+		// too many other files under way to check its signature (some
+		// stuck): not frozen for that, and the decoy is kept (it's retired
+		// only for an app ABA has checked).
+		return Verdict{Tier: config.TierWarn, Reasons: []string{
+			name + " is where the genuine app installs and read that app's (decoy) data, but ABA was too busy to check its signature just then: not frozen for that, and the decoy stays", sig.String()}}
+	}
 	if sig != nil && valid && bait.OwnerSigner != "" && contains(bait.OwnerExes, name) &&
 		strings.Contains(strings.ToLower(signer), strings.ToLower(bait.OwnerSigner)) && c.installedAt(image, bait.OwnerDirs) {
 		if bait.Unadopted {

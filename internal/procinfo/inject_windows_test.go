@@ -199,10 +199,13 @@ func TestInjectedCodeWalkIsBounded(t *testing.T) {
 	if d := time.Since(start); d > time.Second {
 		t.Fatalf("the walk took %v", d)
 	}
-	if found && !strings.Contains(detail, "couldn't look through it all") {
+	// (Running out of time is a note, never evidence: a busy PC.)
+	if found {
 		t.Fatalf("found %q", detail)
 	}
-	if !found {
-		t.Log("(the walk finished within the bound: the test process hosts no JIT and the flood was quick to walk)")
+	if detail == "" {
+		t.Log("(the walk finished within the bound: the flood was quick to walk)")
+	} else if !strings.Contains(detail, "ran out of time") {
+		t.Fatalf("detail %q", detail)
 	}
 }

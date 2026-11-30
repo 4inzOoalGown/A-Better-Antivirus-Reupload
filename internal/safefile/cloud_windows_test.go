@@ -19,6 +19,7 @@ var (
 	cfRegisterSyncRoot   = cldapi.NewProc("CfRegisterSyncRoot")
 	cfUnregisterSyncRoot = cldapi.NewProc("CfUnregisterSyncRoot")
 	cfCreatePlaceholders = cldapi.NewProc("CfCreatePlaceholders")
+	cfConvert            = cldapi.NewProc("CfConvertToPlaceholder")
 )
 
 type cfSyncRegistration struct {
@@ -118,7 +119,72 @@ func TestCloudFolders(t *testing.T) {
 	if id, ok := ID(away); !ok || id == "" {
 		t.Fatal("a placeholder has no identity")
 	}
-	if _, size, _, skip := Stat(away); skip != "" || size != 4096 {
-		t.Fatalf("Stat on a placeholder: %d %q", size, skip)
+	if st, skip := Stat(away); skip != "" || st.Size != 4096 {
+		t.Fatalf("Stat on a placeholder: %d %q", st.Size, skip)
+	}
+	t.Logf("online-only placeholder: attributes %#x", attrsOf(t, away))
+
+	// One whose contents are all here, in sync (what OneDrive's Desktop and
+	// Documents are full of): a file written there, then made a placeholder
+	// marked in sync. It's read as it is on disk, like any file.
+	insync := filepath.Join(desk, "insync.exe")
+	body := []byte("MZ in sync, all here")
+	if err := os.WriteFile(insync, body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ih, err := windows.CreateFile(windows.StringToUTF16Ptr(insync), windows.GENERIC_READ|windows.GENERIC_WRITE|windows.WRITE_DAC, 7, nil,
+		windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hr, _, _ := cfConvert.Call(uintptr(ih), uintptr(unsafe.Pointer(&ident[0])), 3, 0x1 /* CF_CONVERT_FLAG_MARK_IN_SYNC */, 0, 0)
+	windows.CloseHandle(ih)
+	if hr != 0 {
+		t.Fatalf("couldn't make an in-sync placeholder: %#x", hr)
+	}
+	tag := func() uint32 {
+		h, err := windows.CreateFile(windows.StringToUTF16Ptr(insync), windows.FILE_READ_ATTRIBUTES, 7, nil, windows.OPEN_EXISTING,
+			windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+		if err != nil {
+			return 0
+		}
+		defer windows.CloseHandle(h)
+		return tagOf(h)
+	}()
+	t.Logf("in-sync placeholder: tag %#x, attributes %#x", tag, attrsOf(t, insync))
+	if !cloudTag(tag) {
+		t.Fatalf("the in-sync placeholder has no cloud tag (%#x)", tag)
+	}
+	sum = sha256.Sum256(body)
+	if f := Look(insync, Options{MaxHash: 1 << 20}); f.Skip != "" || f.SHA256 != hex.EncodeToString(sum[:]) {
+		t.Fatalf("an in-sync placeholder (all here) wasn't read: %+v", f)
+	}
+}
+
+func attrsOf(t *testing.T, p string) uint32 {
+	a, err := windows.GetFileAttributes(windows.StringToUTF16Ptr(p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// `attrib +O` marks a file offline: anyone can, on their own file, and it
+// doesn't make it a cloud file. It's read like any.
+func TestOfflineMarkIsAPlainFile(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "evil.dll")
+	body := []byte("MZ offline mark")
+	if err := os.WriteFile(p, body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetFileAttributes(windows.StringToUTF16Ptr(p), windows.FILE_ATTRIBUTE_OFFLINE|windows.FILE_ATTRIBUTE_ARCHIVE); err != nil {
+		t.Fatal(err)
+	}
+	if a := attrsOf(t, p); a&windows.FILE_ATTRIBUTE_OFFLINE == 0 {
+		t.Fatalf("OFFLINE didn't stick: %#x", a)
+	}
+	sum := sha256.Sum256(body)
+	if f := Look(p, Options{MaxHash: 1 << 20}); f.Skip != "" || f.SHA256 != hex.EncodeToString(sum[:]) || f.Signature == nil || f.Signature.Unknown {
+		t.Fatalf("a file marked offline wasn't read: %+v", f)
 	}
 }

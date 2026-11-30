@@ -64,13 +64,17 @@ type Ops interface {
 	Hash(image string) string    // SHA-256 of a file (cached)
 	CommandLine(pid uint32) string
 	// InjectedCode looks inside a process for running code that isn't from any
-	// file on disk (a stealer injected into a legitimate program).
+	// file on disk (a stealer injected into a legitimate program). detail
+	// with found false is only a note (the look ran out of time).
 	InjectedCode(pid uint32) (string, bool)
-	// SideLoaded looks for an unsigned DLL loaded from the program's own folder
-	// (a stealer riding inside a signed program) and returns its path; unsure
-	// says why ABA couldn't tell (a DLL it couldn't check, a list it couldn't
-	// finish), which counts against the program.
-	SideLoaded(pid uint32, image string) (dll, unsure string)
+	// SideLoaded looks for a DLL loaded from the program's own folder that
+	// nothing vouches for (a stealer riding inside a signed program): dll is
+	// its path, why says why (not signed, or the program kept ABA from
+	// checking it: held, a link, padded too big to check in time). unsure
+	// says what couldn't be told for reasons the program had no hand in (a
+	// slow check, ABA too busy, a list it couldn't finish): that's only
+	// said, never held against it.
+	SideLoaded(pid uint32, image string) (dll, why, unsure string)
 	// Modules lists the files mapped into pid as its program and DLLs, as
 	// the system names them (nil where it doesn't say); complete is false
 	// when the list couldn't be finished (procinfo.Modules).
@@ -425,10 +429,13 @@ func (e *Engine) DecideInstantOpWhy(pid uint32, path string, op detect.Op) (bool
 		}
 	}
 	sig := e.Ops.Verify(image)
-	if elevated && sig.Unknown && !cls.UserWritable(image) {
+	if elevated && sig.Unchecked == provenance.UncheckedSlow && !cls.UserWritable(image) {
 		// An administrator's program from a folder only administrators can
 		// write to whose signature couldn't be checked in time: not a
 		// reason to freeze it on the spot. The event log judges its read.
+		// (Only a slow check: one the program kept from happening, holding
+		// its file or behind a link, counts as no signature; and ABA being
+		// too busy to look is no reason to let anything go.)
 		done(false)
 		return false, image + "'s signature couldn't be checked in time" + asAdmin
 	}
@@ -1028,9 +1035,12 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	// don't skip this; Defender and Windows Search do.)
 	if !test && !v.Builtin && !v.DecoyOwner && v.Tier != config.TierCritical && access == "read" &&
 		cls.SystemBinary(image) && e.Ops.UserSession(oa.PID) && !e.Ops.Elevated(oa.PID) {
-		if detail, found := e.Ops.InjectedCode(oa.PID); found {
+		switch detail, found := e.Ops.InjectedCode(oa.PID); {
+		case found:
 			v = classify.Verdict{Tier: config.TierCritical,
 				Reasons: append([]string{filepath.Base(image) + " is part of " + platform.OSName() + ", but " + detail}, v.Reasons...)}
+		case detail != "":
+			v.Reasons = append(v.Reasons, detail) // (only said: see InjectedCode)
 		}
 	}
 	// Tricks that only evasion explains make it critical whatever it is, trusted
@@ -1046,14 +1056,15 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		case why != "":
 			v = evasive(v, why)
 		}
-		// A signed program in a folder anyone can write to, running an unsigned
-		// DLL from that same folder: the stealer is the DLL (sideloading). That
-		// also means it isn't "the real app reading its own data".
+		// A signed program in a folder anyone can write to, running a DLL
+		// from that same folder that nothing vouches for: the stealer is the
+		// DLL (sideloading). That also means it isn't "the real app reading
+		// its own data".
 		if !v.Evasion && !v.ByRule && sig.Valid && cls.UserWritable(image) && (v.DecoyOwner || (!v.Ignored && v.Tier != config.TierCritical)) {
-			switch dll, unsure := e.Ops.SideLoaded(oa.PID, image); {
-			case dll != "" && unsure == "":
+			switch dll, why, unsure := e.Ops.SideLoaded(oa.PID, image); {
+			case dll != "":
 				v = classify.Verdict{Tier: config.TierCritical, Swept: v.Swept, Reasons: append([]string{
-					filepath.Base(image) + " is signed, but it's running an unsigned DLL from its own folder (" + filepath.Base(dll) + "): that's how stealers ride inside legitimate programs", "the DLL: " + dll}, v.Reasons...)}
+					filepath.Base(image) + " is signed, but it's running a DLL from its own folder that nothing vouches for (" + filepath.Base(dll) + ": " + why + "): that's how stealers ride inside legitimate programs", "the DLL: " + dll}, v.Reasons...)}
 			case unsure != "":
 				// Not judged on what couldn't be checked (a slow laptop, a cold
 				// cache: a genuine app reading its own decoy mustn't be frozen
@@ -1816,8 +1827,8 @@ func (e *Engine) partOfIt(cls *classify.Classifier, pid uint32, image string) bo
 		return false
 	}
 	sig := e.Ops.Verify(image)
-	if sig.Unknown && !cls.UserWritable(image) {
-		return false // (couldn't be checked, but where only administrators write: not frozen with it)
+	if sig.Unchecked == provenance.UncheckedSlow && !cls.UserWritable(image) {
+		return false // (couldn't be checked in time, but where only administrators write: not frozen with it)
 	}
 	v := cls.Final(image, pid, classify.Bait{}, sig)
 	return !v.Ignored && v.Tier == config.TierCritical

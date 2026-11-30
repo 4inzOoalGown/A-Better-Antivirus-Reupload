@@ -37,7 +37,9 @@ var jitModules = map[string]bool{
 // isn't backed by any file on disk: the footprint of injected or "hollowed"
 // code (a stealer running inside a legitimate program). It reports a short
 // description when it finds some. Processes that host a JIT compiler are
-// skipped (ok=false), since generating code is their normal behaviour.
+// skipped (ok=false), since generating code is their normal behaviour. A
+// walk that runs out of time (a busy PC) says so in detail with found
+// false: that's a note, not evidence.
 func InjectedCode(pid uint32) (detail string, found bool) {
 	h, err := open(pid, windows.PROCESS_QUERY_INFORMATION|windows.PROCESS_VM_READ)
 	if err != nil {
@@ -59,12 +61,16 @@ func InjectedCode(pid uint32) (detail string, found bool) {
 	withPE := 0
 	var mbi windows.MemoryBasicInformation
 	// Bounded: this runs before the alert, and a process can map memory in
-	// countless pieces. One that makes the walk run out has something to
-	// hide in all that: it's said so.
+	// countless pieces. One mapped in more pieces than any program needs
+	// has something to hide in all that: that counts. Running out of time
+	// is only said (a busy PC is slow to walk anything).
 	until := time.Now().Add(injectWalkFor)
 	for i, addr := 0, uintptr(0); ; i++ {
-		if i >= injectRegions || (i&1023 == 0 && time.Now().After(until)) {
-			return "it has so much memory mapped, in so many pieces, that ABA couldn't look through it all in time: code could be hiding in it", true
+		if i >= injectRegions {
+			return "it has its memory mapped in so many pieces that ABA couldn't look through it all: code could be hiding in it", true
+		}
+		if i&1023 == 0 && time.Now().After(until) {
+			return "ABA ran out of time looking through its memory for code that isn't from a file", false
 		}
 		if err := windows.VirtualQueryEx(h, addr, &mbi, unsafe.Sizeof(mbi)); err != nil {
 			break
