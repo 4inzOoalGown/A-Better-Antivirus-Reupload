@@ -243,3 +243,35 @@ func Ancestors(pid uint32, depth int) []Ancestor {
 	}
 	return out
 }
+
+// siblingsIn lists the processes in snap that pid's parent started within
+// `within` (in CreateTime units) of pid, before or after it, pid left out:
+// but only when that parent has exited (it isn't in snap, or its PID now
+// belongs to a process younger than pid). While the parent runs, it can be
+// found and frozen with all it started (see Ancestors); once it's gone,
+// what it left behind running side by side has nothing else in common.
+// (A loader that starts a hollowed miner and a hollowed watchdog that
+// restarts it, then exits, is the case: freezing only the miner leaves the
+// watchdog to bring it back.) Without creation times nothing is returned:
+// the PID alone can't tell a sibling from a stranger.
+func siblingsIn(snap map[uint32]Entry, pid uint32, within int64) []uint32 {
+	me, ok := snap[pid]
+	if !ok || me.CreateTime == 0 || me.PPID == 0 || me.PPID == me.PID {
+		return nil
+	}
+	if pp, alive := snap[me.PPID]; alive && (pp.CreateTime == 0 || pp.CreateTime <= me.CreateTime) {
+		return nil // the parent still runs
+	}
+	var out []uint32
+	for _, e := range snap {
+		if e.PID == pid || e.PID == e.PPID || e.PPID != me.PPID || e.CreateTime == 0 {
+			continue
+		}
+		if d := e.CreateTime - me.CreateTime; d > within || d < -within {
+			continue
+		}
+		out = append(out, e.PID)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}

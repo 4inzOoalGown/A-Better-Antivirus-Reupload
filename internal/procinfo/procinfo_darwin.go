@@ -627,3 +627,7 @@ func SideLoaded(pid uint32, image string, signed func(path string) bool) (lib st
 
 // WorkingDir is the folder a process runs in, where the system shows it.
 func WorkingDir(pid uint32) string { return "" }
+
+// Siblings: only Windows has the loaders that hollow out programs and exit
+// (see siblingsIn); elsewhere there is nothing to add.
+func Siblings(pid uint32, within time.Duration) []Ancestor { return nil }

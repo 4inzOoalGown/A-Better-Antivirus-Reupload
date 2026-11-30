@@ -418,7 +418,10 @@ func (s *server) BlockProgram(path string) error           { return netguard.Blo
 func (s *server) Isolate() error                           { return netguard.Isolate(s.selfExe) }
 func (s *server) DisableAdapters() ([]string, error)       { return netguard.DisableAdapters() }
 func (s *server) Ancestors(pid uint32) []procinfo.Ancestor { return procinfo.Ancestors(pid, 6) }
-func (s *server) RunningImage(path string) []uint32        { return procinfo.RunningImage(path) }
+func (s *server) Siblings(pid uint32) []procinfo.Ancestor {
+	return procinfo.Siblings(pid, time.Minute)
+}
+func (s *server) RunningImage(path string) []uint32 { return procinfo.RunningImage(path) }
 func (s *server) Browser(pid uint32, image string) (*procinfo.BrowserInstance, error) {
 	return procinfo.Browser(pid, image)
 }
