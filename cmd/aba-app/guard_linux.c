@@ -1,0 +1,160 @@
+//go:build linux
+
+// The app's guard on Linux (WebKitGTK), on top of what Wails does (it
+// refuses bridge calls from any page but its own): no navigation away from
+// the app's page, no new windows, no downloads, no permissions, no context
+// menu. See guard_unix.go.
+
+#include <gtk/gtk.h>
+#include <webkit2/webkit2.h>
+#include <stdio.h>
+#include <string.h>
+#include "_cgo_export.h"
+
+static volatile int aba_state = 0; // 0 not yet, 1 in place, -1 failed
+static volatile long aba_counts[5];  // navigations, frames, new windows, downloads, permissions
+static char aba_last[300];
+
+static void aba_note(int which, const char *what, const char *uri) {
+	aba_counts[which]++;
+	snprintf(aba_last, sizeof aba_last, "%s %.200s", what, uri ? uri : "");
+}
+
+static int aba_ok(const char *uri) { return uri != NULL && abaAllowedNavigation((char *)uri) != 0; }
+
+static gboolean aba_decide(WebKitWebView *v, WebKitPolicyDecision *d, WebKitPolicyDecisionType t, gpointer u) {
+	if (t == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION || t == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
+		WebKitNavigationAction *a = webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(d));
+		const char *uri = webkit_uri_request_get_uri(webkit_navigation_action_get_request(a));
+		if (t == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
+			aba_note(2, "new window", uri);
+			webkit_policy_decision_ignore(d);
+			return TRUE;
+		}
+		if (!aba_ok(uri)) {
+			aba_note(0, "navigation", uri);
+			webkit_policy_decision_ignore(d);
+			return TRUE;
+		}
+		return FALSE;
+	}
+	if (t == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) {
+		WebKitResponsePolicyDecision *r = WEBKIT_RESPONSE_POLICY_DECISION(d);
+		const char *uri = webkit_uri_request_get_uri(webkit_response_policy_decision_get_request(r));
+		if (!webkit_response_policy_decision_is_mime_type_supported(r)) {
+			aba_note(3, "download", uri);
+			webkit_policy_decision_ignore(d);
+			return TRUE;
+		}
+		if (!aba_ok(uri)) {
+			aba_note(webkit_response_policy_decision_is_main_frame_main_resource(r) ? 0 : 1, "load", uri);
+			webkit_policy_decision_ignore(d);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+static GtkWidget *aba_create(WebKitWebView *v, WebKitNavigationAction *a, gpointer u) {
+	aba_note(2, "new window", webkit_uri_request_get_uri(webkit_navigation_action_get_request(a)));
+	return NULL;
+}
+
+static gboolean aba_permission(WebKitWebView *v, WebKitPermissionRequest *r, gpointer u) {
+	aba_note(4, "permission", G_OBJECT_TYPE_NAME(r));
+	webkit_permission_request_deny(r);
+	return TRUE;
+}
+
+static void aba_download(WebKitWebContext *c, WebKitDownload *d, gpointer u) {
+	WebKitURIRequest *r = webkit_download_get_request(d);
+	aba_note(3, "download", r ? webkit_uri_request_get_uri(r) : "");
+	webkit_download_cancel(d);
+}
+
+static gboolean aba_menu(WebKitWebView *v, WebKitContextMenu *m, GdkEvent *e, WebKitHitTestResult *h, gpointer u) {
+	return TRUE; // no context menu (Inspect Element, Open Link, Save…)
+}
+
+static WebKitWebView *aba_find(GtkWidget *w) {
+	if (WEBKIT_IS_WEB_VIEW(w)) return WEBKIT_WEB_VIEW(w);
+	if (!GTK_IS_CONTAINER(w)) return NULL;
+	WebKitWebView *found = NULL;
+	GList *kids = gtk_container_get_children(GTK_CONTAINER(w));
+	for (GList *l = kids; l != NULL && found == NULL; l = l->next) found = aba_find(GTK_WIDGET(l->data));
+	g_list_free(kids);
+	return found;
+}
+
+static gboolean aba_attach(gpointer u) {
+	if (aba_state != 0) return G_SOURCE_REMOVE;
+	WebKitWebView *v = NULL;
+	GList *tops = gtk_window_list_toplevels();
+	for (GList *l = tops; l != NULL && v == NULL; l = l->next) v = aba_find(GTK_WIDGET(l->data));
+	g_list_free(tops);
+	if (v == NULL) return G_SOURCE_REMOVE; // not made yet: Go asks again
+	WebKitSettings *s = webkit_web_view_get_settings(v);
+	g_object_set(G_OBJECT(s),
+		"enable-developer-extras", FALSE,
+		"javascript-can-open-windows-automatically", FALSE,
+		"allow-file-access-from-file-urls", FALSE,
+		"allow-universal-access-from-file-urls", FALSE,
+		"enable-media-stream", FALSE,
+		"enable-webrtc", FALSE,
+		"enable-encrypted-media", FALSE,
+		"enable-javascript-markup", FALSE,
+		NULL);
+	gulong ids[5];
+	ids[0] = g_signal_connect(v, "decide-policy", G_CALLBACK(aba_decide), NULL);
+	ids[1] = g_signal_connect(v, "create", G_CALLBACK(aba_create), NULL);
+	ids[2] = g_signal_connect(v, "permission-request", G_CALLBACK(aba_permission), NULL);
+	ids[3] = g_signal_connect(v, "context-menu", G_CALLBACK(aba_menu), NULL);
+	ids[4] = g_signal_connect(webkit_web_view_get_context(v), "download-started", G_CALLBACK(aba_download), NULL);
+	for (int i = 0; i < 5; i++) {
+		if (ids[i] == 0) {
+			snprintf(aba_last, sizeof aba_last, "couldn't connect signal %d", i);
+			aba_state = -1;
+			return G_SOURCE_REMOVE;
+		}
+	}
+	aba_state = 1;
+	return G_SOURCE_REMOVE;
+}
+
+void aba_guard_try(void) { g_idle_add(aba_attach, NULL); }
+int aba_guard_state(void) { return aba_state; }
+long aba_guard_count(int which) { return (which >= 0 && which < 5) ? aba_counts[which] : 0; }
+const char *aba_guard_last(void) { return aba_last; }
+
+static char aba_engine_name[64];
+const char *aba_engine(void) {
+	snprintf(aba_engine_name, sizeof aba_engine_name, "WebKitGTK %u.%u.%u", webkit_get_major_version(), webkit_get_minor_version(), webkit_get_micro_version());
+	return aba_engine_name;
+}
+
+// ---- a secret, in a window of the app's own (never on the page) ----
+
+struct aba_msg { const char *title, *text; volatile int done; };
+
+static void aba_selectable(GtkWidget *w, gpointer u) {
+	if (GTK_IS_LABEL(w)) gtk_label_set_selectable(GTK_LABEL(w), TRUE);
+}
+
+static gboolean aba_private_show(gpointer data) {
+	struct aba_msg *m = data;
+	GtkWidget *d = gtk_message_dialog_new(NULL, GTK_DIALOG_MODAL, GTK_MESSAGE_INFO, GTK_BUTTONS_OK, "%s", m->title);
+	gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d), "%s", m->text);
+	gtk_container_foreach(GTK_CONTAINER(gtk_message_dialog_get_message_area(GTK_MESSAGE_DIALOG(d))), aba_selectable, NULL);
+	gtk_window_set_title(GTK_WINDOW(d), "ABA");
+	gtk_window_set_keep_above(GTK_WINDOW(d), TRUE);
+	gtk_dialog_run(GTK_DIALOG(d));
+	gtk_widget_destroy(d);
+	m->done = 1;
+	return G_SOURCE_REMOVE;
+}
+
+void aba_show_private(const char *title, const char *text) {
+	struct aba_msg m = { title, text, 0 };
+	g_idle_add(aba_private_show, &m);
+	while (!m.done) g_usleep(50000);
+}

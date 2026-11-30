@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !linux && !darwin
 
 // Command aba-app is ABA's desktop app. Only Windows for now (phase 0);
 // macOS and Linux need a security design of their own.
