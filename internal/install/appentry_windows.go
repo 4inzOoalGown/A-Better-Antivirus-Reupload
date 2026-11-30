@@ -158,12 +158,10 @@ func (e appEntry) registered() bool {
 	return true
 }
 
-func (e appEntry) register(version string) error {
+func (e appEntry) registerEntries(version string) error {
 	if err := e.writeKey(version); err != nil {
 		return err
 	}
-	// (not worth failing over: the notifications fall back to PowerShell's name)
-	e.registerToast()
 	if err := os.MkdirAll(e.menuDir, 0o755); err != nil {
 		return err
 	}
@@ -202,14 +200,13 @@ func (e appEntry) removeTerminalShortcuts() error {
 	return errors.Join(errs...)
 }
 
-func (e appEntry) refresh(version string) error {
+func (e appEntry) refreshEntries(version string) error {
 	if !e.registered() {
-		return e.register(version)
+		return e.registerEntries(version)
 	}
 	if err := e.writeKey(version); err != nil {
 		return err
 	}
-	e.registerToast()
 	// An install from before there were reports, or the app, gets their
 	// shortcut now, once (the reports one only without the app).
 	k, err := registry.OpenKey(e.root, e.keyPath, registry.QUERY_VALUE)
@@ -408,4 +405,22 @@ func createShortcut(lnk, target, args, workDir, description string) error {
 		return fmt.Errorf("create shortcut %s: %w", lnk, err)
 	}
 	return nil
+}
+
+// register and refresh also name ABA's notifications (registerToast). That
+// failing doesn't undo the rest (the notifications fall back to PowerShell's
+// name), but it's said.
+func (e appEntry) register(version string) error {
+	return withToast(e.registerEntries(version), e.registerToast())
+}
+
+func (e appEntry) refresh(version string) error {
+	return withToast(e.refreshEntries(version), e.registerToast())
+}
+
+func withToast(err, toast error) error {
+	if toast != nil {
+		return errors.Join(err, fmt.Errorf("naming ABA's notifications: %w", toast))
+	}
+	return err
 }

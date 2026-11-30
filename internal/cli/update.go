@@ -158,7 +158,7 @@ func oweAppNews(arrives bool) {
 	}
 	config.UpdateState(func(st *config.State) error {
 		if st.AppNews == "" {
-			st.AppNews = config.AppNewsOwed
+			st.AppNews, st.AppNewsSince = config.AppNewsOwed, time.Now()
 		}
 		return nil
 	})

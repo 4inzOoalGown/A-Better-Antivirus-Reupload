@@ -22,9 +22,12 @@ func (s *server) updateLoop(ctx context.Context) {
 	go s.safe("desktop app", func() {
 		update.KeepApp(ctx, Version, s.log.Printf, func() { s.safe("app news", s.appNewsCheck) })
 	})
-	// The app came with the update itself: say so a minute after the new
+	// An update by hand from before (the old version's code ran), a first
+	// install's "What's new" list: put right once. Then the app news: the
+	// app came with the update itself, so say so a minute after the new
 	// service starts (then at every health check, until someone's signed in).
 	go func() {
+		s.safe("app news", s.appNewsStart)
 		select {
 		case <-ctx.Done():
 		case <-time.After(time.Minute):
@@ -67,25 +70,6 @@ func (s *server) learningCheck() {
 	until := cfg.LearningUntil
 	config.UpdateState(func(st *config.State) error { st.LearningNotice = until; return nil })
 	s.log.Printf("learning mode ended (%s); user notified", until.Format(time.RFC3339))
-}
-
-// appNewsCheck shows, once, the notification that an update brought the
-// desktop app (config.State.AppNews, owed by the update): as soon as the app
-// is there and can run, to whoever is signed in. Never after a first
-// install (only an update owes it). Clicking it opens nothing: it says where
-// the app is (the app runs as administrator, and only a catch opens it by
-// itself).
-func (s *server) appNewsCheck() {
-	st, err := config.LoadState()
-	if err != nil || st.AppNews != config.AppNewsOwed || !notify.AppAvailable() {
-		return
-	}
-	note, _ := json.Marshal(notify.Envelope{AppArrived: true})
-	if n, err := session.LaunchWithInput(s.cliExe, note, "notify"); err != nil || n == 0 {
-		return // nobody signed in yet: try again at the next check
-	}
-	config.UpdateState(func(st *config.State) error { st.AppNews = config.AppNewsSent; return nil })
-	s.log.Printf("app news: told whoever is signed in that ABA has an app now")
 }
 
 func recordUpdate(latest, result string) {

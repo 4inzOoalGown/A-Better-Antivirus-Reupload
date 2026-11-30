@@ -298,7 +298,15 @@ func Steps(o Options) []Step {
 		Step{Name: "Starting the background service", Run: func() (string, error) {
 			// Start fresh in the event log: reads made by this installer must not be replayed as alerts.
 			// (And no health report from before: the new service's first check says.)
-			config.UpdateState(func(st *config.State) error { st.Bookmark = ""; st.Health = nil; return nil })
+			// (and no "ABA has an app now" notification: whoever ran this saw it)
+			config.UpdateState(func(st *config.State) error {
+				st.Bookmark = ""
+				st.Health = nil
+				if st.AppNews != config.AppNewsSent {
+					st.AppNews = config.AppNewsDropped
+				}
+				return nil
+			})
 			if err := svcctl.InstallOrUpdate(paths.InstalledService()); err != nil {
 				return "", AppControlHint(err)
 			}
@@ -317,7 +325,10 @@ func Steps(o Options) []Step {
 		steps = append(steps, Step{Name: "Optional extras", Soft: true, Run: func() (string, error) {
 			// A first install: the app's "What's new" card has nothing new
 			// to tell (the welcome tour shows the app as it is).
-			whatsnew.MarkFresh(version)
+			if err := whatsnew.MarkFresh(version); err != nil {
+				// (the service tries again: a brand-new install never gets the card)
+				config.UpdateState(func(st *config.State) error { st.WhatsNewBase = version; return nil })
+			}
 			return leaveTour(left)
 		}})
 	}
