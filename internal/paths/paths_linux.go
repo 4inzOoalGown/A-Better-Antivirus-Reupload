@@ -41,6 +41,11 @@ func AppOffFile() string { return filepath.Join(InstallDir(), AppOffName) }
 func AppDesktopEntry() string { return "/usr/local/share/applications/aba.desktop" }
 func AppIcon() string         { return "/usr/local/share/icons/hicolor/256x256/apps/aba.png" }
 
+// PolkitAction is ABA's entry in polkit's list of actions: what the
+// administrator prompt says when the app (or a popup's answer) runs aba
+// through pkexec. polkit reads only /usr/share/polkit-1/actions.
+func PolkitAction() string { return "/usr/share/polkit-1/actions/com.fileaccessmonitor.aba.policy" }
+
 // PackagedApp is where the .deb and .rpm put the app; `aba install` copies
 // it into the program folder.
 func PackagedApp() string { return "/usr/lib/a-better-antivirus/aba-app" }
