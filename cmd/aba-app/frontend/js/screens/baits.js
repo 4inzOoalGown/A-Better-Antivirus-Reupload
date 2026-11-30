@@ -57,9 +57,8 @@ export function createBaits(app) {
             lastT ? [`${tb.length > 1 ? 'Last by ' : 'By '}`, h('button.lnk', { type: 'button', on: { click: () => app.openAlert(lastT.alertId) } }, lastT.program || 'a program'), `, ${lower(day(lastT.time))}.`] : 'Nothing has gone for it yet.')),
           h('div', tile(kic, COLORS.ice, 't-sm'), h('p', h('b', it.custom ? 'Your own bait' : kt), it.custom ? 'A file you chose to make a bait.' : kd)),
           h('div', tile('doc', COLORS.ice, 't-sm'), h('p', h('b', plural(it.files.length, 'file')), it.createdAt ? `Planted ${lower(day(it.createdAt))}.` : ''))),
-        h('div.bd-btns', it.hasText ? button("See what's inside", { cls: 'sm', onClick: () => inside(it) }) : null,
-          replantBtn(it),
-          button('Remove', { icon: 'trash', cls: 'sm ghost', title: 'Take this bait away', onClick: () => remove(it) })));
+        h('div.bd-btns', { class: it.hasText ? 'three' : '' }, it.hasText ? button("See what's inside", { cls: 'sm', onClick: () => inside(it) }) : null,
+          replantBtn(it), removeBtn(it)));
     }
 
     // baits beyond what the web has room for
@@ -80,6 +79,7 @@ export function createBaits(app) {
     await confirmDialog(`Remove ${it.label}?`, it.custom ? ['It stops being a bait: ABA no longer watches it.', 'If ABA made the file (it wasn’t there before) and nothing changed it since, ABA takes it away too.'] : ['ABA takes the fake files of this bait away.', 'You can plant it again from Add a bait.'],
       { yes: 'Remove it', icon: it.icon, color: baitColor(it.icon), doIt: async () => { const r = await app.bridge.act('bait-remove', it.id); if (r.ok) { toast(r.message || `Removed ${it.label}.`, 'ok'); sel = ''; await app.reload('baits'); } return r; } });
   }
+  const removeBtn = it => button('Remove', { icon: 'trash', cls: 'sm ghost', title: 'Take this bait away', onClick: () => remove(it) });
   // "Replant": the same bait again, with fresh fake content (Act bait-replant).
   // Only one whose files are all ABA's, as ABA left them (it.replantWhy says why not).
   function replantBtn(it) {
