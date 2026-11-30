@@ -15,6 +15,9 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 )
 
+// pinned keeps pending oplock requests' buffers alive.
+var pinned []any
+
 func write(t *testing.T, p, s string) {
 	t.Helper()
 	if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
@@ -130,10 +133,13 @@ func oplock(t *testing.T, p string) windows.Handle {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := [3]uint32{1 | 12<<16, 1 | 2 | 4, 1}
-	var out [6]uint32
+	// The request stays pending until a break: Windows writes its answer
+	// into these later, so they live on the heap for good (pinned).
+	in := &[3]uint32{1 | 12<<16, 1 | 2 | 4, 1}
+	out := &[6]uint32{}
 	ev, _ := windows.CreateEvent(nil, 1, 0, nil)
 	ov := &windows.Overlapped{HEvent: ev}
+	pinned = append(pinned, in, out, ov)
 	if err := windows.DeviceIoControl(h, 0x00090240, (*byte)(unsafe.Pointer(&in[0])), 12, (*byte)(unsafe.Pointer(&out[0])), 24, nil, ov); err != windows.ERROR_IO_PENDING {
 		t.Fatalf("oplock on %s: %v", p, err)
 	}
@@ -186,13 +192,14 @@ func TestLookHeldFile(t *testing.T) {
 		Version, Length                 uint16
 		Original, Level, Flags, Acc, Sh uint32
 	}
-	in := reqIn{Version: 1, Length: uint16(unsafe.Sizeof(reqIn{})), Level: 1 | 2 | 4, Flags: 1}
-	var out reqOut
+	// (On the heap and kept: Windows answers into them when it breaks.)
+	in := &reqIn{Version: 1, Length: uint16(unsafe.Sizeof(reqIn{})), Level: 1 | 2 | 4, Flags: 1}
+	out := &reqOut{}
 	ev, _ := windows.CreateEvent(nil, 1, 0, nil)
-	defer windows.CloseHandle(ev)
-	ov := windows.Overlapped{HEvent: ev}
-	err = windows.DeviceIoControl(h, 0x00090240, (*byte)(unsafe.Pointer(&in)), uint32(unsafe.Sizeof(in)),
-		(*byte)(unsafe.Pointer(&out)), uint32(unsafe.Sizeof(out)), nil, &ov)
+	ov := &windows.Overlapped{HEvent: ev}
+	pinned = append(pinned, in, out, ov)
+	err = windows.DeviceIoControl(h, 0x00090240, (*byte)(unsafe.Pointer(in)), uint32(unsafe.Sizeof(*in)),
+		(*byte)(unsafe.Pointer(out)), uint32(unsafe.Sizeof(*out)), nil, ov)
 	if err != windows.ERROR_IO_PENDING {
 		t.Fatalf("oplock request: %v", err)
 	}
