@@ -415,6 +415,18 @@ func (s *server) fetchLists(cats []string, missing bool) {
 
 // saveShieldStats writes today's counts and the recent blocks (every
 // minute, when they changed).
+// shieldToday is NetShield's day and how many lookups it blocked that day
+// (ok false: it isn't running).
+func shieldToday() (day string, n int, ok bool) {
+	shield.Lock()
+	defer shield.Unlock()
+	if shield.res == nil {
+		return "", 0, false
+	}
+	v := shield.res.Stats.Snapshot()
+	return v.Day, v.BlockedTotal, true
+}
+
 func (s *server) saveShieldStats() {
 	shield.Lock()
 	defer shield.Unlock()

@@ -90,7 +90,16 @@ var stateLockName = `Global\ABAStateLock`
 // that happen to run on the same thread would both "acquire" it.
 var inProcess sync.Mutex
 
-func lockState() (func(), error) {
+func lockState() (func(), error) { return lockMutex(&inProcess, stateLockName, "state lock") }
+
+// alertsLockName: LockAlerts (the service and the CLI, as stateLockName).
+var alertsLockName = `Global\ABAAlertsLock`
+
+var alertsInProcess sync.Mutex
+
+func lockAlerts() (func(), error) { return lockMutex(&alertsInProcess, alertsLockName, "alerts lock") }
+
+func lockMutex(inProcess *sync.Mutex, lockName, what string) (func(), error) {
 	inProcess.Lock()
 	// Pin this goroutine to its OS thread while holding the mutex: Go may
 	// otherwise move it, and ReleaseMutex from a different thread fails
@@ -101,7 +110,7 @@ func lockState() (func(), error) {
 		inProcess.Unlock()
 		return nil, err
 	}
-	name, _ := windows.UTF16PtrFromString(stateLockName)
+	name, _ := windows.UTF16PtrFromString(lockName)
 	// Explicit DACL: whichever of SYSTEM (service) or an elevated admin (CLI)
 	// creates the mutex first, the other must be able to open it.
 	sd, err := windows.SecurityDescriptorFromString("D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)")
@@ -111,12 +120,12 @@ func lockState() (func(), error) {
 	sa := &windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
 	h, err := windows.CreateMutex(sa, false, name)
 	if err != nil && h == 0 {
-		return fail(fmt.Errorf("state lock: %w", err))
+		return fail(fmt.Errorf("%s: %w", what, err))
 	}
 	ev, err := windows.WaitForSingleObject(h, 30_000)
 	if err != nil || (ev != windows.WAIT_OBJECT_0 && ev != windows.WAIT_ABANDONED) {
 		windows.CloseHandle(h)
-		return fail(fmt.Errorf("state lock: timed out"))
+		return fail(fmt.Errorf("%s: timed out", what))
 	}
 	return func() {
 		windows.ReleaseMutex(h)

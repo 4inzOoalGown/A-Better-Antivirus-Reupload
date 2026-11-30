@@ -41,7 +41,13 @@ type Scanner struct {
 	order []string
 	count map[string]int
 	tail  []byte // the end of the previous chunk, so a match across chunks isn't missed
+	// edge are matches that ran up to the end of the last chunk: the next
+	// chunk may go on with more of them (a webhook's token cut in two). They
+	// count only once it's clear they don't (see Feed, Break, Found).
+	edge []match
 }
+
+type match struct{ kind, v string }
 
 // NewScanner makes an empty scanner.
 func NewScanner() *Scanner {
@@ -49,8 +55,12 @@ func NewScanner() *Scanner {
 }
 
 // overlap is how much of a chunk is carried into the next: longer than any
-// address kept.
-const overlap = 512
+// address read, UTF-16 included (an address is read for at most maxURL+1
+// characters, so one that reached a chunk's end starts within it).
+const overlap = 2 * (maxURL + 64)
+
+// webhookTokenLen is how long a Discord webhook's token is.
+const webhookTokenLen = 68
 
 // maxURL is the longest web address kept.
 const maxURL = 300
@@ -78,7 +88,20 @@ func (s *Scanner) Feed(chunk []byte) {
 		buf = append(append(make([]byte, 0, len(s.tail)+len(chunk)), s.tail...), chunk...)
 	}
 	start := len(s.tail) // only matches that end in the new part are new
-	s.scan(buf, start)
+	held := s.edge
+	s.edge = nil
+	got := s.scan(buf, start)
+	// What reached the last chunk's end counts now, unless this chunk went on
+	// with more of it (then the longer one was found instead).
+	for _, e := range held {
+		longer := false
+		for _, m := range got {
+			longer = longer || (m.kind == e.kind && len(m.v) > len(e.v) && strings.HasPrefix(m.v, e.v))
+		}
+		if !longer {
+			s.add(e.kind, e.v)
+		}
+	}
 	if len(buf) > overlap {
 		s.tail = append(s.tail[:0], buf[len(buf)-overlap:]...)
 	} else {
@@ -87,9 +110,22 @@ func (s *Scanner) Feed(chunk []byte) {
 }
 
 // Break says the next chunk doesn't follow on from the last.
-func (s *Scanner) Break() { s.tail = s.tail[:0] }
+func (s *Scanner) Break() {
+	s.settle()
+	s.tail = s.tail[:0]
+}
 
-func (s *Scanner) scan(b []byte, newFrom int) {
+// settle counts the matches held at the last chunk's end: nothing follows.
+func (s *Scanner) settle() {
+	for _, e := range s.edge {
+		s.add(e.kind, e.v)
+	}
+	s.edge = nil
+}
+
+// scan finds the matches in b that end after newFrom, and returns those it
+// found (not the ones held at its end).
+func (s *Scanner) scan(b []byte, newFrom int) (got []match) {
 	for _, a := range []struct {
 		anchor []byte
 		wide   bool
@@ -103,12 +139,18 @@ func (s *Scanner) scan(b []byte, newFrom int) {
 			at := off + i
 			off = at + 1
 			kind, v, end := a.fn(b, at, a.wide)
-			if v == "" || end <= newFrom {
+			if v == "" || end < newFrom || (end == newFrom && newFrom > 0) {
+				continue // (counted with the chunk before)
+			}
+			if end >= len(b) {
+				s.edge = append(s.edge, match{kind, v}) // may go on in the next chunk
 				continue
 			}
 			s.add(kind, v)
+			got = append(got, match{kind, v})
 		}
 	}
+	return got
 }
 
 func (s *Scanner) add(kind, v string) {
@@ -123,8 +165,10 @@ func (s *Scanner) add(kind, v string) {
 	s.order = append(s.order, v)
 }
 
-// Found lists what was found, by kind then value.
+// Found lists what was found, by kind then value (the end of the last chunk
+// fed counts as the end of what there is).
 func (s *Scanner) Found() map[string]string {
+	s.settle()
 	out := make(map[string]string, len(s.found))
 	for v, k := range s.found {
 		out[v] = k
@@ -161,9 +205,13 @@ func urlChar(c byte) bool {
 
 // urlAt reads a web address starting at b[at:] ("http…").
 func urlAt(b []byte, at int, wide bool) (kind, v string, end int) {
-	raw, end := narrow(b, at, wide, maxURL+1, urlChar)
-	if len(raw) > maxURL {
-		return "", "", end
+	raw, end, packed := narrowURL(b, at, wide)
+	clipped := len(raw) > maxURL
+	if clipped {
+		// Longer than any address: only a webhook or a bot at its start is
+		// taken (their tokens have a known shape and length), never a web
+		// address.
+		raw = raw[:maxURL]
 	}
 	raw = strings.TrimRight(raw, ".,;:)]")
 	if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
@@ -177,8 +225,24 @@ func urlAt(b []byte, at int, wide bool) (kind, v string, end int) {
 	switch {
 	case (host == "discord.com" || host == "discordapp.com" || host == "canary.discord.com" || host == "ptb.discord.com") && strings.HasPrefix(u.Path, "/api/webhooks/"):
 		parts := strings.Split(strings.TrimPrefix(u.Path, "/api/webhooks/"), "/")
-		if len(parts) >= 2 && allDigits(parts[0]) && len(parts[1]) >= 20 {
-			return KindDiscord, "https://" + host + "/api/webhooks/" + parts[0] + "/" + parts[1], end
+		if len(parts) >= 2 && allDigits(parts[0]) {
+			// The token: its own characters only, and no more than a
+			// webhook token is long. A program's strings often sit back to
+			// back with nothing between them (Go's do): the next one would
+			// otherwise run on into the token.
+			tok := parts[1]
+			for i := 0; i < len(tok); i++ {
+				if c := tok[i]; !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+					tok = tok[:i]
+					break
+				}
+			}
+			if len(tok) > webhookTokenLen {
+				tok = tok[:webhookTokenLen]
+			}
+			if len(tok) >= 20 {
+				return KindDiscord, "https://" + host + "/api/webhooks/" + parts[0] + "/" + tok, end
+			}
 		}
 		return "", "", end
 	case host == "api.telegram.org" && strings.HasPrefix(u.Path, "/bot"):
@@ -188,10 +252,45 @@ func urlAt(b []byte, at int, wide bool) (kind, v string, end int) {
 		}
 		return "", "", end
 	}
-	if boilerplate(host) {
+	if clipped || boilerplate(host) {
 		return "", "", end
 	}
+	if packed {
+		// Another string follows with nothing between: where this address
+		// ends and that text begins can't be told, so only its site is kept.
+		return KindURL, u.Scheme + "://" + u.Host + "/", end
+	}
 	return KindURL, raw, end
+}
+
+// narrowURL reads a web address at b[at:] (as narrow, with urlChar) for at
+// most maxURL+1 characters, and stops where another "http" begins after the
+// scheme: strings packed back to back with nothing between them (a Go
+// program's are), the next one an address of its own. packed: it stopped
+// there. Each address is read once and never past that bound, whatever the
+// memory holds.
+func narrowURL(b []byte, at int, wide bool) (raw string, end int, packed bool) {
+	step := 1
+	if wide {
+		step = 2
+	}
+	var out []byte
+	i := at
+	for ; i+step <= len(b) && len(out) <= maxURL; i += step {
+		c := b[i]
+		if wide && b[i+1] != 0 {
+			break
+		}
+		if !urlChar(c) {
+			break
+		}
+		if len(out) >= 8 && c == 'h' && i+4*step <= len(b) && b[i+step] == 't' && b[i+2*step] == 't' && b[i+3*step] == 'p' &&
+			(!wide || (b[i+step+1] == 0 && b[i+2*step+1] == 0 && b[i+3*step+1] == 0)) {
+			return string(out), i, true
+		}
+		out = append(out, c)
+	}
+	return string(out), i, false
 }
 
 // tokenAt reads a Telegram bot token around b[at:] (":AA…"): the bot's number
@@ -316,12 +415,19 @@ func Addresses(inMemory, inFile map[string]string) []alerts.Address {
 		if w == "memory" && kinds[v] == KindURL && glued(v, kinds) {
 			continue
 		}
+		if kinds[v] == KindDiscord && cutShort(v, kinds) {
+			continue
+		}
 		out = append(out, alerts.Address{Kind: kinds[v], Value: v, Where: w})
 	}
-	rank := map[string]int{KindTelegram: 0, KindDiscord: 1, KindURL: 2, KindConn: 3}
+	// A webhook first (it can be shut down), the most complete one first.
+	rank := map[string]int{KindDiscord: 0, KindTelegram: 1, KindURL: 2, KindConn: 3}
 	sort.Slice(out, func(i, j int) bool {
 		if rank[out[i].Kind] != rank[out[j].Kind] {
 			return rank[out[i].Kind] < rank[out[j].Kind]
+		}
+		if out[i].Kind == KindDiscord && len(out[i].Value) != len(out[j].Value) {
+			return len(out[i].Value) > len(out[j].Value) // a whole token before a short one
 		}
 		if (out[i].Where == "memory") != (out[j].Where == "memory") {
 			return out[j].Where == "memory" // the attacker's for certain first
@@ -329,6 +435,17 @@ func Addresses(inMemory, inFile map[string]string) []alerts.Address {
 		return out[i].Value < out[j].Value
 	})
 	return out
+}
+
+// cutShort: webhook v is the start of another one found (its token cut where
+// a piece of memory ended, or read short): not an address of its own.
+func cutShort(v string, kinds map[string]string) bool {
+	for u, k := range kinds {
+		if k == KindDiscord && len(u) > len(v) && strings.HasPrefix(u, v) {
+			return true
+		}
+	}
+	return false
 }
 
 // glued: v is another address found with more text run on after it, not an

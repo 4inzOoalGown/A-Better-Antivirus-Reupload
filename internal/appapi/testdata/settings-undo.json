@@ -172,7 +172,8 @@
   "phone": {
     "on": true,
     "via": "ntfy",
-    "minTier": "warn"
+    "minTier": "warn",
+    "weekly": false
   },
   "update": {
     "version": "v0.10.2",

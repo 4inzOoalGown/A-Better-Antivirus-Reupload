@@ -88,6 +88,13 @@ const (
 	ActUndoCap     = "undo-cap"     // arg: percent of the disk (5, 10, 15, 20)
 	ActUndoPreview = "undo-preview" // id: an alert; the dry run (details: undo.Plan)
 	ActUndoRestore = "undo-restore" // id: an alert; arg "" or "unsure" (also the files that don't look encrypted)
+	// The app's extras.
+	ActWebhookDelete = "webhook-delete" // id: alert, arg: the address's number (Address.N)
+	ActBotReport     = "bot-report"     // id: alert, arg: the address's number
+	ActStepDone      = "step-done"      // id: alert, arg: a step's ID (TodoStep.ID)
+	ActStepUndo      = "step-undo"      // id: alert, arg: a step's ID
+	ActBaitReplant   = "bait-replant"   // id: bait
+	ActWeeklySummary = "weekly-summary" // arg on/off
 )
 
 var (
@@ -246,7 +253,7 @@ func timeout(kind string) time.Duration {
 		return 16 * time.Minute
 	case ActTest, ActClipboardTest, ActMinersTest:
 		return 90 * time.Second
-	case ActDoctorFix, ActAutopsyNow, ActUninstall, ActBaitRename:
+	case ActDoctorFix, ActAutopsyNow, ActUninstall, ActBaitRename, ActBaitReplant:
 		return 5 * time.Minute
 	case ActNetShieldUpdate:
 		return 11 * time.Minute
