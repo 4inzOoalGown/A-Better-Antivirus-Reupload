@@ -49,6 +49,9 @@ type SourceState struct {
 	// TLDs: its most common top-level domains (at most keepTLDs), with how
 	// many names are under each (RouteTLDs).
 	TLDs map[string]int `json:"tlds,omitempty"`
+	// TLDOthers: how many of its names are under the top-level domains
+	// TLDs doesn't keep.
+	TLDOthers int `json:"tldOthers,omitempty"`
 }
 
 // keepTLDs is how many top-level domains a source's state keeps.
@@ -343,6 +346,12 @@ func Update(ctx context.Context, ids []string, force bool, logf func(string, ...
 		}
 		st.Count, st.Version, st.Fetched, st.From, st.SHA256, st.LastError = len(f.List.Hashes), f.List.Version, st.LastTry, f.From, f.SHA256, ""
 		st.TLDs = topTLDs(f.List.TLDs, keepTLDs)
+		st.TLDOthers = 0
+		for t, c := range f.List.TLDs {
+			if _, kept := st.TLDs[t]; !kept {
+				st.TLDOthers += c
+			}
+		}
 		ix.Sources[src.ID] = st
 		if logf != nil {
 			logf("netshield: %s: %d names from %s (%s)", src.Name, st.Count, f.From, st.Version)
@@ -385,28 +394,29 @@ func LoadSet(ids []string) (*Set, []string) {
 	return Build(lists), missing
 }
 
+// rankTLDs is the top-level domains of counts, most names first.
+func rankTLDs(counts map[string]int) []string {
+	out := make([]string, 0, len(counts))
+	for t := range counts {
+		out = append(out, t)
+	}
+	slices.SortFunc(out, func(a, b string) int {
+		if counts[a] != counts[b] {
+			return counts[b] - counts[a]
+		}
+		return strings.Compare(a, b)
+	})
+	return out
+}
+
 // topTLDs is the n top-level domains of counts with the most names.
 func topTLDs(counts map[string]int, n int) map[string]int {
-	type tc struct {
-		tld string
-		n   int
-	}
-	var all []tc
-	for t, c := range counts {
-		all = append(all, tc{t, c})
-	}
-	slices.SortFunc(all, func(a, b tc) int {
-		if a.n != b.n {
-			return b.n - a.n
-		}
-		return strings.Compare(a.tld, b.tld)
-	})
 	out := map[string]int{}
-	for i, x := range all {
+	for i, t := range rankTLDs(counts) {
 		if i >= n {
 			break
 		}
-		out[x.tld] = x.n
+		out[t] = counts[t]
 	}
 	return out
 }
@@ -417,27 +427,33 @@ var neverRouteTLDs = map[string]bool{"local": true, "arpa": true, "localhost": t
 	"internal": true, "test": true, "invalid": true, "example": true, "onion": true, "localdomain": true, "corp": true}
 
 // RouteTLDs is the n top-level domains with the most blocked names in the
-// lists of the categories ids, sorted. On Linux, while a network (a
-// full-tunnel VPN) claims every name for its own DNS server, NetShield's
+// lists of the categories ids, most names first. On Linux, while a network
+// (a full-tunnel VPN) claims every name for its own DNS server, NetShield's
 // setting names these as its own: more specific than the VPN's "every
 // name", so systemd-resolved asks only NetShield about names under them,
 // not the VPN's server as well (whose answer, cached, would win over
-// NetShield's block).
-func RouteTLDs(ids []string, n int) []string {
+// NetShield's block). routed and total: how many listed names are under
+// them, and in all (names under other top-level domains still go to both
+// at once then, and the first answer wins).
+func RouteTLDs(ids []string, n int) (tlds []string, routed, total int) {
 	ix := LoadIndex()
 	sum := map[string]int{}
 	for _, src := range Sources(ids) {
-		for t, c := range ix.Sources[src.ID].TLDs {
+		st := ix.Sources[src.ID]
+		total += st.TLDOthers
+		for t, c := range st.TLDs {
+			total += c
 			if ValidName("x."+t) && !neverRouteTLDs[t] {
 				sum[t] += c
 			}
 		}
 	}
-	top := topTLDs(sum, n)
-	out := make([]string, 0, len(top))
-	for t := range top {
-		out = append(out, t)
+	tlds = rankTLDs(sum)
+	if len(tlds) > n {
+		tlds = tlds[:n]
 	}
-	slices.Sort(out)
-	return out
+	for _, t := range tlds {
+		routed += sum[t]
+	}
+	return tlds, routed, total
 }

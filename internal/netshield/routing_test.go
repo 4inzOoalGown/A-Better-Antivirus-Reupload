@@ -2,6 +2,7 @@ package netshield
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
@@ -145,11 +146,37 @@ func TestRouteTLDsCounted(t *testing.T) {
 	if len(top) != 2 || top["ru"] != 3 || top["com"] != 2 {
 		t.Fatalf("top = %v", top)
 	}
-	SetRouteTLDs(make([]string, MaxRouteTLDs+10))
-	if len(currentRouteTLDs()) != MaxRouteTLDs {
-		t.Fatal("not capped")
+	// Capped by frequency, not by name: the list comes most names first.
+	many := []string{"zz"}
+	for i := 0; i < MaxRouteTLDs+10; i++ {
+		many = append(many, fmt.Sprintf("a%03d", i))
+	}
+	SetRouteTLDs(many)
+	got := currentRouteTLDs()
+	if len(got) != MaxRouteTLDs || !slices.Contains(got, "zz") || !slices.IsSorted(got) {
+		t.Fatalf("capped wrong: %d, zz kept %v, sorted %v", len(got), slices.Contains(got, "zz"), slices.IsSorted(got))
 	}
 	SetRouteTLDs(nil)
+}
+
+// RouteTLDs: from lists.json, most names first, local-only names never, and
+// how many listed names they cover.
+func TestRouteTLDsFromIndex(t *testing.T) {
+	dir := t.TempDir()
+	old := Dir
+	Dir = func() string { return dir }
+	defer func() { Dir = old }()
+	ix := Index{Sources: map[string]SourceState{
+		"hagezi-tif":   {Count: 100, TLDs: map[string]int{"com": 50, "ru": 30, "local": 5}, TLDOthers: 15},
+		"hagezi-multi": {Count: 20, TLDs: map[string]int{"xyz": 20}},
+	}}
+	if err := SaveIndex(ix); err != nil {
+		t.Fatal(err)
+	}
+	tlds, routed, total := RouteTLDs([]string{"malware", "ads"}, 2)
+	if !slices.Equal(tlds, []string{"com", "ru"}) || routed != 80 || total != 120 {
+		t.Fatalf("tlds %v routed %d total %d", tlds, routed, total)
+	}
 }
 
 // A copy kept from before ABA counted top-level domains is fetched again once.
@@ -209,5 +236,43 @@ func TestBypassWarnsAboutVPNs(t *testing.T) {
 	}
 	if !strings.Contains(string(b), "l.warn") {
 		t.Fatal("the welcome tour doesn't show a list's warning next to its switch")
+	}
+}
+
+// The kill-switch check counts any answer as "not blocked": a SERVFAIL (every
+// slot busy while the network's servers are slow) isn't a kill switch.
+// Found in review: Probe (NetShield's own answer only) made a slow network
+// look like a kill switch, and NetShield flapped in and out.
+func TestReachCountsServfail(t *testing.T) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	go func() {
+		buf := make([]byte, 512)
+		for {
+			n, a, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			if q, ok := ParseQuestion(buf[:n]); ok {
+				pc.WriteTo(reply(buf[:n], q, rcodeServFail, nil, 0), a)
+			}
+		}
+	}()
+	at := pc.LocalAddr().String()
+	if err := Reach(at, time.Second); err != nil {
+		t.Fatalf("a SERVFAIL is an answer: %v", err)
+	}
+	if err := Probe(at, time.Second); err == nil {
+		t.Fatal("Probe (the watchdog's) still wants NetShield's own answer")
+	}
+	if selfBlocked(func(string, time.Duration) error { return Reach(at, time.Second) }) != "" {
+		t.Fatal("selfBlocked with a SERVFAIL")
+	}
+	pc.Close()
+	if Reach(at, 300*time.Millisecond) == nil {
+		t.Fatal("nothing listening: not reached")
 	}
 }
