@@ -5,12 +5,9 @@ package install
 // kernel can watch files, and the `aba` link on the PATH.
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
-	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -18,122 +15,19 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/fanwatch"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
+	"github.com/vulnix0x4/a-better-antivirus/internal/people"
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/selinux"
 )
 
-// CurrentUser resolves the user being protected: whoever ran the installer,
-// not root, whom it runs as. In order: ABA_USER (a name, to say it outright),
-// the account sudo or pkexec was called from, the account this login session
-// belongs to.
-func CurrentUser() (config.UserInfo, error) {
-	var u *user.User
-	if name := os.Getenv("ABA_USER"); name != "" {
-		found, err := lookupUser(name)
-		if err != nil {
-			return config.UserInfo{}, fmt.Errorf("ABA_USER=%s: %w", name, err)
-		}
-		u = found
-	}
-	for _, v := range []string{"SUDO_UID", "PKEXEC_UID"} {
-		if id := os.Getenv(v); u == nil && id != "" && id != "0" {
-			u, _ = lookupUser(id)
-		}
-	}
-	if u == nil {
-		if b, err := os.ReadFile("/proc/self/loginuid"); err == nil {
-			if id := strings.TrimSpace(string(b)); id != "0" && id != "4294967295" {
-				u, _ = lookupUser(id)
-			}
-		}
-	}
-	if u == nil && os.Geteuid() != 0 {
-		u, _ = user.Current()
-	}
-	if u == nil || u.Uid == "0" {
-		return config.UserInfo{}, errors.New("couldn't tell whose files to protect: run it with sudo from that person's account, or name them with ABA_USER=<name> (protecting root's own account isn't supported yet)")
-	}
-	home := u.HomeDir
-	if fi, err := os.Stat(home); err != nil || !fi.IsDir() {
-		return config.UserInfo{}, fmt.Errorf("%s has no home folder (%s)", u.Username, home)
-	}
-	cfgHome, dataHome := filepath.Join(home, ".config"), filepath.Join(home, ".local", "share")
-	dirs := xdgUserDirs(home, cfgHome, u.Uid)
-	return config.UserInfo{
-		SID: u.Uid, Name: u.Username, Profile: home,
-		Desktop: dirs["DESKTOP"], Documents: dirs["DOCUMENTS"], Downloads: dirs["DOWNLOAD"],
-		// The nearest things Linux has to AppData: where apps keep their
-		// settings, and where they keep their data.
-		RoamingAppData: cfgHome, LocalAppData: dataHome,
-	}, nil
-}
-
-// lookupUser finds an account by name or numeric ID: in /etc/passwd, and
-// failing that through the system's own lookup (accounts from a directory
-// service aren't in the file).
-func lookupUser(nameOrID string) (*user.User, error) {
-	if _, err := strconv.Atoi(nameOrID); err == nil {
-		if u, err := user.LookupId(nameOrID); err == nil {
-			return u, nil
-		}
-	} else if u, err := user.Lookup(nameOrID); err == nil {
-		return u, nil
-	}
-	for _, getent := range []string{"/usr/bin/getent", "/bin/getent"} {
-		out, err := exec.Command(getent, "passwd", nameOrID).Output()
-		if err != nil {
-			continue
-		}
-		f := strings.Split(strings.TrimSpace(string(out)), ":") // name:x:uid:gid:gecos:home:shell
-		if len(f) >= 6 {
-			return &user.User{Username: f[0], Uid: f[2], Gid: f[3], Name: f[4], HomeDir: f[5]}, nil
-		}
-	}
-	return nil, fmt.Errorf("no such account")
-}
-
-// xdgUserDirs reads where the user's Desktop, Documents and Downloads are
-// (~/.config/user-dirs.dirs), falling back to the usual names. The file is
-// the user's own, so what it says is only taken when it's a place of
-// theirs: inside their home folder, or a folder that belongs to them, after
-// following links (see theirs). Anything else (/etc/cron.d, $HOME/../..)
-// falls back to the usual name. ABA then plants and writes there with that
-// user's rights only (see baits.asPerson).
-func xdgUserDirs(home, cfgHome, uid string) map[string]string {
-	out := map[string]string{"DESKTOP": filepath.Join(home, "Desktop"), "DOCUMENTS": filepath.Join(home, "Documents"), "DOWNLOAD": filepath.Join(home, "Downloads")}
-	b, err := baits.ReadUserFile(filepath.Join(cfgHome, "user-dirs.dirs"), 64<<10)
-	if err != nil {
-		return out
-	}
-	sc := bufio.NewScanner(strings.NewReader(string(b)))
-	for sc.Scan() {
-		// XDG_DESKTOP_DIR="$HOME/Desktop"
-		k, v, ok := strings.Cut(strings.TrimSpace(sc.Text()), "=")
-		k = strings.TrimSuffix(strings.TrimPrefix(k, "XDG_"), "_DIR")
-		if _, known := out[k]; !ok || !known {
-			continue
-		}
-		v = strings.Trim(v, `"`)
-		switch {
-		case v == "$HOME" || v == "$HOME/":
-			continue // "no such folder": the home folder itself stands in
-		case strings.HasPrefix(v, "$HOME/"):
-			v = filepath.Join(home, v[len("$HOME/"):])
-		case !filepath.IsAbs(v):
-			continue
-		}
-		v = filepath.Clean(v)
-		if theirs(home, v, uid) {
-			out[k] = v
-		}
-	}
-	return out
-}
+// CurrentUser is the person being protected: the person at this computer,
+// not root (whom the installer runs as) or an administrator whose password
+// was typed for them (see package people).
+func CurrentUser() (config.UserInfo, error) { return people.Current() }
 
 // theirs reports whether folder p is the user's: inside their home folder
 // (not the home folder itself), or a folder they own, wherever links on the

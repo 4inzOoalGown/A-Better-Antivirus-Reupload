@@ -824,3 +824,6 @@ func (c *Classifier) sameStart(r config.IgnoreRule, pid uint32) bool { return tr
 // data may be trusted permanently by its exact command line (a scheduled
 // backup). Not here: see trust.Rule.
 func SweepTrustable(image string) bool { return false }
+
+// systemFileManagers: see FileManager.
+var systemFileManagers = []string{"/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder"}
