@@ -155,6 +155,16 @@ func macHolds(rs []macResolver) bool {
 	return false
 }
 
+// macSearchOrder is the order configd gives NetShield's resolver (lower
+// comes first; SupplementalMatchOrders: a SearchOrder isn't used for a
+// supplemental resolver). Without one it was about 102200, and a VPN that sets its
+// DNS on the primary network with a SearchOrder of its own (OpenVPN 2.7's
+// dns-updown: 5000, as System Settings' manual servers do) came first and
+// answered every name: nothing was blocked, and NetShield said it was on
+// (found in the lab). Names under a VPN's own domains are a longer match and
+// still go to its servers.
+const macSearchOrder = "1"
+
 // scutilAdd is what the guard tells scutil: NetShield's resolver, for every
 // name (the empty match domain), as a temporary key (gone when the session
 // ends). (A key someone left is removed beforehand, in a session of its
@@ -163,6 +173,7 @@ func scutilAdd() string {
 	return "d.init\n" +
 		"d.add ServerAddresses * " + Addr + "\n" +
 		"d.add SupplementalMatchDomains * \"\"\n" +
+		"d.add SupplementalMatchOrders * # " + macSearchOrder + "\n" +
 		"add " + MacKey + " temporary\n"
 }
 
