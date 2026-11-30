@@ -146,6 +146,8 @@ type Engine struct {
 	roots     map[uint32][]uint32  // what the instant path is to freeze for an opener it decided on (see InstantRoots)
 	adoptWait time.Duration        // how long to give a browser that may be taking a fake profile as its own (see host.go)
 	takeWait  time.Duration        // the same, when it went to delete or overwrite the fake's files
+	snapWait  time.Duration        // how long to wait for a browser's update-snapshot copy (see snapshot.go)
+	snapUsed  map[string]bool      // update-snapshot copies that have explained a read (under mu)
 }
 
 // mark notes that a process did something only evasion explains.
@@ -238,7 +240,7 @@ func New(ops Ops, selfPID uint32) *Engine {
 	return &Engine{Ops: ops, SelfPID: selfPID, incidents: map[uint32]*incident{}, claimed: map[uint32]time.Time{},
 		seen: map[string]time.Time{}, touched: map[uint32]*sweep{}, wrecked: map[uint32]*sweep{}, sids: map[uint32]string{},
 		pending: map[uint32]chan struct{}{}, later: map[uint32][]alerts.BaitHit{}, eventFrozen: map[uint32]time.Time{}, marks: map[uint32]mark{},
-		hosts: map[uint32]hostSeen{}, hostLocks: map[string]*hostLock{}, roots: map[uint32][]uint32{}, adoptWait: adoptWait, takeWait: takeWait,
+		hosts: map[uint32]hostSeen{}, hostLocks: map[string]*hostLock{}, roots: map[uint32][]uint32{}, adoptWait: adoptWait, takeWait: takeWait, snapWait: snapshotWait,
 		ownDeletes: map[string]ownDel{}}
 }
 
@@ -1072,6 +1074,16 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		}
 		if p := e.hostPlanFor(cls, oa.PID, image, !instant); !p.unsupported {
 			host = &p
+		}
+		// The browser backing up its profile folders after an update (see
+		// snapshot.go): a copy of the bait, nothing running inside it.
+		if access == "read" && !instant && snapshotPlan(host) {
+			if c := e.snapshotCopy(baitID, oa.Path, oa.Time); c != "" {
+				e.Ops.Resume(frozen)
+				e.Ops.Logf("%s (pid %d): %s", image, oa.PID, snapshotWhy(image, oa.Path, c))
+				e.touchCount(oa, true)
+				return
+			}
 		}
 	}
 	if host != nil {
