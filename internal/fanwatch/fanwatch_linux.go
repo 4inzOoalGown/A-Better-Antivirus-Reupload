@@ -89,9 +89,10 @@ type Watcher struct {
 	Timeout  time.Duration
 	Logf     func(format string, args ...any)
 
-	fd   int
-	held bool
-	wake [2]int // a pipe: writing to it stops Run
+	fd      int
+	held    bool
+	holdErr error  // why openers aren't held (see HoldErr)
+	wake    [2]int // a pipe: writing to it stops Run
 
 	mu     sync.Mutex
 	byID   map[fileID]string // marked file -> bait path
@@ -115,7 +116,10 @@ func New() (*Watcher, error) {
 		} else {
 			unix.Close(fd)
 			err = perr
+			w.holdErr = perr
 		}
+	} else {
+		w.holdErr = err
 	}
 	if !w.held {
 		fd, err = unix.FanotifyInit(unix.FAN_CLASS_NOTIF|unix.FAN_CLOEXEC|unix.FAN_NONBLOCK|unix.FAN_UNLIMITED_QUEUE|unix.FAN_UNLIMITED_MARKS, fflags)
@@ -134,6 +138,17 @@ func New() (*Watcher, error) {
 // Held reports whether openers are stopped inside their open (permission
 // events), or only reported afterwards.
 func (w *Watcher) Held() bool { return w.held }
+
+// HoldErr is why openers aren't held (nil when they are): EINVAL from a
+// kernel built without permission events, EACCES or EPERM from a security
+// policy refusing them (see Denied).
+func (w *Watcher) HoldErr() error { return w.holdErr }
+
+// Denied reports whether err is the system refusing ABA something it could
+// otherwise do (EACCES, EPERM): on Fedora and the like, SELinux, when the
+// service doesn't run in the domain of an ordinary service (see package
+// selinux). Not the kernel lacking the feature.
+func Denied(err error) bool { return errors.Is(err, unix.EACCES) || errors.Is(err, unix.EPERM) }
 
 func (w *Watcher) mask() uint64 {
 	if w.held {

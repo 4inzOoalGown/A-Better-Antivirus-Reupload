@@ -273,3 +273,13 @@ func broadcastEnvChange() {
 // the screen has to allow for it to protect (on macOS, Full Disk Access).
 // Nothing on Windows.
 func permissionSteps() []Step { return nil }
+
+// labelSteps: no security policy here that cares about the program's label.
+func labelSteps() []Step { return nil }
+
+// LabelProgramFiles runs after an update put new program files in place:
+// nothing to label here.
+func LabelProgramFiles() (string, error) { return "", nil }
+
+// tidyAfterData: the data folder has nothing around it of ABA's to remove.
+func tidyAfterData() {}

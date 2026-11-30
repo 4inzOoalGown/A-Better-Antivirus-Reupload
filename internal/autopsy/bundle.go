@@ -11,6 +11,7 @@ package autopsy
 import (
 	"bufio"
 	"fmt"
+	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"io"
 	"os"
 	"path/filepath"
@@ -220,7 +221,7 @@ func dirSize(dir string) (n int64) {
 
 // copyCapped copies src to dst (at most max bytes), readable by its owner only.
 func copyCapped(src, dst string, max int64) error {
-	in, err := os.Open(src)
+	in, err := baits.OpenUserFile(src) // (the program's files: never a device it pointed a name at)
 	if err != nil {
 		return err
 	}

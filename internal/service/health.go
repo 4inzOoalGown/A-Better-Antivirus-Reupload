@@ -228,6 +228,7 @@ func (s *server) healthCheck(startup bool) {
 		s.baitsChanged(checked) // a repaired bait is a new file
 		s.syncRecorder(checked) // new browser profiles, a wallet installed…
 	}
+	s.watchHealth(add)
 	s.recorderHealth(add)
 	add("Baits", ok == total, fmt.Sprintf("%d of %d healthy", ok, total))
 	if cfg.InstantFreeze {
