@@ -1250,3 +1250,5 @@ body[data-os="darwin"] .wc{display:none}
 .sp-weekly.off{opacity:.6}
 .push.p3{margin-top:10px;transform:scale(.93);opacity:.75}
 .screen.enter .push.p3{animation:pushIn .8s cubic-bezier(.2,1.4,.4,1) 1.9s both}
+.tch-dot{fill:var(--green);filter:drop-shadow(0 0 6px var(--green))}
+.tch-bef{position:absolute;left:0;top:0;bottom:0;width:var(--w);display:grid;place-items:center;pointer-events:none;color:var(--ink3);font-size:13px}

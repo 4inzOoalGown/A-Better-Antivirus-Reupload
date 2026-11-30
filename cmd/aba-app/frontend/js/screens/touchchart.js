@@ -18,9 +18,10 @@ export function dayWords(d, today) {
 export function createTouchChart(app) {
   const plot = h('div.tch-plot', { role: 'img' });
   const svg = s('svg', { class: 'tch-svg', viewBox: `0 0 ${W0} ${H0}`, preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+  const before = h('div.tch-bef', { 'aria-hidden': 'true' });
   const marks = h('div.tch-marks'), axis = h('div.tch-axis', { 'aria-hidden': 'true' });
   const tip = h('div.tch-tip', { role: 'status', hidden: true }), hair = h('i.tch-hair', { hidden: true });
-  plot.append(svg, hair, marks, tip);
+  plot.append(svg, before, hair, marks, tip);
   const legend = h('div.legend.tch-legend', h('span', h('i.lg.g'), 'Harmless, noted quietly'), h('span', h('i.lg.d'), 'Caught'));
   const note = h('p.tch-note');
   const el = h('div.tch', plot, axis, note);
@@ -71,7 +72,12 @@ export function createTouchChart(app) {
       first > 0 ? s('rect', { class: 'tch-before', x: 0, y: 0, width: (xOf(first, n) - 6).toFixed(1), height: H0 }) : null,
       area ? s('path', { class: 'tch-area', d: area, fill: 'url(#tchFill)' }) : null,
       d ? s('path', { class: 'tch-glow', d }) : null,
-      d ? s('path', { class: 'tch-line', d, pathLength: 1 }) : null);
+      d ? s('path', { class: 'tch-line', d, pathLength: 1 }) : null,
+      // one day so far (installed today): a dot, not a line
+      pts.length === 1 ? s('circle', { class: 'tch-dot', cx: pts[0][0].toFixed(1), cy: pts[0][1].toFixed(1), r: 5 }) : null);
+    // the days before ABA was installed, when they're a good part of the chart
+    fill(before, first > 4 ? h('span', 'Before ABA') : null);
+    before.style.setProperty('--w', first > 4 ? (xOf(first, n) / W0 * 100) + '%' : '0%');
     // The catches: a diamond above the day, a thin stem down to the line.
     const byDay = new Map();
     for (const c of t.catches) { const l = byDay.get(c.date) || []; l.push(c); byDay.set(c.date, l); }
