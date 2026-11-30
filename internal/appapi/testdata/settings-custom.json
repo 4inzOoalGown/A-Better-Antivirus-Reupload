@@ -181,13 +181,15 @@
       "username": "sam.okafor91@gmail.com",
       "hasPassword": true,
       "to": "sam.okafor91@gmail.com"
-    }
+    },
+    "weekly": false
   },
   "update": {
     "version": "v0.10.2",
     "latest": "v0.10.2",
     "available": false,
     "auto": true,
+    "beta": false,
     "updatable": true,
     "lastCheck": "2026-11-27T08:00:00Z",
     "lastResult": "up to date"
@@ -233,5 +235,34 @@
   "canary": {
     "on": false,
     "tokens": []
+  },
+  "undo": {
+    "supported": true,
+    "on": false,
+    "everyHours": 4,
+    "keepDays": 3,
+    "capPercent": 10,
+    "copies": 0,
+    "held": 0,
+    "disks": [],
+    "choices": {
+      "everyHours": [
+        4,
+        2,
+        8,
+        24
+      ],
+      "keepDays": [
+        3,
+        1,
+        7
+      ],
+      "capPercent": [
+        10,
+        5,
+        15,
+        20
+      ]
+    }
   }
 }

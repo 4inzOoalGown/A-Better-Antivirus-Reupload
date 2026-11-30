@@ -18,7 +18,7 @@
   ],
   [
    "content=\"The ABA app: a program frozen in a block of ice after it opened a fake Discord login.\"",
-   "content=\"Die ABA-App: ein Programm, eingefroren in einem Eisblock, nachdem es einen gefälschten Discord-Login geöffnet hat.\""
+   "content=\"Die ABA-App: ein Programm, eingefroren in einem Eisblock, nachdem es eine gefälschte Discord-Anmeldung geöffnet hat.\""
   ],
   [
    ">Skip to content</a>",
@@ -70,7 +70,7 @@
   ],
   [
    "alt=\"The ABA app after a catch. A big “Frozen.” headline, and a program called NitroGen-Free.exe shown as a red virus inside a block of ice. ABA froze it 0.12 seconds after it opened a fake Discord login, and offers Kill it, Unfreeze once or It's mine.\"",
-   "alt=\"Die ABA-App nach einem Fang, auf Englisch. Eine große Überschrift „Frozen.“ und ein Programm namens NitroGen-Free.exe, dargestellt als rotes Virus in einem Eisblock. ABA hat es 0,12 Sekunden nach dem Öffnen eines gefälschten Discord-Logins eingefroren und bietet Beenden, Einmal auftauen oder Gehört mir an.\""
+   "alt=\"Die ABA-App nach einem Fang, auf Englisch. Eine große Überschrift „Frozen.“ und ein Programm namens NitroGen-Free.exe, dargestellt als rotes Virus in einem Eisblock. ABA hat es 0,12 Sekunden nach dem Öffnen einer gefälschten Discord-Anmeldung eingefroren und bietet Beenden, Einmal auftauen oder Gehört mir an.\""
   ],
   [
    "<figcaption>The ABA app, a moment after a catch.</figcaption>",
@@ -118,7 +118,7 @@
   ],
   [
    "alt=\"The ABA app's home screen: “Protected”, 14 baits armed, shown as glowing gems on a green web, with labels such as Password list, MetaMask wallet and Discord login.\"",
-   "alt=\"Der Startbildschirm der ABA-App: „Geschützt“, 14 Köder scharf, dargestellt als leuchtende Edelsteine auf einem grünen Netz, beschriftet zum Beispiel mit Passwortliste, MetaMask-Wallet und Discord-Login.\""
+   "alt=\"Der Startbildschirm der ABA-App: „Geschützt“, 14 Köder scharf, dargestellt als leuchtende Edelsteine auf einem grünen Netz, beschriftet zum Beispiel mit Passwortliste, MetaMask-Wallet und Discord-Anmeldung.\""
   ],
   [
    "<span class=\"sim-chip\">Simulation · made-up data</span>",
@@ -134,7 +134,7 @@
   ],
   [
    "alt=\"The ABA app's web of baits. A red virus, the program NitroGen-Free.exe, sits frozen inside a block of ice under the Discord login bait.\"",
-   "alt=\"Das Ködernetz der ABA-App. Ein rotes Virus, das Programm NitroGen-Free.exe, steckt eingefroren in einem Eisblock unter dem Discord-Login-Köder.\""
+   "alt=\"Das Ködernetz der ABA-App. Ein rotes Virus, das Programm NitroGen-Free.exe, steckt eingefroren in einem Eisblock unter dem Köder „Discord-Anmeldung“.\""
   ],
   [
    "<span data-dp-label>Watch a stealer get caught</span>",
@@ -146,7 +146,7 @@
   ],
   [
    "<p class=\"dp-lede\"><b>NitroGen-Free.exe</b> opened your Discord login bait. ABA froze it <b class=\"icet\">0.12&nbsp;s</b> later and cut its internet.</p>",
-   "<p class=\"dp-lede\"><b>NitroGen-Free.exe</b> hat Ihren Discord-Login-Köder geöffnet. ABA hat es <b class=\"icet\">0,12&nbsp;s</b> später eingefroren und ihm das Internet gesperrt.</p>"
+   "<p class=\"dp-lede\"><b>NitroGen-Free.exe</b> hat Ihren Köder „Discord-Anmeldung“ geöffnet. ABA hat es <b class=\"icet\">0,12&nbsp;s</b> später eingefroren und ihm das Internet gesperrt.</p>"
   ],
   [
    "<span>Unsigned. Downloaded from a Discord chat, ran from your Downloads folder.</span>",
@@ -170,7 +170,7 @@
   ],
   [
    "<span>Opened the Discord login bait</span>",
-   "<span>Hat den Discord-Login-Köder geöffnet</span>"
+   "<span>Hat den Köder „Discord-Anmeldung“ geöffnet</span>"
   ],
   [
    "<span class=\"tl-t\">+0.12&nbsp;s</span><span>Frozen. Internet cut.</span>",

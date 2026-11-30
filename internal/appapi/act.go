@@ -27,21 +27,23 @@ import (
 
 // Kinds of action.
 const (
-	ActKill        = "kill"
-	ActResume      = "resume"
-	ActTrust       = "trust"
-	ActRelease     = "release"
-	ActInstant     = "instant"
-	ActClipboard   = "clipboard"
-	ActMiners      = "miners"
-	ActRecorder    = "recorder"
-	ActAutoUpdate  = "auto-update"
-	ActPreset      = "preset"
-	ActBaitShow    = "bait-show"
-	ActTest        = "test"
-	ActUpdateCheck = "update-check"
-	ActUpdate      = "update"
-	ActPhoneTest   = "phone-test"
+	ActKill       = "kill"
+	ActResume     = "resume"
+	ActTrust      = "trust"
+	ActRelease    = "release"
+	ActInstant    = "instant"
+	ActClipboard  = "clipboard"
+	ActMiners     = "miners"
+	ActRecorder   = "recorder"
+	ActAutoUpdate = "auto-update"
+	// ActUpdateChannel: arg stable or beta (docs/beta.md).
+	ActUpdateChannel = "update-channel"
+	ActPreset        = "preset"
+	ActBaitShow      = "bait-show"
+	ActTest          = "test"
+	ActUpdateCheck   = "update-check"
+	ActUpdate        = "update"
+	ActPhoneTest     = "phone-test"
 
 	// The rest of the CLI (PARITY.md).
 	ActAlertJSON     = "alert-json"
@@ -77,6 +79,22 @@ const (
 	ActNetShieldPause   = "netshield-pause"   // arg: minutes (1-1440) or off
 	ActNetShieldUpdate  = "netshield-update"  // fetch the lists now
 	ActNetShieldForget  = "netshield-forget"  // clear the recent blocks
+
+	// Ransomware undo (docs/ransomware-undo.md).
+	ActUndo        = "undo"         // arg on/off (off deletes ABA's copies)
+	ActUndoNow     = "undo-now"     // take a copy now
+	ActUndoEvery   = "undo-every"   // arg: hours (2, 4, 8, 24)
+	ActUndoKeep    = "undo-keep"    // arg: days (1, 3, 7)
+	ActUndoCap     = "undo-cap"     // arg: percent of the disk (5, 10, 15, 20)
+	ActUndoPreview = "undo-preview" // id: an alert; the dry run (details: undo.Plan)
+	ActUndoRestore = "undo-restore" // id: an alert; arg "" or "unsure" (also the files that don't look encrypted)
+	// The app's extras.
+	ActWebhookDelete = "webhook-delete" // id: alert, arg: the address's number (Address.N)
+	ActBotReport     = "bot-report"     // id: alert, arg: the address's number
+	ActStepDone      = "step-done"      // id: alert, arg: a step's ID (TodoStep.ID)
+	ActStepUndo      = "step-undo"      // id: alert, arg: a step's ID
+	ActBaitReplant   = "bait-replant"   // id: bait
+	ActWeeklySummary = "weekly-summary" // arg on/off
 )
 
 var (
@@ -171,6 +189,14 @@ func Prepare(kind, id, arg string, ex Exists) (Invocation, error) {
 			err = fmt.Errorf("%s takes no ID", kind)
 		}
 		args = []string{"update", "auto", arg}
+	case ActUpdateChannel:
+		switch {
+		case id != "":
+			err = errors.New("update-channel takes no ID")
+		case arg != "stable" && arg != "beta":
+			err = fmt.Errorf("update-channel takes stable or beta, not %q", arg)
+		}
+		args = []string{"update", "channel", arg}
 	case ActPreset:
 		switch {
 		case id != "":
@@ -227,10 +253,14 @@ func timeout(kind string) time.Duration {
 		return 16 * time.Minute
 	case ActTest, ActClipboardTest, ActMinersTest:
 		return 90 * time.Second
-	case ActDoctorFix, ActAutopsyNow, ActUninstall, ActBaitRename:
+	case ActDoctorFix, ActAutopsyNow, ActUninstall, ActBaitRename, ActBaitReplant:
 		return 5 * time.Minute
 	case ActNetShieldUpdate:
 		return 11 * time.Minute
+	case ActUndo, ActUndoNow, ActUndoPreview:
+		return 10 * time.Minute
+	case ActUndoRestore:
+		return 2 * time.Hour
 	}
 	return 2 * time.Minute
 }

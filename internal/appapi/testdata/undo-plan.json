@@ -1,0 +1,200 @@
+{
+  "alert": "20261127-134109-5e21",
+  "program": "invoice-viewer.exe",
+  "from": "2026-11-27T13:40:31.4401046Z",
+  "to": "2026-11-27T13:41:09.3529339Z",
+  "stopped": true,
+  "copies": [
+    {
+      "id": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "volume": "\\\\?\\Volume{63304b53-f22d-4be9-b114-685093621e3d}\\",
+      "device": "\\\\?\\GLOBALROOT\\Device\\HarddiskVolumeShadowCopy6",
+      "created": "2026-11-27T13:40:00Z",
+      "ours": true,
+      "kind": "ABA"
+    }
+  ],
+  "restore": [
+    {
+      "path": "C:\\Users\\sam\\Desktop\\Work\\letter-3.txt",
+      "kind": "damaged",
+      "size": 1495,
+      "was": "2026-11-17T12:05:07.7342096Z",
+      "now": "2026-11-27T13:41:05.0148081Z",
+      "nowSize": 1495,
+      "copy": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "why": "changed while it ran, and scrambled"
+    },
+    {
+      "path": "C:\\Users\\sam\\Desktop\\Work\\letter-6.txt",
+      "kind": "damaged",
+      "size": 1690,
+      "was": "2026-11-14T12:05:07.8323165Z",
+      "now": "2026-11-27T13:41:05.1975636Z",
+      "nowSize": 1690,
+      "copy": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "why": "changed while it ran, and scrambled"
+    },
+    {
+      "path": "C:\\Users\\sam\\Desktop\\Work\\photo-2.jpg",
+      "kind": "missing",
+      "size": 9400,
+      "was": "2026-11-18T12:05:07.7004968Z",
+      "copy": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "why": "deleted or renamed while it ran"
+    },
+    {
+      "path": "C:\\Users\\sam\\Desktop\\Work\\photo-5.jpg",
+      "kind": "missing",
+      "size": 11500,
+      "was": "2026-11-15T12:05:07.8167953Z",
+      "copy": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "why": "deleted or renamed while it ran"
+    },
+    {
+      "path": "C:\\Users\\sam\\Desktop\\Work\\report-1.docx",
+      "kind": "damaged",
+      "size": 3500,
+      "was": "2026-11-19T12:05:07.672145Z",
+      "now": "2026-11-27T13:41:05.7662169Z",
+      "nowSize": 3500,
+      "copy": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "why": "changed while it ran, and scrambled"
+    },
+    {
+      "path": "C:\\Users\\sam\\Desktop\\Work\\report-4.docx",
+      "kind": "damaged",
+      "size": 5000,
+      "was": "2026-11-16T12:05:07.7549948Z",
+      "now": "2026-11-27T13:41:05.9276727Z",
+      "nowSize": 5000,
+      "copy": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "why": "changed while it ran, and scrambled"
+    },
+    {
+      "path": "C:\\Users\\sam\\Pictures\\Holiday\\letter-3.txt",
+      "kind": "missing",
+      "size": 1587,
+      "was": "2026-11-17T12:05:06.9908168Z",
+      "copy": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "why": "deleted or renamed while it ran"
+    },
+    {
+      "path": "C:\\Users\\sam\\Pictures\\Holiday\\letter-6.txt",
+      "kind": "missing",
+      "size": 1794,
+      "was": "2026-11-14T12:05:07.0568138Z",
+      "copy": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "why": "deleted or renamed while it ran"
+    },
+    {
+      "path": "C:\\Users\\sam\\Pictures\\Holiday\\photo-2.jpg",
+      "kind": "damaged",
+      "size": 9400,
+      "was": "2026-11-18T12:05:06.9315132Z",
+      "now": "2026-11-27T13:41:04.1865823Z",
+      "nowSize": 9400,
+      "copy": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "why": "changed while it ran, and scrambled"
+    },
+    {
+      "path": "C:\\Users\\sam\\Pictures\\Holiday\\photo-5.jpg",
+      "kind": "damaged",
+      "size": 11500,
+      "was": "2026-11-15T12:05:07.0416598Z",
+      "now": "2026-11-27T13:41:04.3903874Z",
+      "nowSize": 11500,
+      "copy": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "why": "changed while it ran, and scrambled"
+    },
+    {
+      "path": "C:\\Users\\sam\\Pictures\\Holiday\\report-1.docx",
+      "kind": "missing",
+      "size": 3500,
+      "was": "2026-11-19T12:05:06.4673394Z",
+      "copy": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "why": "deleted or renamed while it ran"
+    },
+    {
+      "path": "C:\\Users\\sam\\Pictures\\Holiday\\report-4.docx",
+      "kind": "missing",
+      "size": 5000,
+      "was": "2026-11-16T12:05:07.0301105Z",
+      "copy": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "why": "deleted or renamed while it ran"
+    }
+  ],
+  "unsure": [
+    {
+      "path": "C:\\Users\\sam\\Documents\\shopping list.txt",
+      "kind": "unsure",
+      "size": 38,
+      "was": "2026-11-20T09:12:00Z",
+      "now": "2026-11-27T13:40:55Z",
+      "nowSize": 44,
+      "copy": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "why": "changed while it ran, but doesn't look encrypted"
+    }
+  ],
+  "kept": [],
+  "new": [
+    {
+      "path": "C:\\Users\\sam\\Desktop\\HOW_TO_RESTORE_SIM.txt",
+      "kind": "new",
+      "now": "2026-11-27T13:41:04.9980981Z",
+      "nowSize": 78,
+      "copy": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "why": "appeared while it ran (an encrypted copy, or its note)"
+    },
+    {
+      "path": "C:\\Users\\sam\\Desktop\\Work\\photo-5.jpg.rusim",
+      "kind": "new",
+      "now": "2026-11-27T13:41:05.5918215Z",
+      "nowSize": 11500,
+      "copy": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "why": "appeared while it ran (an encrypted copy, or its note)"
+    },
+    {
+      "path": "C:\\Users\\sam\\Pictures\\Holiday\\HOW_TO_RESTORE_SIM.txt",
+      "kind": "new",
+      "now": "2026-11-27T13:41:03.6670171Z",
+      "nowSize": 78,
+      "copy": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "why": "appeared while it ran (an encrypted copy, or its note)"
+    },
+    {
+      "path": "C:\\Users\\sam\\Pictures\\Holiday\\letter-6.txt.rusim",
+      "kind": "new",
+      "now": "2026-11-27T13:41:03.9949427Z",
+      "nowSize": 1794,
+      "copy": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "why": "appeared while it ran (an encrypted copy, or its note)"
+    },
+    {
+      "path": "C:\\Users\\sam\\Pictures\\Holiday\\report-4.docx.rusim",
+      "kind": "new",
+      "now": "2026-11-27T13:41:04.7935921Z",
+      "nowSize": 5000,
+      "copy": "{6F0C1D2E-0002-4B5A-9C3E-1A2B3C4D5E6F}",
+      "why": "appeared while it ran (an encrypted copy, or its note)"
+    }
+  ],
+  "skipped": [],
+  "counts": {
+    "restore": 12,
+    "bytes": 65366,
+    "unsure": 1,
+    "kept": 0,
+    "new": 5,
+    "skipped": 0
+  },
+  "notes": [],
+  "scanned": 103,
+  "roots": [
+    {
+      "path": "C:\\Users\\sam",
+      "id": "6330a1b200050000000a41c7"
+    }
+  ],
+  "digest": "4be1d0c7a93f2e86b5d41f0a6c9e3b72d8a5f1c06e4b9d3a7f2c8e1b5d0a6c94"
+}

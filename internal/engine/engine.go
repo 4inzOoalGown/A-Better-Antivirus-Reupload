@@ -72,6 +72,9 @@ type Ops interface {
 	Hold(pids []uint32)
 	// Ancestors are the processes that started pid: parent first.
 	Ancestors(pid uint32) []procinfo.Ancestor
+	// Siblings are the running processes pid's parent started around the
+	// same time as pid, when that parent has exited (procinfo.Siblings).
+	Siblings(pid uint32) []procinfo.Ancestor
 	// SuspendMore freezes root and what it started, leaving out already.
 	SuspendMore(root uint32, already []uint32) []uint32
 	// RunningImage lists the processes running the executable at path.
@@ -112,6 +115,12 @@ type TestRequest struct {
 type Engine struct {
 	Ops     Ops
 	SelfPID uint32
+	// Touched, when set, counts every bait touch that isn't a test or ABA
+	// itself: quiet (a program ABA trusts or that looked legitimate,
+	// nothing done) or one that made an alert or added to one. Package
+	// activity keeps the counts (the app's 30-day chart).
+	Touched   func(at time.Time, quiet bool)
+	touchSeen map[string]bool // (touchCount; under mu)
 
 	mu          sync.Mutex
 	cfg         *config.Config
@@ -635,6 +644,30 @@ func (e *Engine) adopted(s baits.Spec, u config.UserInfo) bool {
 	return baits.Adopted(s, u)
 }
 
+// touchCount counts a bait touch (see Touched): once per program, bait and
+// second (Windows logs several events for one read: an open for reading,
+// the read itself).
+func (e *Engine) touchCount(oa *detect.Access, quiet bool) {
+	if e.Touched == nil {
+		return
+	}
+	at := oa.Time
+	if at.IsZero() {
+		at = time.Now()
+	}
+	key := fmt.Sprintf("%d|%s|%d", oa.PID, strings.ToLower(oa.Path), at.Unix())
+	e.mu.Lock()
+	if e.touchSeen == nil || len(e.touchSeen) > 4096 {
+		e.touchSeen = map[string]bool{}
+	}
+	seen := e.touchSeen[key]
+	e.touchSeen[key] = true
+	e.mu.Unlock()
+	if !seen {
+		e.Touched(at, quiet)
+	}
+}
+
 // HandleAccess processes one bait access that a watcher reports after the
 // fact (on Windows, a Security 4663 event): the program isn't held.
 func (e *Engine) HandleAccess(oa *detect.Access) { e.handle(oa, nil) }
@@ -726,6 +759,7 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		// the decoy itself retire that decoy, with what's inside it (see
 		// classify's DecoyOwner).
 		e.Ops.Logf("ignored %s of %s by %s: the genuine app, at home in its decoy %s", access, oa.Path, oa.Image, home)
+		e.touchCount(oa, true)
 		return
 	}
 	if (access == "read" || access == "write") && !hostOpen && !unswept {
@@ -820,8 +854,12 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 			a.Baits = append(a.Baits, hit)
 			cp := *a // the autopsy may be filling the alert in meanwhile (see autopsy)
 			cp.Baits = append([]alerts.BaitHit(nil), a.Baits...)
+			quiet := inc.quiet
 			e.mu.Unlock()
 			e.Ops.SaveAlert(&cp)
+			if !cp.Test {
+				e.touchCount(oa, quiet)
+			}
 			return
 		}
 		e.mu.Unlock()
@@ -901,6 +939,9 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	// its signature is known, whatever rule covers it.)
 	if pre.Ignored && !instant && (pre.Builtin || (!evading && !isWreck)) {
 		e.Ops.Logf("ignored %s of %s by %s (%s)", access, oa.Path, image, strings.Join(pre.Reasons, "; "))
+		if !test {
+			e.touchCount(oa, true)
+		}
 		return
 	}
 	if evading && !pre.Builtin && pre.Tier != config.TierCritical {
@@ -989,6 +1030,9 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	if v.Ignored {
 		e.Ops.Resume(frozen)
 		e.Ops.Logf("ignored %s of %s by %s (%s)", access, oa.Path, image, strings.Join(v.Reasons, "; "))
+		if !test {
+			e.touchCount(oa, true)
+		}
 		return
 	}
 	// A sweep split over several programs, each reading too little to look
@@ -1132,6 +1176,23 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 			for _, p := range e.Ops.RunningImage(image) { // other running copies of the same unsigned file
 				if p != oa.PID && !hasPID(frozen, p) && e.partOfIt(cls, p, image) {
 					grow(p, image)
+				}
+			}
+		}
+		// A loader that hollowed out Windows programs and exited (a miner and
+		// the watchdog that restarts it) leaves them running side by side with
+		// nothing else in common: freezing only the one caught lets the other
+		// bring it back after a kill. So when the caught one is a Windows
+		// program running code that isn't from its file (or mining), the
+		// Windows programs its exited parent started around it that do the
+		// same are frozen with it.
+		if cls.SystemBinary(image) && (access == "mine" || injectedNow(e.Ops, oa.PID)) {
+			for _, s := range e.Ops.Siblings(oa.PID) {
+				if hasPID(frozen, s.PID) || !cls.SystemBinary(s.Image) || !e.touchable(s.PID, s.Image) || e.isFrozen(s.PID, s.CreateTime) {
+					continue
+				}
+				if _, found := e.Ops.InjectedCode(s.PID); found {
+					grow(s.PID, s.Image)
 				}
 			}
 		}
@@ -1353,6 +1414,9 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	})
 	if err := e.Ops.SaveAlert(a); err != nil {
 		e.Ops.Logf("save alert: %v", err)
+	}
+	if !test {
+		e.touchCount(oa, quiet)
 	}
 	// Lock them frozen (after they're on record, so the hold is never orphaned).
 	if len(frozen) > 0 && !test {
@@ -2295,6 +2359,12 @@ func (e *Engine) SystemAlert(kind string, tier config.Tier, title, summary strin
 	e.Ops.SaveAlert(a)
 	e.tell(a)
 	return a
+}
+
+// injectedNow reports whether pid runs code that isn't from any file on disk.
+func injectedNow(ops Ops, pid uint32) bool {
+	_, found := ops.InjectedCode(pid)
+	return found
 }
 
 // ProcessDetails is the default Forensics implementation.

@@ -5,7 +5,8 @@ itself; only `app/` is built (see below).
 
 | File | What it is |
 |---|---|
-| `index.html` | The whole site: one page. Readable and complete without JavaScript. |
+| `index.html` | The whole site: one page, in English. Readable and complete without JavaScript. |
+| `es/`, `pt-br/`, `fr/`, `de/` | The same page in Spanish, Portuguese (Brazil), French and German. **Made, don't edit** (below). |
 | `css/site.css` | The only stylesheet. Dark only, like the app. Colours are tokens at the top. |
 | `js/early.js` | One line that runs before first paint (marks the page as having JavaScript). |
 | `js/site.js` | Everything interactive: the live demo, copy buttons, "Your system". The page works without it. |
@@ -59,6 +60,24 @@ Save-Data until the button is pressed), draws it at the app's own size (1440 x 9
 keeps its 3D scene moving only while it's on screen. The demo must never set `overscroll-behavior` on its page: that stops the
 wheel and swipes over the frame from scrolling the site. Until it's ready, `media/app-home-*.webp` stands in.
 
+## Other languages
+
+`es/index.html`, `pt-br/index.html`, `fr/index.html` and `de/index.html` are made from `index.html` by
+`scripts/sitei18n` (the words are in `scripts/sitei18n/<lang>.json`, as pieces of `index.html` and their
+translation):
+
+```
+go run ./scripts/sitei18n
+```
+
+Change `index.html`, then the same pieces in each language's file, then run it and commit everything.
+`go test ./scripts/sitei18n` fails while a page is out of date, while a language misses a piece of the
+English (an English piece that changed is no longer found), or while something a reader sees is still in
+English. The words `js/site.js` writes (the demo's buttons and announcements) are at its top, per
+language. Every page lists every language (`hreflang`, and the language menu in the header, which works
+without JavaScript); the English page offers a visitor's own language in one line, once. The demo opens
+in the page's language. The rules and the glossary are in `docs/translations.md`.
+
 ## Publishing
 
 Cloudflare Pages deploys this folder from `main`. To look at it first, serve this folder with any static
@@ -70,7 +89,11 @@ file server. Leave Cloudflare's Web Analytics switched off for the project.
   `_headers` blocks anything not served from here. Frames are allowed from this site only (the demo).
 - **No inline scripts or styles** (`<script>…</script>`, `<style>`, `style="…"`). The policy blocks them.
   Setting `element.style` from script is fine.
-- **Links inside the site are relative**, so it works on any address. `404.html` is the exception.
+- **Links inside the site are relative**, so it works on any address. `404.html` is the exception. In the
+  language folders `scripts/sitei18n` puts `../` in front, and `js/site.js` takes its paths from
+  `<html data-root>`.
+- **No whole Discord webhook address** in any file (antivirus engines take it for a stealer; see
+  `internal/config/avfp_test.go`). `go test ./scripts/sitei18n` checks every file here.
 - **Text follows CONTRIBUTING.md:** plain words, short sentences. Claim nothing the README doesn't.
 - **Call the threat "infostealer(s)".**
 - Keep every file under 25 MB (a Cloudflare Pages limit).

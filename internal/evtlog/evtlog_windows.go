@@ -305,3 +305,42 @@ func parseNum(s string) uint64 {
 
 // BaitQuery is the XPath subscription filter for bait access events.
 const BaitQuery = "*[System[EventID=4663]]"
+
+var procEvtQuery = wevtapi.NewProc("EvtQuery")
+
+// Count is how many events of channel match query (an XPath query) now,
+// stopping at max.
+func Count(channel, query string, max int) (int, error) {
+	ch, err := windows.UTF16PtrFromString(channel)
+	if err != nil {
+		return 0, err
+	}
+	q, err := windows.UTF16PtrFromString(query)
+	if err != nil {
+		return 0, err
+	}
+	const evtQueryChannelPath = 1
+	h, _, e := procEvtQuery.Call(0, uintptr(unsafe.Pointer(ch)), uintptr(unsafe.Pointer(q)), evtQueryChannelPath)
+	if h == 0 {
+		return 0, e
+	}
+	defer evtClose(handle(h))
+	n := 0
+	events := make([]handle, 16)
+	for n < max {
+		var got uint32
+		r, _, e := procEvtNext.Call(h, uintptr(len(events)), uintptr(unsafe.Pointer(&events[0])), 1000, 0, uintptr(unsafe.Pointer(&got)))
+		if r == 0 {
+			var errno windows.Errno
+			if errors.As(e, &errno) && errno == errorNoMoreItems {
+				break
+			}
+			return n, e
+		}
+		for i := 0; i < int(got); i++ {
+			evtClose(events[i])
+		}
+		n += int(got)
+	}
+	return n, nil
+}

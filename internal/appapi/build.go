@@ -2,15 +2,18 @@ package appapi
 
 import (
 	"fmt"
+	"github.com/vulnix0x4/a-better-antivirus/internal/undo"
 	"runtime"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/vulnix0x4/a-better-antivirus/internal/activity"
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
 	"github.com/vulnix0x4/a-better-antivirus/internal/autopsy"
 	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
+	"github.com/vulnix0x4/a-better-antivirus/internal/takedown"
 	"github.com/vulnix0x4/a-better-antivirus/internal/trust"
 )
 
@@ -40,6 +43,25 @@ type Source struct {
 	// the running version (update.Newer).
 	Updatable bool
 	Newer     func(current, tag string) bool
+	// Activity is the day-by-day counts (package activity; nil: none yet).
+	Activity *activity.Log
+	// UndoSupported: whether ransomware undo works here (nil: this system's
+	// answer, undo.Sys().Supported).
+	UndoSupported func() error
+}
+
+type undoSupport struct{ f func() error }
+
+func (u undoSupport) Supported() error {
+	if u.f == nil {
+		return undo.Sys().Supported()
+	}
+	return u.f()
+}
+
+// undoStatus is ransomware undo as ABA's files say.
+func (s *Source) undoStatus() undo.Status {
+	return undo.StatusFrom(undoSupport{s.UndoSupported}, s.cfg(), s.state(), s.Now)
 }
 
 // staleAfter: a service that hasn't checked in for this long isn't running
@@ -80,12 +102,13 @@ func nonNil[T any](x []T) []T {
 func (s *Source) Snapshot() *Snapshot {
 	cfg, st := s.cfg(), s.state()
 	out := &Snapshot{Schema: Schema, Mode: "full", Version: s.Version, Now: s.Now, QuietDays: -1,
-		Absent: []string{AbsentTouchChart}}
+		Absent: []string{}}
 	out.Baits = s.baitsSummary()
 	out.Preset = presetView(cfg)
 	out.Traps = Traps{Baits: out.Baits.Total, Instant: cfg.InstantFreeze, Recorder: !cfg.NoRecorder,
 		Clipboard: Switchable{On: cfg.ClipboardBait, Supported: s.ClipboardSupported},
-		Miners:    Switchable{On: cfg.MinerTrap, Supported: s.MinersSupported}, NetShield: s.netShieldSummary()}
+		Miners:    Switchable{On: cfg.MinerTrap, Supported: s.MinersSupported}, NetShield: s.netShieldSummary(),
+		Undo: Switchable{On: cfg.Undo.On, Supported: undoSupport{s.UndoSupported}.Supported() == nil}}
 	out.Update = s.updateView()
 	out.Waiting, out.RecentQuiet, out.Frozen = []AlertRow{}, []AlertRow{}, []FrozenItem{}
 	for _, f := range st.Frozen {
@@ -112,7 +135,68 @@ func (s *Source) Snapshot() *Snapshot {
 		out.QuietDays = int(s.Now.Sub(since) / (24 * time.Hour))
 	}
 	out.Protection = s.protection(out.Baits)
+	if s.Activity != nil {
+		out.Touches = s.touchChart()
+	} else {
+		out.Absent = append(out.Absent, AbsentTouchChart)
+	}
 	return out
+}
+
+// chartDays is how many days Home's chart shows.
+const chartDays = 30
+
+// touchChart is "Bait touches, last 30 days".
+func (s *Source) touchChart() *TouchChart {
+	out := &TouchChart{Days: []TouchDay{}, Catches: []TouchCatch{}}
+	days := s.Activity.Last(chartDays, s.Now)
+	for _, d := range days {
+		out.Days = append(out.Days, TouchDay{Date: d.Date, Quiet: d.Quiet, Alerts: d.Alerts})
+		out.Total += d.Touches()
+		out.Quiet += d.Quiet
+	}
+	if inst := s.cfg().InstalledAt; !inst.IsZero() {
+		if day := activity.DayOf(inst.In(s.Now.Location())); day > days[0].Date && day <= days[len(days)-1].Date {
+			out.From = day
+		}
+	}
+	for i := len(s.Alerts) - 1; i >= 0; i-- { // oldest first
+		a := s.Alerts[i]
+		day := activity.DayOf(a.Time.In(s.Now.Location()))
+		if day < days[0].Date || day > days[len(days)-1].Date {
+			continue
+		}
+		r := s.row(a)
+		if !caught(a, r.Outcome) {
+			continue
+		}
+		out.Catches = append(out.Catches, TouchCatch{AlertID: a.ID, Date: day, Time: a.Time, Label: catchLabel(r), Icon: r.Icon})
+	}
+	return out
+}
+
+// catchLabel is a catch in a few words: "Hidden miner frozen".
+func catchLabel(r AlertRow) string {
+	what := map[string]string{CategoryStealer: "Stealer", CategoryMiner: "Hidden miner", CategoryClipper: "Clipper"}[r.Category]
+	if what == "" {
+		what = "Program"
+		if r.Program != "" {
+			what = r.Program
+		}
+	}
+	switch r.Outcome {
+	case OutcomeFrozen:
+		return what + " frozen"
+	case OutcomeKilled:
+		return what + " killed"
+	case OutcomeCutOff:
+		return what + " cut off"
+	case OutcomeStopped:
+		return what + " stopped"
+	case OutcomeResumed:
+		return what + " let go"
+	}
+	return what + " caught"
 }
 
 // caught: an alert about a program that ABA stopped, or that it rated
@@ -290,11 +374,13 @@ func presetView(cfg *config.Config) PresetView {
 
 func (s *Source) updateView() UpdateView {
 	cfg, st := s.cfg(), s.state()
-	u := UpdateView{Version: s.Version, Auto: cfg.AutoUpdate, Updatable: s.Updatable}
+	u := UpdateView{Version: s.Version, Auto: cfg.AutoUpdate, Updatable: s.Updatable,
+		Beta: strings.EqualFold(strings.TrimSpace(cfg.UpdateChannel), "beta")}
 	if st.Update != nil {
 		u.Latest, u.LastResult = st.Update.Latest, st.Update.LastResult
 		u.LastCheck, u.UpdatedAt = tp(st.Update.LastCheck), tp(st.Update.UpdatedAt)
-		if u.Latest != "" && s.Updatable && s.Newer != nil {
+		// A beta seen before switching back to stable isn't on offer.
+		if u.Latest != "" && s.Updatable && s.Newer != nil && (u.Beta || !isBeta(u.Latest)) {
 			u.Available = s.Newer(s.Version, u.Latest)
 		}
 	}
@@ -340,6 +426,7 @@ func (s *Source) row(a *alerts.Alert) AlertRow {
 	}
 	if len(a.Baits) > 0 {
 		r.Bait = baitInfo(a.Baits[0].ID, a.Baits[0].Name).Label
+		r.Access = string(a.Baits[0].Access)
 	}
 	r.Line = rowLine(a, r)
 	switch {
@@ -465,7 +552,7 @@ func (s *Source) Alert(a *alerts.Alert) *Alert {
 		Outcome: r.Outcome, Status: a.Status, Note: a.Note, Title: a.Title, Summary: a.Summary, Test: a.Test,
 		Learning: a.Learning, Instant: a.Instant, LatencyMS: a.LatencyMS, Baits: []BaitHit{},
 		Reasons: nonNil(a.Verdict.Reasons), Did: []Done{}, Buttons: s.buttons(a), Checklist: []string{},
-		Absent: []string{AbsentChecklistTicks, AbsentWebhookShutdown, AbsentBlockedSends, AbsentProgramSize}}
+		Absent: []string{AbsentBlockedSends, AbsentProgramSize}}
 	for _, f := range st.Frozen {
 		if f.AlertID == a.ID {
 			out.FrozenNow = true
@@ -475,6 +562,21 @@ func (s *Source) Alert(a *alerts.Alert) *Alert {
 		}
 	}
 	out.CutOff = blockedFor(st, a.ID)
+	if undo.Offer(a) {
+		us := s.undoStatus()
+		u := &AlertUndo{Ransomware: undo.Ransomware(a), Supported: us.Supported, On: us.On}
+		if st.Undo != nil {
+			for _, c := range st.Undo.Copies {
+				if c.Created.Before(a.Time) {
+					u.Copies++
+				}
+			}
+		}
+		if !a.Undone.IsZero() {
+			u.Restored = tp(a.Undone)
+		}
+		out.Undo = u
+	}
 	out.Isolated = st.Isolation != nil && st.Isolation.AlertID == a.ID
 	for _, b := range a.Baits {
 		info := baitInfo(b.ID, b.Name)
@@ -506,6 +608,17 @@ func (s *Source) Alert(a *alerts.Alert) *Alert {
 	}
 	if a.Autopsy != nil {
 		out.Report = report(a, st)
+	}
+	if steps, urgent := alerts.Todo(a); len(steps) > 0 {
+		out.Todo = &Todo{Urgent: urgent, Steps: []TodoStep{}}
+		for _, t := range steps {
+			k := alerts.StepKey(t)
+			done := a.Ticked(k)
+			if done {
+				out.Todo.Done++
+			}
+			out.Todo.Steps = append(out.Todo.Steps, TodoStep{ID: k, Text: t, Done: done})
+		}
 	}
 	return out
 }
@@ -631,9 +744,23 @@ func report(a *alerts.Alert, st *config.State) *Report {
 			First: sd.First, Last: sd.Last, OffsetMS: off(sd.First), Conns: sd.Conns, LAN: sd.LAN, UDP: sd.UDP,
 			PID: sd.PID, Image: sd.Image, Via: sd.Via})
 	}
-	for _, ad := range ap.Addresses {
-		out.Addresses = append(out.Addresses, Address{Kind: ad.Kind, Label: addressLabel(ad.Kind), Value: ad.Value,
-			Where: ad.Where, Shareable: autopsy.Shareable(ad.Kind, ad.Value, ad.Where)})
+	for i, ad := range ap.Addresses {
+		x := Address{Kind: ad.Kind, Label: addressLabel(ad.Kind), Value: ad.Value, Where: ad.Where,
+			Shareable: autopsy.Shareable(ad.Kind, ad.Value, ad.Where), N: i + 1}
+		switch ad.Kind {
+		case autopsy.KindDiscord:
+			if _, _, err := takedown.Webhook(ad.Value); err == nil {
+				x.Action = "shutdown"
+			}
+		case autopsy.KindTelegram:
+			if takedown.BotID(ad.Value) != "" {
+				x.Action = "report"
+			}
+		}
+		if t := a.TakedownOf(ad.Value); t != nil {
+			x.Takedown = &Takedown{State: t.State, Words: t.Words, Time: t.Time, RetryAt: tp(t.RetryAt)}
+		}
+		out.Addresses = append(out.Addresses, x)
 	}
 	for _, sg := range ap.Staged {
 		x := Staged{Path: sg.Path, Name: base(sg.Path), Folder: dir(sg.Path), Size: sg.Size, Appeared: sg.Appeared,
@@ -701,7 +828,8 @@ func timeline(a *alerts.Alert, r *Report, baitAt time.Time, off func(time.Time) 
 			continue
 		}
 		firstRead[k] = len(ev)
-		add(TimelineEvent{At: rd.At, Kind: "read", Label: readLabel(rd), Detail: base(rd.Path), Bad: true})
+		who, what := readWhat(rd)
+		add(TimelineEvent{At: rd.At, Kind: "read", Label: readLabel(rd), Detail: base(rd.Path), Bad: true, Who: who, What: what})
 	}
 	for _, sd := range r.Sends {
 		host := sd.Host
@@ -711,22 +839,23 @@ func timeline(a *alerts.Alert, r *Report, baitAt time.Time, off func(time.Time) 
 		if host == "" {
 			host = "other addresses"
 		}
-		add(TimelineEvent{At: sd.First, Kind: "send", Label: "Sent " + amount(sd.Bytes) + " to " + host, Detail: sd.To, Bad: sd.After})
+		add(TimelineEvent{At: sd.First, Kind: "send", Label: "Sent " + amount(sd.Bytes) + " to " + host, Detail: sd.To, Bad: sd.After, Bytes: sd.Bytes, Host: sd.Host})
 	}
-	what := "the bait"
+	what, bait := "the bait", ""
 	if len(a.Baits) > 0 {
-		what = "the " + baitInfo(a.Baits[0].ID, a.Baits[0].Name).Label + " bait"
+		bait = baitInfo(a.Baits[0].ID, a.Baits[0].Name).Label
+		what = "the " + bait + " bait"
 	}
-	add(TimelineEvent{At: baitAt, Kind: "bait", Label: "Opened " + what})
+	add(TimelineEvent{At: baitAt, Kind: "bait", Label: "Opened " + what, Bait: bait})
 	if r.FrozenAt != nil {
-		label := "Frozen"
+		label, how := "Frozen", "frozen"
 		if !a.Did(config.ActionFreeze) {
-			label = "Cut off"
+			label, how = "Cut off", "cut"
 			if a.Did(config.ActionKill) {
-				label = "Killed"
+				label, how = "Killed", "killed"
 			}
 		}
-		add(TimelineEvent{At: *r.FrozenAt, Kind: "frozen", Label: label})
+		add(TimelineEvent{At: *r.FrozenAt, Kind: "frozen", Label: label, What: how})
 	}
 	sort.SliceStable(ev, func(i, j int) bool { return ev[i].At.Before(ev[j].At) })
 	return ev
@@ -780,7 +909,11 @@ func (s *Source) Baits() *Baits {
 	st := s.state()
 	sum := s.baitsSummary()
 	out := &Baits{Schema: Schema, Total: sum.Total, Healthy: sum.Healthy, LastCheck: sum.LastCheck, Items: []Bait{},
-		Checks: healthItems(st.Health), ServiceRunning: s.ServiceRunning, Absent: []string{AbsentReplant, AbsentHeartbeatTrace}}
+		Checks: healthItems(st.Health), ServiceRunning: s.ServiceRunning, Absent: []string{AbsentHeartbeatTrace}}
+	listed := map[string]bool{}
+	for _, bc := range s.cfg().Baits {
+		listed[bc.ID] = true
+	}
 	touches := map[string][]Touch{}
 	for _, a := range s.Alerts {
 		seen := map[string]bool{}
@@ -801,6 +934,14 @@ func (s *Source) Baits() *Baits {
 		for _, f := range bs.Files {
 			b.Files = append(b.Files, BaitFile{Path: f.Path, Tripwire: f.Audit, Size: f.Size})
 			b.HasText = b.HasText || f.Text != ""
+		}
+		switch why := baits.Replantable(bs); {
+		case !listed[id]:
+			b.ReplantWhy = "it's being taken away"
+		case why != "":
+			b.ReplantWhy = why
+		default:
+			b.Replant = true
 		}
 		out.Items = append(out.Items, b)
 	}
@@ -893,19 +1034,26 @@ func exeName(a *alerts.Alert) string {
 
 // readLabel is a read in the timeline's words: "Read your real Chrome cookies".
 func readLabel(rd Read) string {
-	who := strings.TrimPrefix(rd.Name, "your ")
-	what := "data"
+	who, what := readWhat(rd)
+	return "Read your real " + who + " " + map[string]string{"cookies": "cookies", "passwords": "saved passwords",
+		"key": "key to its passwords", "wallet": "wallet", "data": "data"}[what]
+}
+
+// readWhat is what a read was of: whose ("Chrome") and what (cookies |
+// passwords | key | wallet | data).
+func readWhat(rd Read) (who, what string) {
+	who, what = strings.TrimPrefix(rd.Name, "your "), "data"
 	switch strings.ToLower(base(rd.Path)) {
 	case "cookies":
 		what = "cookies"
 	case "login data", "logins.json", "key4.db":
-		what = "saved passwords"
+		what = "passwords"
 	case "local state":
-		what = "key to its passwords"
+		what = "key"
 	default:
 		if rd.Kind == "wallet" {
 			what = "wallet"
 		}
 	}
-	return "Read your real " + who + " " + what
+	return who, what
 }

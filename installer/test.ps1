@@ -134,7 +134,7 @@ Step 'An option that tries to smuggle in more is refused'
 $code = Run-Setup $Setup 'bad-option' @('/NTFYTOPIC="x --purge"')
 Check ($code -ne 0) "the installer stopped (exit code $code)"
 Check (-not (Test-Path $installDir) -and -not (Get-Service FileAccessMonitor -ErrorAction SilentlyContinue)) 'and installed nothing'
-foreach ($bad in '/MINERS=2', '/CLIPPERS=yes') {
+foreach ($bad in '/MINERS=2', '/CLIPPERS=yes', '/UNDO=on') {
     $code = Run-Setup $Setup 'bad-trap' @($bad)
     Check ($code -ne 0) "$bad is refused (exit code $code)"
 }
@@ -180,7 +180,8 @@ $poolsFile = Join-Path $installDir 'miner-pools.txt'
 Check ((Test-Path $poolsFile) -and (Get-FileHash $poolsFile).Hash -eq (Get-FileHash (Join-Path $PSScriptRoot '..\internal\minertrap\miner-pools.txt')).Hash) 'the list of mining pools is installed next to aba.exe, as published'
 Check ((MachinePath) -contains $installDir) 'the program folder is on PATH'
 # Setup asks nothing: the app's welcome tour asks what no option decided.
-Check ((TourLeft) -eq 'clipboard,netshield') "the app's welcome tour is left the clipboard bait and NetShield, not what the options decided ($(TourLeft))"
+Check ((TourLeft) -eq 'clipboard,undo,netshield') "the app's welcome tour is left the clipboard bait, ransomware undo and NetShield, not what the options decided ($(TourLeft))"
+Check (-not $cfg.undo.on) 'ransomware undo is off until someone chooses it'
 Check ((SetupLog 'install') -match 'Optional extras') 'aba install said so'
 # What Setup ran, it ran from a folder of its own in Program Files (checked
 # against the hashes it was built with), and took that folder away after.
@@ -232,7 +233,7 @@ Check ($cfg.autoUpdate -eq $false) 'automatic updates are still off'
 Check ($cfg.preset -eq 'balanced') 'the response is still Balanced'
 Check ($cfg.minerTrap -eq $true -and -not $cfg.clipboardBait) 'the traps are as they were'
 Check ((BaitCount) -eq $baits) "still $baits baits"
-Check ((TourLeft) -eq 'clipboard,netshield') "what's left for the tour is as it was ($(TourLeft))"
+Check ((TourLeft) -eq 'clipboard,undo,netshield') "what's left for the tour is as it was ($(TourLeft))"
 Check ((Get-Service FileAccessMonitor).Status -eq 'Running') 'the service is running again'
 Check (@(AppEntries).Count -eq 1) 'still one entry in Installed apps'
 Check ((Test-Path $appShortcut) -and -not (Test-Path $shortcut) -and -not (Test-Path $reportsShortcut)) 'the Start menu still has just ABA'
@@ -277,16 +278,16 @@ $cfg = Config
 Check ($cfg.preset -eq 'balanced' -and $cfg.autoUpdate -eq $true) 'Balanced, automatic updates on'
 Check (-not $cfg.clipboardBait -and -not $cfg.minerTrap -and -not $cfg.netshield.on) 'the clipboard bait, the miner trap and NetShield are off'
 Check ((BaitCount) -ge 10) "$(BaitCount) baits planted"
-Check ((TourLeft) -eq 'phone,clipboard,miners,netshield,updates') "the app's welcome tour asks all of it ($(TourLeft))"
+Check ((TourLeft) -eq 'phone,clipboard,miners,undo,netshield,updates') "the app's welcome tour asks all of it ($(TourLeft))"
 Check (-not (Test-Path (Join-Path $data 'app\welcomed'))) 'and comes up the first time the app opens'
 Uninstall 'plain'
 
 # ---------------------------------------------------------------- every tour option given
 Step 'A silent install with every tour option given leaves the tour nothing to ask'
-$code = Run-Setup $Setup 'decided' @("/NTFYTOPIC=$topic", '/AUTOUPDATE=1', '/CLIPPERS=0', '/MINERS=0', '/NETSHIELD=off')
+$code = Run-Setup $Setup 'decided' @("/NTFYTOPIC=$topic", '/AUTOUPDATE=1', '/CLIPPERS=0', '/MINERS=0', '/NETSHIELD=off', '/UNDO=1')
 Check ($code -eq 0) 'the installer reported success (exit code 0)'
 $cfg = Config
-Check (-not $cfg.clipboardBait -and -not $cfg.minerTrap -and -not $cfg.netshield.on -and $cfg.autoUpdate -eq $true) 'as given'
+Check (-not $cfg.clipboardBait -and -not $cfg.minerTrap -and -not $cfg.netshield.on -and $cfg.autoUpdate -eq $true -and $cfg.undo.on) 'as given (ransomware undo on)'
 Check (-not (Test-Path $tourFile)) 'nothing is left for the welcome tour: it never comes up by itself'
 Uninstall 'decided'
 

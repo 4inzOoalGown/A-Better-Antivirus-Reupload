@@ -23,6 +23,12 @@ import (
 // and its files, the checksum list signed with a key of the test's own.
 func fakeReleases(t *testing.T, files map[string][]byte, tamper string) (*httptest.Server, *Release) {
 	t.Helper()
+	return fakeRelease(t, "v9.9.9", false, files, tamper)
+}
+
+// fakeRelease is fakeReleases for any tag, published as a pre-release or not.
+func fakeRelease(t *testing.T, tag string, prerelease bool, files map[string][]byte, tamper string) (*httptest.Server, *Release) {
+	t.Helper()
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	oldKey, oldAPI, oldRel, oldHosts, oldClient := PublicKey, API, ReleasesAPI, TrustedHosts, client
 	t.Cleanup(func() {
@@ -46,7 +52,7 @@ func fakeReleases(t *testing.T, files map[string][]byte, tamper string) (*httpte
 	mux := http.NewServeMux()
 	srv := httptest.NewTLSServer(mux)
 	t.Cleanup(srv.Close)
-	rel := &Release{Tag: "v9.9.9"}
+	rel := &Release{Tag: tag, Prerelease: prerelease}
 	for name := range all {
 		rel.Assets = append(rel.Assets, Asset{Name: name, URL: srv.URL + "/dl/" + name})
 	}
@@ -58,7 +64,7 @@ func fakeReleases(t *testing.T, files map[string][]byte, tamper string) (*httpte
 		}
 		w.Write(b)
 	})
-	mux.HandleFunc("/releases/tags/v9.9.9", func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(rel) })
+	mux.HandleFunc("/releases/tags/"+tag, func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(rel) })
 	ReleasesAPI = srv.URL + "/releases"
 	TrustedHosts = []string{strings.TrimPrefix(srv.URL, "https://")}
 	client = srv.Client()
@@ -70,7 +76,7 @@ func TestDownloadBringsThePoolList(t *testing.T) {
 	list := []byte("pool.example.org\n")
 	_, rel := fakeReleases(t, map[string][]byte{exe: []byte("new program"), minertrap.PoolsFileName: list}, "")
 	dir := t.TempDir()
-	out, err := Download(context.Background(), rel, dir)
+	out, err := Download(context.Background(), rel, dir, Stable)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +100,7 @@ func TestDownloadRefusesATamperedPoolList(t *testing.T) {
 	exe := AssetName("v9.9.9")
 	_, rel := fakeReleases(t, map[string][]byte{exe: []byte("new program"), minertrap.PoolsFileName: []byte("pool.example.org\n")}, minertrap.PoolsFileName)
 	dir := t.TempDir()
-	if _, err := Download(context.Background(), rel, dir); err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
+	if _, err := Download(context.Background(), rel, dir, Stable); err == nil || !strings.Contains(err.Error(), "checksum mismatch") {
 		t.Errorf("a list that isn't the signed one was taken: %v", err)
 	}
 	if _, err := Pools(context.Background(), "v9.9.9"); err == nil {
@@ -109,7 +115,7 @@ func TestDownloadWithoutAPoolList(t *testing.T) {
 	// Releases from before the list was a file of its own.
 	exe := AssetName("v9.9.9")
 	_, rel := fakeReleases(t, map[string][]byte{exe: []byte("new program")}, "")
-	out, err := Download(context.Background(), rel, t.TempDir())
+	out, err := Download(context.Background(), rel, t.TempDir(), Stable)
 	if err != nil {
 		t.Fatal(err)
 	}

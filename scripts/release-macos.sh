@@ -136,6 +136,7 @@ APP="$ROOT/$SUPPORT/$APP_NAME.app"
 mkdir -p "$APP/Contents/MacOS"
 lipo -create "$OUT/aba_${TAG}_darwin_arm64" "$OUT/aba_${TAG}_darwin_amd64" -output "$APP/Contents/MacOS/famsvc"
 VERSION=${TAG#v}
+VERSION=${VERSION%%-beta.*} # a beta (v1.2.3-beta.4) says 1.2.3: macOS wants plain numbers (docs/beta.md)
 cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
