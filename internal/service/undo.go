@@ -194,10 +194,14 @@ func (s *server) undoOnAlert(a *alerts.Alert) {
 	if _, done := s.undoSeen.LoadOrStore(a.ID, true); done {
 		return
 	}
-	if undo.Ransomware(a) {
+	// Ransomware mostly reads a file before it rewrites it: a reader's
+	// catch holds the copies from before it too.
+	if undo.Offer(a) {
 		undo.HoldCopies(a, time.Now())
 		s.log.Printf("ransomware undo: holding ABA's copies from before %s for alert %s", a.Time.Local().Format(time.DateTime), a.ID)
-		return
+	}
+	if undo.Ransomware(a) {
+		return // a copy now would hold the damage
 	}
 	switch a.Kind {
 	case alerts.KindRead, alerts.KindClipper, alerts.KindMiner:

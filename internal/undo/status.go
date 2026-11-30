@@ -10,23 +10,21 @@ import (
 // Status is ransomware undo at a glance, from ABA's files alone (no call to
 // the system): for `aba undo`, the app, doctor and the health list.
 type Status struct {
-	Supported  bool   `json:"supported"`
-	Why        string `json:"why,omitempty"` // why it isn't supported
-	On         bool   `json:"on"`
-	EveryHours int    `json:"everyHours"`
-	KeepDays   int    `json:"keepDays"`
-	CapPercent int    `json:"capPercent"`
-	// KeepHours: what "keep" really is here (a Mac: 24 at most).
-	KeepHours int               `json:"keepHours"`
-	Copies    int               `json:"copies"`
-	Held      int               `json:"held"`
-	Newest    time.Time         `json:"newest,omitzero"`
-	Oldest    time.Time         `json:"oldest,omitzero"`
-	Disks     []config.UndoDisk `json:"disks"`
-	LastTry   time.Time         `json:"lastTry,omitzero"`
-	LastError string            `json:"lastError,omitempty"`
-	LastSkip  string            `json:"lastSkip,omitempty"`
-	Vanished  []config.UndoCopy `json:"vanished,omitempty"`
+	Supported  bool              `json:"supported"`
+	Why        string            `json:"why,omitempty"` // why it isn't supported
+	On         bool              `json:"on"`
+	EveryHours int               `json:"everyHours"`
+	KeepDays   int               `json:"keepDays"`
+	CapPercent int               `json:"capPercent"`
+	Copies     int               `json:"copies"`
+	Held       int               `json:"held"`
+	Newest     time.Time         `json:"newest,omitzero"`
+	Oldest     time.Time         `json:"oldest,omitzero"`
+	Disks      []config.UndoDisk `json:"disks"`
+	LastTry    time.Time         `json:"lastTry,omitzero"`
+	LastError  string            `json:"lastError,omitempty"`
+	LastSkip   string            `json:"lastSkip,omitempty"`
+	Vanished   []config.UndoCopy `json:"vanished,omitempty"`
 	// Problem: what's wrong, in a sentence ("" all well). Warn: it's worth a
 	// look but isn't broken (no room for a new copy).
 	Problem string  `json:"problem,omitempty"`
@@ -43,6 +41,14 @@ type Choices struct {
 
 // StatusOf is the status from the configuration and state.
 func StatusOf(sys System, cfg *config.Config, st *config.State, now time.Time) Status {
+	return StatusFrom(sys, cfg, st, now)
+}
+
+// Supporter says whether copies can be made here (a System does).
+type Supporter interface{ Supported() error }
+
+// StatusFrom is StatusOf for anything that says whether it's supported.
+func StatusFrom(sys Supporter, cfg *config.Config, st *config.State, now time.Time) Status {
 	s := Status{Supported: true, Disks: []config.UndoDisk{},
 		Choices: Choices{EveryHours: config.UndoEvery, KeepDays: config.UndoKeep, CapPercent: config.UndoCap}}
 	if err := sys.Supported(); err != nil {
@@ -53,7 +59,7 @@ func StatusOf(sys System, cfg *config.Config, st *config.State, now time.Time) S
 		p := PolicyOf(u)
 		s.On = u.On && s.Supported
 		s.EveryHours, s.KeepDays, s.CapPercent = int(u.Every().Hours()), int(u.Keep().Hours()/24), u.Cap()
-		s.KeepHours = int(p.Keep.Hours())
+		_ = p
 	}
 	if st != nil && st.Undo != nil {
 		u := st.Undo

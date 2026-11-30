@@ -207,3 +207,6 @@ func (sysDarwin) Unlimit(config.UndoStorage) error                 { return nil 
 
 // ServiceProblem: nothing the system needs is switched off ("").
 func ServiceProblem() string { return "" }
+
+// DiskName is how people know a disk.
+func DiskName(string) string { return "this Mac's disk" }

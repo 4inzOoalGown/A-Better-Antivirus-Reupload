@@ -122,6 +122,9 @@ type Alert struct {
 	Autopsy *Autopsy `json:"autopsy,omitempty"`
 	// Mine is what a program caught by the miner trap asked for.
 	Mine *Mine `json:"mine,omitempty"`
+	// Undone: when the files it changed were restored (ransomware undo,
+	// through the CLI).
+	Undone time.Time `json:"undone,omitzero"`
 }
 
 // The three answers an autopsy gives to "did it take my real data?".
@@ -362,6 +365,9 @@ func Merge(disk, svc *Alert) *Alert {
 	out := *svc
 	if disk.Status == "resolved" && out.Status != "resolved" {
 		out.Status, out.Note = disk.Status, disk.Note
+	}
+	if out.Undone.IsZero() {
+		out.Undone = disk.Undone
 	}
 	out.Actions = append([]ActionResult(nil), svc.Actions...)
 	for _, d := range disk.Actions {

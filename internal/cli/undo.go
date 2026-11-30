@@ -181,7 +181,10 @@ func hasInt(l []int, n int) bool {
 
 func undoSettingsLine(u config.Undo) string {
 	p := undo.PolicyOf(u)
-	keep := fmt.Sprintf("kept %d day(s)", int(p.Keep.Hours()/24))
+	keep := fmt.Sprintf("kept %d days", int(p.Keep.Hours()/24))
+	if p.Keep == 24*time.Hour {
+		keep = "kept a day"
+	}
 	if p.Keep < 24*time.Hour || undo.MaxKeep > 0 {
 		keep = "kept for a day (macOS deletes them after that)"
 	}
@@ -309,12 +312,7 @@ func printUndoStatus(s undo.Status) {
 	}
 }
 
-func diskName(vol string) string {
-	if vol == "/" {
-		return "Macintosh HD"
-	}
-	return vol
-}
+func diskName(vol string) string { return undo.DiskName(vol) }
 
 func undoPlan(cmd *cobra.Command, args []string, restore bool) error {
 	if err := requireAdmin(); err != nil {
@@ -387,6 +385,9 @@ func undoPlan(cmd *cobra.Command, args []string, restore bool) error {
 			}
 		}})
 	undo.Record(&out)
+	if plan.Alert != "" && len(out.Restored) > 0 {
+		alerts.Update(plan.Alert, func(a *alerts.Alert) { a.Undone = out.At })
+	}
 	if plan.Alert != "" && len(out.Failed) == 0 {
 		undo.ReleaseFor(plan.Alert)
 	}

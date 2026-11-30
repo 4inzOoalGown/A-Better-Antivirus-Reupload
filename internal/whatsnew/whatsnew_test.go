@@ -39,7 +39,9 @@ func TestItemsAreWellFormed(t *testing.T) {
 		if it.Title == "" || it.Text == "" || it.Icon == "" {
 			t.Errorf("%s: missing words or icon", it.ID)
 		}
-		if ok, known := applies(it, nsOff); it.When != "" && !known && !ok {
+		all := nsOff
+		all.Undo = &UndoFacts{Supported: true}
+		if ok, known := applies(it, all); it.When != "" && !known && !ok {
 			t.Errorf("%s: condition %q unknown to applies", it.ID, it.When)
 		}
 		if a := it.Action; a != nil && (a.Kind == "" || a.Label == "") {
@@ -287,5 +289,31 @@ func TestCardNeverWithTheTour(t *testing.T) {
 	}
 	if show := CardAt(p, "v0.11.0", false, nil, time.Now()); !slices.Equal(ids(show), []string{"app"}) {
 		t.Fatalf("settings unreadable: %v", ids(show))
+	}
+}
+
+// Ransomware undo is offered to an updated PC where it works and is off;
+// where it's on or can't work it passes quietly; unknown, it waits.
+func TestUndoItem(t *testing.T) {
+	f := nsOff
+	f.Undo = &UndoFacts{Supported: true}
+	show, _ := Due("v0.11.0", State{}, f)
+	if got := ids(show); !slices.Equal(got, []string{"app", "netshield", "undo"}) {
+		t.Fatalf("show %v", got)
+	}
+	if a := show[2].Action; a == nil || a.Kind != "undo" || a.Arg != "on" {
+		t.Fatalf("undo action %+v", show[2].Action)
+	}
+	for _, u := range []*UndoFacts{{Supported: true, On: true}, {Supported: false}} {
+		f.Undo = u
+		show, pass := Due("v0.11.0", State{}, f)
+		if slices.Contains(ids(show), "undo") || !slices.Contains(pass, "undo") {
+			t.Errorf("%+v: show %v pass %v", u, ids(show), pass)
+		}
+	}
+	f.Undo = nil
+	show, pass := Due("v0.11.0", State{}, f)
+	if slices.Contains(ids(show), "undo") || slices.Contains(pass, "undo") {
+		t.Errorf("unknown: show %v pass %v", ids(show), pass)
 	}
 }

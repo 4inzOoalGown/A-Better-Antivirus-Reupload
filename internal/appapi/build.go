@@ -2,6 +2,7 @@ package appapi
 
 import (
 	"fmt"
+	"github.com/vulnix0x4/a-better-antivirus/internal/undo"
 	"runtime"
 	"sort"
 	"strings"
@@ -40,6 +41,23 @@ type Source struct {
 	// the running version (update.Newer).
 	Updatable bool
 	Newer     func(current, tag string) bool
+	// UndoSupported: whether ransomware undo works here (nil: this system's
+	// answer, undo.Sys().Supported).
+	UndoSupported func() error
+}
+
+type undoSupport struct{ f func() error }
+
+func (u undoSupport) Supported() error {
+	if u.f == nil {
+		return undo.Sys().Supported()
+	}
+	return u.f()
+}
+
+// undoStatus is ransomware undo as ABA's files say.
+func (s *Source) undoStatus() undo.Status {
+	return undo.StatusFrom(undoSupport{s.UndoSupported}, s.cfg(), s.state(), s.Now)
 }
 
 // staleAfter: a service that hasn't checked in for this long isn't running
@@ -475,6 +493,21 @@ func (s *Source) Alert(a *alerts.Alert) *Alert {
 		}
 	}
 	out.CutOff = blockedFor(st, a.ID)
+	if undo.Offer(a) {
+		us := s.undoStatus()
+		u := &AlertUndo{Ransomware: undo.Ransomware(a), Supported: us.Supported, On: us.On}
+		if st.Undo != nil {
+			for _, c := range st.Undo.Copies {
+				if c.Created.Before(a.Time) {
+					u.Copies++
+				}
+			}
+		}
+		if !a.Undone.IsZero() {
+			u.Restored = tp(a.Undone)
+		}
+		out.Undo = u
+	}
 	out.Isolated = st.Isolation != nil && st.Isolation.AlertID == a.ID
 	for _, b := range a.Baits {
 		info := baitInfo(b.ID, b.Name)
