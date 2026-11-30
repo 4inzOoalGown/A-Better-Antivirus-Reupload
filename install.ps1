@@ -5,9 +5,15 @@
 # Downloads the latest release for this PC, checks that the release's
 # SHA256SUMS.txt carries a valid signature from ABA's release key (the same
 # key the automatic updates check, its public half written out below), checks
-# the download against that list, and runs `aba install` (which asks for admin
-# and continues in its own window). Afterwards `aba` works in this window too.
-# Pass other arguments with $env:ABA_ARGS, e.g. for a test VM:
+# the download against that list, and runs `aba install --yes --keep-settings`
+# (Windows asks for permission, and it continues in its own window). It asks
+# nothing, like ABA-Setup.exe: the recommended baits, the Balanced response
+# and automatic updates; then the ABA app opens, and its welcome tour offers
+# phone alerts, two more traps and NetShield. An install that's there already
+# is updated or repaired, its settings kept. Afterwards `aba` works in this
+# window too.
+# Pass other arguments with $env:ABA_ARGS, e.g. for a test VM (the app isn't
+# opened then):
 #   $env:ABA_ARGS = 'install --yes --preset strict --learning 0'
 # NetShield's block lists for an unattended install (with --yes in ABA_ARGS):
 #   $env:ABA_NETSHIELD = 'malware,ads'   (or default, all, off)
@@ -148,6 +154,27 @@
         if ([Environment]::OSVersion.Version.Major -lt 10) {
             Stop-Install 'A Better Antivirus needs Windows 10 or 11.'
         }
+        # What Windows lets run, said plainly before anything is downloaded:
+        # S mode runs only Store apps, Smart App Control blocks programs that
+        # aren't signed or known to Microsoft (ABA's aren't signed yet), and a
+        # PowerShell held to its "constrained" mode (Smart App Control, or a
+        # company's policy) can't run the checks below.
+        $sacOn = $false
+        $ciPolicy = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -ErrorAction SilentlyContinue
+        $sacHint = 'ABA can only run with Smart App Control off (Windows Security > App & browser control). Turning it off is your choice: it can''t be turned back on without resetting Windows.'
+        if ($ciPolicy -and $ciPolicy.SkuPolicyRequired -eq 1) {
+            Stop-Install 'This PC runs Windows in S mode, which only runs apps from the Microsoft Store, so ABA can''t run on it.' 'Leaving S mode is free (Settings > System > Activation), but it can''t be undone.'
+        }
+        if ($ciPolicy -and $ciPolicy.VerifiedAndReputablePolicyState -eq 1) {
+            $sacOn = $true
+            Say '!' 'Smart App Control is on: Windows will most likely block ABA.' 'Yellow'
+            Write-Host "   $sacHint Trying anyway." -ForegroundColor $dim
+        }
+        if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
+            $why = 'PowerShell is held to its "' + $ExecutionContext.SessionState.LanguageMode + '" mode here, so this installer can''t check the download.'
+            if ($sacOn) { Stop-Install $why $sacHint }
+            Stop-Install $why 'This is set by Smart App Control or by a company''s policy. ABA-Setup.exe from the releases page may still work.'
+        }
 
         $repo = 'vulnix0x4/a-better-antivirus'
         $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'arm64' } else { 'amd64' }
@@ -247,23 +274,62 @@
         }
 
         $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+        $installedExe = Join-Path $env:ProgramFiles 'File Access Monitor\aba.exe'
+        $wasThere = Test-Path $installedExe
         if (-not $admin -and -not $env:ABA_ARGS) {
-            Say $arrow 'Starting setup' 'Green' 'Windows asks for permission, then setup opens in its own window'
+            Say $arrow 'Starting setup' 'Green' 'Windows asks for permission, then setup runs in its own window'
+            if (-not $wasThere -and -not $noApp) {
+                # The setup window waits for Enter at the end (so it can be read): the app opens after that.
+                Write-Host '   When that window says "Press Enter to close this window", press Enter: ABA opens next.' -ForegroundColor $dim
+            }
         }
-        $argv = if ($env:ABA_ARGS) { $env:ABA_ARGS -split '\s+' } else { @('install') }
+        # No questions (the app's welcome tour asks); an install that's there keeps its settings.
+        $argv = if ($env:ABA_ARGS) { $env:ABA_ARGS -split '\s+' } else { @('install', '--yes', '--keep-settings') }
         if ($env:ABA_NETSHIELD) {
             if ($env:ABA_NETSHIELD -notmatch '^[a-z,]{1,200}$') { Stop-Install 'ABA_NETSHIELD must be lists separated by commas, like malware,ads (or default, all, off).' '' }
             $argv += "--netshield=$($env:ABA_NETSHIELD)"
         }
-        & $exe $argv
-        $code = $LASTEXITCODE
+        try {
+            if (-not $admin -and -not $env:ABA_ARGS) {
+                # --yes doesn't ask for administrator rights by itself: ask
+                # here, the way aba does (its own window, kept open at the end).
+                $p = Start-Process -FilePath $exe -ArgumentList ($argv + '--elevated-pause') -Verb RunAs -PassThru -Wait
+                $code = $p.ExitCode
+            } else {
+                & $exe $argv
+                $code = $LASTEXITCODE
+            }
+        } catch {
+            if ("$_" -match 'canceled by the user|operation was canceled') {
+                Stop-Install 'Setup needs administrator rights, and the Windows prompt was declined.' 'Run the command again and choose Yes.'
+            }
+            # Refused by Windows itself ("An Application Control policy has
+            # blocked this file", or an antivirus): say why in words.
+            if ($sacOn -or "$_" -match 'Application Control|Smart App Control|policy has blocked') {
+                Stop-Install 'Windows blocked ABA''s program: Smart App Control (or a company''s app policy) only lets signed or known programs run, and ABA''s aren''t signed yet.' $sacHint
+            }
+            if ("$_" -match 'virus|potentially unwanted') {
+                Stop-Install 'Windows Security (or another antivirus) took ABA''s program for a threat and stopped it.' 'ABA plants fake passwords and watches who opens them, which some antivirus programs mistake for malware. If you trust this download, allow it in your antivirus and run the command again.'
+            }
+            throw
+        }
 
         # Pick up the PATH change, so `aba` works in this window right away.
         $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
-        $installed = Test-Path (Join-Path $env:ProgramFiles 'File Access Monitor\aba.exe')
+        $installed = Test-Path $installedExe
+        $app = Join-Path $env:ProgramFiles 'File Access Monitor\aba-app.exe'
         Write-Host ''
         if ($code -eq 0 -and $installed) {
             Say $ok 'A Better Antivirus is installed.'
+            if (-not $wasThere -and -not $env:ABA_ARGS -and (Test-Path $app)) {
+                # A first install: the app shows ABA, offers the extras and ends with the safe test.
+                Say $arrow 'Opening ABA' 'Green' 'Windows asks for permission; ABA then shows you around'
+                try { Start-Process -FilePath $app -ArgumentList '--elevate' } catch { Write-Host '   Open it from the Start menu: ABA' -ForegroundColor $dim }
+            } elseif (-not (Test-Path $app)) {
+                Write-Host '   Phone alerts, the clipper and miner traps and NetShield are off. Turn them on with ' -NoNewline -ForegroundColor $dim
+                Write-Host 'aba configure' -NoNewline -ForegroundColor Green
+                Write-Host ' (as administrator).' -ForegroundColor $dim
+            }
             Write-Host '   Type ' -NoNewline -ForegroundColor $dim
             Write-Host 'aba' -NoNewline -ForegroundColor Green
             Write-Host ' for the dashboard, or ' -NoNewline -ForegroundColor $dim

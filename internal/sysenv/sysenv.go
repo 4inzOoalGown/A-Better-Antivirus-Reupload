@@ -128,6 +128,10 @@ func ExpandList(s string, vars map[string]string) string {
 }
 
 // vars are the names Values gives, for Expand.
+// Vars are v as the variables Windows names them by (SystemRoot,
+// ProgramFiles…), for Expand.
+func (v Values) Vars() map[string]string { return v.vars() }
+
 func (v Values) vars() map[string]string {
 	return map[string]string{
 		"SystemRoot": v.SystemRoot, "windir": v.SystemRoot, "SystemDrive": v.SystemDrive,
@@ -143,7 +147,9 @@ func (v Values) vars() map[string]string {
 // (PowerShell is .NET: COR_PROFILER_PATH loads any DLL into it), and Go's
 // GODEBUG (it can change how Go treats junctions, among other things).
 var droppedPrefixes = []string{"COR_", "CORECLR_", "COMPLUS_", "DOTNET_"}
-var droppedNames = []string{"__COMPAT_LAYER", "__PSLockdownPolicy", "GODEBUG", "GOTRACEBACK"}
+// (ABA_USER: who to protect is an administrator's choice, `aba install
+// --user`; a person's own environment mustn't make it for them.)
+var droppedNames = []string{"__COMPAT_LAYER", "__PSLockdownPolicy", "GODEBUG", "GOTRACEBACK", "ABA_USER"}
 
 // Clean is environ ("NAME=value" entries) for an administrator's process:
 // every machine location from v (not what environ says), PATH and

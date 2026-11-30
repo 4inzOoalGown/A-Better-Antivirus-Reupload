@@ -9,7 +9,8 @@ Nothing in this folder is shipped: the app embeds `../frontend` only.
   `http://127.0.0.1:8787/?home=frozen`. Query: `mode=locked`,
   `home=protected|frozen`, `alert=<fixture>` (`hostile`, `cannot-tell`, …),
   `screen=…`, `open=1` (as if started for the alert), `tier=full|light|none`,
-  `reduced=1`, `fail=<action>`, `slow=1`, `empty=1`, `nosupport=1`, `update=1`.
+  `reduced=1`, `fail=<action>`, `slow=1`, `empty=1`, `nosupport=1`, `update=1`,
+  `os=darwin|linux` (the words and paths of macOS or Linux).
 - `ui.test.mjs`: the Playwright tests (`npm ci && npx playwright install
   chromium && npm test`; `CHANNEL=chrome` for a real GPU). CI:
   `.github/workflows/app-ui.yml`.

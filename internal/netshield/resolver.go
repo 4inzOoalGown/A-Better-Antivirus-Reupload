@@ -44,7 +44,13 @@ type DomainServers struct {
 
 // For is the servers to ask about name, in order.
 func (u Upstreams) For(name string) []netip.AddrPort {
-	var out []netip.AddrPort
+	dom, rest := u.forParts(name)
+	return append(dom, rest...)
+}
+
+// forParts is For in two parts: the servers of the network whose domain name
+// is under (none when it's under no network's), then the others.
+func (u Upstreams) forParts(name string) (dom, rest []netip.AddrPort) {
 	best := -1
 	for i, d := range u.ByDomain {
 		if Under(name, d.Suffix) && (best < 0 || len(d.Suffix) > len(u.ByDomain[best].Suffix)) {
@@ -52,14 +58,14 @@ func (u Upstreams) For(name string) []netip.AddrPort {
 		}
 	}
 	if best >= 0 {
-		out = append(out, u.ByDomain[best].Servers...)
+		dom = append(dom, u.ByDomain[best].Servers...)
 	}
 	for _, s := range u.Default {
-		if !slices.Contains(out, s) {
-			out = append(out, s)
+		if !slices.Contains(dom, s) && !slices.Contains(rest, s) {
+			rest = append(rest, s)
 		}
 	}
-	return out
+	return dom, rest
 }
 
 // Equal reports whether u and o are the same.
@@ -150,6 +156,16 @@ func (r *Resolver) SetUpstreams(u Upstreams) {
 		if s := clean(d.Servers); len(s) > 0 {
 			c.ByDomain = append(c.ByDomain, DomainServers{Suffix: d.Suffix, Servers: s})
 		}
+	}
+	if old := r.upstreams.Load(); old != nil && !old.Equal(c) {
+		// Another network, or a VPN came or went: what was slow on the last
+		// one says nothing now. Found in the lab: a VPN's server marked slow
+		// while its tunnel was down was asked last for 10 minutes after it
+		// reconnected, so its company names went to the Wi-Fi's server and
+		// failed.
+		r.slowMu.Lock()
+		r.slow = nil
+		r.slowMu.Unlock()
 	}
 	r.upstreams.Store(&c)
 }
@@ -264,7 +280,10 @@ func (r *Resolver) markSlow(servers []netip.AddrPort) {
 // the last hasn't answered in NextAfter, all of them still listening), and
 // returns the first good answer; SERVFAIL when none answered.
 func (r *Resolver) forward(ctx context.Context, m []byte, q Question, tcp, parsed bool) []byte {
-	servers := r.order(r.upstreams.Load().For(q.Name))
+	// A network's own servers stay first for its own names, slow or not:
+	// another network's server only knows them as "no such name".
+	dom, rest := r.upstreams.Load().forParts(q.Name)
+	servers := append(r.order(dom), r.order(rest)...)
 	t0 := time.Now()
 	var resp []byte
 	var err error

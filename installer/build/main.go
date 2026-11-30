@@ -307,7 +307,10 @@ func lock(dir string) (func(), error) {
 		if err == nil {
 			return func() { os.Remove(dir) }, nil
 		}
-		if !errors.Is(err, os.ErrExist) {
+		// Windows says "Access is denied" while the other build's lock is
+		// still being deleted (seen when GoReleaser runs two hooks at once):
+		// that's the lock being busy too.
+		if !errors.Is(err, os.ErrExist) && !errors.Is(err, os.ErrPermission) {
 			return nil, err
 		}
 		if time.Now().After(deadline) {

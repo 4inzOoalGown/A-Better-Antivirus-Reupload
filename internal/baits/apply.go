@@ -40,7 +40,7 @@ func Create(s Spec, u config.UserInfo, g *Gen) (bs *config.BaitState, err error)
 		return create(s, u, g)
 	}
 	if e := asPerson(u, files[0].Path, func() { bs, err = create(s, u, g) }); e != nil {
-		return &config.BaitState{ID: s.ID, Name: s.Name, Kind: s.Kind, Status: "error", CreatedAt: time.Now()}, e
+		return &config.BaitState{ID: s.ID, Name: s.Name, Kind: s.Kind, Status: "error", CreatedAt: time.Now(), Owner: u.SID}, e
 	}
 	return bs, err
 }
@@ -52,7 +52,7 @@ const maxAdoptText = 64 << 10
 
 func create(s Spec, u config.UserInfo, g *Gen) (*config.BaitState, error) {
 	fs := newFS(u)
-	bs := &config.BaitState{ID: s.ID, Name: s.Name, Kind: s.Kind, Status: "ok", CreatedAt: time.Now()}
+	bs := &config.BaitState{ID: s.ID, Name: s.Name, Kind: s.Kind, Status: "ok", CreatedAt: time.Now(), Owner: u.SID}
 	created := map[string]bool{}
 	for _, f := range s.Files(u) {
 		dir := filepath.Dir(f.Path)

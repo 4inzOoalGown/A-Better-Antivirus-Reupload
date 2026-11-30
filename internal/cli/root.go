@@ -12,6 +12,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
+	"github.com/vulnix0x4/a-better-antivirus/internal/install"
+	"github.com/vulnix0x4/a-better-antivirus/internal/netshield"
 	"github.com/vulnix0x4/a-better-antivirus/internal/service"
 	"github.com/vulnix0x4/a-better-antivirus/internal/ui"
 )
@@ -21,6 +23,7 @@ var Version = "dev"
 // Execute runs the CLI and returns the process exit code.
 func Execute() int {
 	service.Version = Version
+	install.InstalledVersion = Version
 	scanModes(os.Args[1:])
 	root := newRoot()
 	var captured func() string
@@ -93,6 +96,7 @@ func newRoot() *cobra.Command {
 	root.AddCommand(clipGuardCmds()...)
 	root.AddCommand(minerCmds()...)
 	root.AddCommand(windowCheckCmds()...)
+	root.AddCommand(appCmds()...)
 	return root
 }
 
@@ -179,7 +183,14 @@ func serviceCmd() *cobra.Command {
 		},
 	}
 	run.Flags().BoolVar(&console, "console", false, "run in the foreground (debugging)")
-	c.AddCommand(run)
+	// macOS: the process that holds NetShield's DNS setting for the service
+	// (netshield.RunGuard; started by the service, never by a person).
+	guard := &cobra.Command{
+		Use:  "netshield-guard",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error { return netshield.RunGuard() },
+	}
+	c.AddCommand(run, guard)
 	return c
 }
 

@@ -15,6 +15,7 @@ import { glyph } from './js/glyphs.js';
 import { toast, spinner } from './js/ui.js';
 import { violations, diag, selftest } from './js/selftest.js';
 import { createLocked } from './js/screens/locked.js';
+import { setOS } from './js/os.js';
 
 window.__abaStarted = true;
 const dev = window.__abaDev || null;
@@ -48,6 +49,18 @@ const app = {
   bridge, go, openAlert, runTest, setPreset, answer, reload, watchProgress, replay, goodbye,
   refresh: () => loadSnap(), refreshAlert: id => loadAlert(id),
   openWelcome: () => screens.welcome && screens.welcome.show(),
+  // What the install left for the welcome tour to ask ([] once it's finished: SetupLeft).
+  tourLeft: () => (S.info && Array.isArray(S.info.tour) ? S.info.tour : []),
+  // The tour was gone through: left is what it still owes (a "Turn on" that failed), [] for nothing.
+  setupLeft: async left => {
+    const had = app.tourLeft(); if (!had.length) return;
+    await bridge.setupLeft(left);
+    const still = had.filter(it => left.includes(it));
+    S.info.tour = still.some(it => it !== 'updates') ? still : []; // (updates alone: on already, nothing to ask)
+    tourChanged();
+  },
+  // Phone alerts are on (from Settings, which the snapshot doesn't carry): Home's "Finish setting up" leaves them out.
+  phoneOn: () => S.phoneOn === true,
   sceneGo: name => { if (scene) scene.go(name || S.screen, { force: true }); },
   onFrame: f => { frameHooks.push(f); }, hasScene: () => !!scene, sceneTime: () => scene ? scene.time : 0,
   setScroll: y => scene && scene.setScroll(y), selectBait: id => scene && scene.select(id), currentAlert: () => S.alert,
@@ -93,10 +106,12 @@ async function loadAlert(id) {
 const loaders = {
   history: async () => screens.history.update(await bridge.history()),
   baits: async () => screens.baits.update(await bridge.baits()),
-  settings: async () => screens.settings.update(await bridge.settings()),
+  settings: async () => { const st = await bridge.settings(); notePhone(st); screens.settings.update(st); },
   catalog: async () => screens.catalog.update(await bridge.catalog()),
   trusted: async () => screens.trusted.update(await bridge.trusted()),
 };
+function tourChanged() { if (S.snap) screens.home.update(S.snap, true); screens.settings.tourChanged(); }
+function notePhone(st) { const on = !!(st && st.phone && st.phone.on); if (on !== S.phoneOn) { S.phoneOn = on; if (app.tourLeft().includes('phone')) tourChanged(); } }
 async function reload(name, quiet) {
   try { if (loaders[name]) await loaders[name](); if (!quiet) await loadSnap(); } catch (e) { if (!quiet) toast(String(e && e.message || e), 'bad'); }
 }
@@ -147,6 +162,7 @@ async function go(name, params = {}) {
   }
   entered();
   if (S.welcomeOwed && name !== 'caught' && name !== 'report' && !(S.snap && S.snap.waiting.length)) { S.welcomeOwed = false; setTimeout(() => screens.welcome.show(), 900); }
+  if (S.newsOwed && name !== 'caught' && name !== 'report' && !(S.snap && S.snap.waiting.length)) { S.newsOwed = false; setTimeout(showNews, 900); }
   if (!params.keepScene) syncCatch();
   if (scene) scene.go(name, { d: params.d });
   if (name === 'report') screens.report.enterScreen();
@@ -272,10 +288,10 @@ async function startLocked(info) {
 }
 
 async function startFull(info) {
-  const [home, caught, report, history, baits, settings, catalog, trusted, welcome] = await Promise.all([
+  const [home, caught, report, history, baits, settings, catalog, trusted, welcome, whatsnew] = await Promise.all([
     import('./js/screens/home.js'), import('./js/screens/caught.js'), import('./js/screens/report.js'),
     import('./js/screens/history.js'), import('./js/screens/baits.js'), import('./js/screens/settings.js'),
-    import('./js/screens/catalog.js'), import('./js/screens/trusted.js'), import('./js/screens/welcome.js')]);
+    import('./js/screens/catalog.js'), import('./js/screens/trusted.js'), import('./js/screens/welcome.js'), import('./js/screens/whatsnew.js')]);
   // The scene first (the screens hook into its clock); without WebGL there is none.
   if (gfx.tier !== 'none') {
     try {
@@ -298,6 +314,7 @@ async function startFull(info) {
   screens.home = home.createHome(app); screens.caught = caught.createCaught(app); screens.report = report.createReport(app);
   screens.history = history.createHistory(app); screens.baits = baits.createBaits(app); screens.settings = settings.createSettings(app);
   screens.catalog = catalog.createCatalog(app); screens.trusted = trusted.createTrusted(app); screens.welcome = welcome.createWelcome(app);
+  screens.whatsnew = whatsnew.createWhatsNew(app);
 
   const sn = await loadSnap();
   S.started = Date.now() - 5000;
@@ -320,14 +337,26 @@ async function startFull(info) {
 
   if (!gfx.manual) setInterval(poll, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { ticks = 4; poll(); } });
-  // The first time ABA opens after it's installed: the tour. Not over a catch (Setup ends with the safe
-  // test, which opens the app on its catch): that comes first, and the tour follows once you leave it.
+  // The first time ABA opens after it's installed (Setup's last page opens it): the tour, which asks
+  // what Setup didn't and ends with the safe test. Not over a catch: that comes first, and the tour
+  // follows once you leave it.
+  if (app.tourLeft().includes('phone')) bridge.settings().then(notePhone).catch(() => {});
   if (info.welcome && !want) { if (a) S.welcomeOwed = true; else screens.welcome.show(); }
+  // The first time ABA opens after an update: what it brought ("What's new", never with the tour).
+  // Not over a catch either: it waits until you leave it.
+  else if (newsLeft().length && !want) { if (a) S.newsOwed = true; else setTimeout(showNews, 700); }
+}
+const newsLeft = () => (S.info && Array.isArray(S.info.whatsNew) ? S.info.whatsNew : []);
+function showNews() {
+  if (S.testing || (screens.welcome && screens.welcome.open)) return;
+  if (screens.whatsnew.show(newsLeft())) S.info.whatsNew = [];
 }
 
 (async () => {
   const info = await bridge.info(); // waits on the Go side until the guard is in place
   S.info = info;
+  setOS(info.os);
+  if (info.softwareGL) gfx.software();
   document.body.dataset.mode = info.mode === 'full' ? 'full' : 'locked';
   $('#ver').textContent = info.version || '';
   if (info.mode === 'full') await startFull(info); else await startLocked(info);

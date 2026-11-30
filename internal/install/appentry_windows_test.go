@@ -1,10 +1,12 @@
 package install
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"unsafe"
 
@@ -271,5 +273,46 @@ func TestUnregisterAppRemovesBoth(t *testing.T) {
 	// Uninstalling something that was never listed (an older install) is not an error.
 	if err := e.unregister(); err != nil {
 		t.Errorf("second unregister: %v", err)
+	}
+}
+
+// ABA's notifications are named "ABA" with its gem: the key and the icon
+// next to aba.exe; unregister takes the key away. A failure is said, and
+// doesn't undo the rest.
+func TestRegisterToast(t *testing.T) {
+	e := testEntry(t)
+	e.toastKey = fmt.Sprintf(`Software\ABA-test-toast-%d`, os.Getpid())
+	t.Cleanup(func() { registry.DeleteKey(e.root, e.toastKey) })
+	if err := e.register("v1.2.3"); err != nil {
+		t.Fatal(err)
+	}
+	k, err := registry.OpenKey(e.root, e.toastKey, registry.QUERY_VALUE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, _, _ := k.GetStringValue("DisplayName")
+	icon, _, _ := k.GetStringValue("IconUri")
+	k.Close()
+	if name != "ABA" || icon != filepath.Join(e.dir, ToastIconName) {
+		t.Errorf("DisplayName %q IconUri %q", name, icon)
+	}
+	if b, err := os.ReadFile(icon); err != nil || !bytes.Equal(b, toastIcon) {
+		t.Errorf("icon: %v", err)
+	}
+	if err := e.unregister(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.OpenKey(e.root, e.toastKey, registry.QUERY_VALUE); err == nil {
+		t.Error("the notifications' name is still there")
+	}
+	// The icon can't be written (a folder in its place): said, the entry stays.
+	os.Remove(icon)
+	os.Mkdir(icon, 0o755)
+	err = e.register("v1.2.3")
+	if err == nil || !strings.Contains(err.Error(), "naming ABA's notifications") {
+		t.Errorf("err = %v", err)
+	}
+	if !e.registered() {
+		t.Error("a notifications failure undid the entry")
 	}
 }

@@ -82,3 +82,12 @@ func TestPopupForAFrozenBrowser(t *testing.T) {
 		t.Fatalf("gone:\n%s", text)
 	}
 }
+
+// The app news says where the app is, each system's way.
+func TestAppArrivedBody(t *testing.T) {
+	for goos, want := range map[string]string{"windows": "the Start menu", "darwin": "Applications, Launchpad or Spotlight", "linux": "your applications"} {
+		if got := appArrivedBody(goos); !strings.Contains(got, want) {
+			t.Errorf("%s: %q", goos, got)
+		}
+	}
+}

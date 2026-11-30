@@ -15,6 +15,8 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/appapi"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
+	"github.com/vulnix0x4/a-better-antivirus/internal/tour"
+	"github.com/vulnix0x4/a-better-antivirus/internal/whatsnew"
 )
 
 // The bridge: what the page may ask for, on top of Info, OpenElevated and
@@ -197,7 +199,42 @@ func (p *API) WelcomeDone() bool {
 	if p.full() != nil || p.a.selftest {
 		return false
 	}
+	seenAll()
 	return markWelcomed(paths.AppWelcomedFile(), time.Now()) == nil
+}
+
+// seenAll: the welcome tour was seen, which shows the app as it is now: no
+// "What's new" about any of it later.
+func seenAll() {
+	if err := whatsnew.MarkSeen(whatsnew.IDs()); err != nil {
+		trace("what's new: %v", err)
+	}
+}
+
+// WhatsNewSeen: the "What's new" card showed these items (its Info
+// .whatsNew), turned on or not; they don't come up again. Only known items
+// count.
+func (p *API) WhatsNewSeen(ids []string) bool {
+	if p.full() != nil || p.a.selftest || p.a.probe || len(ids) > 64 {
+		return false
+	}
+	return whatsnew.MarkSeen(ids) == nil
+}
+
+// SetupLeft: the welcome tour was gone through to its end. left is what
+// it still owes: what the install left that didn't get turned on (an action
+// that failed). Only items the install left count (the page can't add any),
+// and with nothing left the file goes: neither the tour nor Home's "Finish
+// setting up" comes up by itself again.
+func (p *API) SetupLeft(left []string) bool {
+	if p.full() != nil || p.a.selftest {
+		return false
+	}
+	seenAll()
+	if err := markWelcomed(paths.AppWelcomedFile(), time.Now()); err != nil {
+		return false
+	}
+	return tour.Write(stillOwed(tour.Left(), left)) == nil
 }
 
 func welcomed() bool { return welcomedAt(paths.AppWelcomedFile()) }

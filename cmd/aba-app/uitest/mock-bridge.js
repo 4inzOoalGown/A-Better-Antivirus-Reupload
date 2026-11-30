@@ -19,7 +19,13 @@
   if (Q.has('httpntfy')) { settings.phone = { on: true, via: 'ntfy', describe: 'ntfy (http://ntfy.example.com/********cd)', minTier: 'warn', ntfy: { server: 'http://ntfy.example.com', topic: '********cd', hasToken: false }, problem: "alerts aren't sent: the ntfy server has to start with https:// (http:// only works for a server on your own network: localhost, an address like 192.168.x.x or 10.x.x.x, or a name like nas.local)" }; }
   if (Q.has('nolearn')) { settings.learningMatters = false; trusted.learning = { on: false, matters: false }; }
   if (Q.has('nosuggest')) trusted.suggestions = [];
-  let welcomed = !Q.has('welcome'), uninstalled = false;
+  // The welcome tour after a first install (package tour): ?welcome=1 is a fresh Setup (everything
+  // left to ask, the extras off, the tour not seen yet); ?tour=phone,netshield names what's left;
+  // ?welcomed=1 says the tour was seen (skipped) but not finished: Home's "Finish setting up" only.
+  const ALL_LEFT = ['phone', 'clipboard', 'miners', 'netshield', 'updates'];
+  let tourLeft = Q.get('tour') ? Q.get('tour').split(',').filter(x => ALL_LEFT.includes(x)) : Q.has('welcome') ? ALL_LEFT.slice() : [];
+  if (!tourLeft.some(it => it !== 'updates')) tourLeft = []; // (updates alone: on already, no tour: internal/tour Asks)
+  let welcomed = Q.has('welcomed') || !tourLeft.length, uninstalled = false;
   // strings a caught program (or a planted file name) could choose: they must stay text
   if (Q.has('hostile')) {
     const H = '<img src=x onerror=alert(1)>';
@@ -35,9 +41,20 @@
   // what a person typed as a secret reaches only phone-set / canary-on (the tests look)
   const secretsSent = [];
   if (Q.has('empty')) { snap.baits.tags = []; snap.baits.total = snap.baits.healthy = 0; snap.traps.baits = 0; snap.recentQuiet = []; history.items = []; history.counts = { total: 0, caught: 0, frozen: 0, killed: 0, trusted: 0, quiet: 0, tests: 0 }; baits.items = []; baits.total = baits.healthy = 0; }
+  // macOS and Linux have neither trap (yet)
+  if (Q.get('os') === 'darwin' || Q.get('os') === 'linux') for (const o of [snap.traps, settings]) { o.clipboard.supported = false; o.miners.supported = false; }
   if (Q.has('nosupport')) { for (const o of [snap.traps, settings]) { o.clipboard.supported = false; o.miners.supported = false; } settings.netshield.supported = snap.traps.netshield.supported = false; }
   const NS = settings.netshield;
+  // what a first install leaves off until the tour turns it on
+  if (tourLeft.includes('phone')) settings.phone = { on: false, via: '', describe: '', minTier: 'warn' };
+  for (const k of ['clipboard', 'miners']) if (tourLeft.includes(k)) settings[k].on = snap.traps[k].on = false;
+  if (tourLeft.includes('netshield')) { NS.on = false; NS.filtering = false; for (const l of NS.lists) { l.on = false; l.blockedToday = 0; } NS.today.blocked = 0; NS.recent = []; }
   if (Q.has('nsoff')) { NS.on = false; NS.filtering = false; }
+  // "What's new" after an update from the terminal-only ABA (internal/whatsnew, fixture whatsnew.json):
+  // ?whatsnew=1 shows every item, NetShield off; ?whatsnew=app only that one. Seen IDs are remembered.
+  const newsSeen = new Set();
+  let news = Q.has('whatsnew') ? clone(F.whatsnew).filter(it => Q.get('whatsnew') === '1' || Q.get('whatsnew').split(',').includes(it.id)) : [];
+  if (news.some(it => it.id === 'netshield')) { NS.on = false; NS.filtering = false; for (const l of NS.lists) { l.on = false; l.blockedToday = 0; } NS.today.blocked = 0; NS.recent = []; }
   if (Q.has('nsempty')) { NS.recent = []; NS.allow = []; NS.today = { blocked: 0, answered: 0, avgMs: 0 }; for (const l of NS.lists) l.blockedToday = 0; }
   if (Q.has('nspaused')) NS.pausedUntil = new Date(Date.parse(snap.now) + 3600000).toISOString();
   if (Q.has('nsstarting')) { NS.filtering = false; NS.problem = 'its block lists aren’t downloaded yet'; }
@@ -127,12 +144,12 @@
         for (const x of picked) trusted.rules.push({ id: x.id.split('').reverse().join(''), path: x.path, signer: x.signer, baits: x.baits, tricks: false, says: x.says });
         trusted.suggestions = trusted.suggestions.filter(x => !ids.includes(x.id)); return { ok: true, message: `Trusted ${picked.length} program${picked.length === 1 ? '' : 's'}.` }; }
       case 'ignore-add': { await wait(500); let j; try { j = JSON.parse(arg); } catch { break; }
-        if (!/^([A-Za-z]:\\|\*\*\\)/.test(j.path || '')) return { ok: false, message: 'The pattern must be a full path, like C:\\Program Files\\Backup\\*.exe.' };
+        if (!(Q.get('os') && Q.get('os') !== 'windows' ? /^(\/|\*\*\/)/ : /^([A-Za-z]:\\|\*\*\\)/).test(j.path || '')) return { ok: false, message: 'The pattern must be a full path, like C:\\Program Files\\Backup\\*.exe.' };
         trusted.rules.push({ id: 'c0ffee' + String(trusted.rules.length).padStart(6, '0'), path: j.path, signer: j.signer || '', baits: [], tricks: !!j.allowTricks, note: j.note || '', says: (j.signer ? 'signed by ' + j.signer + '; ' : '') + 'all baits' + (j.allowTricks ? '; also when it reads in ways that look like evasion' : '') });
         return { ok: true, message: 'ABA leaves it alone from now on.' }; }
       case 'ignore-remove': { await wait(400); const i = trusted.rules.findIndex(r => r.id === id); if (i < 0) break; trusted.rules.splice(i, 1); return { ok: true, message: 'Taken back. ABA watches it again.' }; }
       case 'bait-add': { await wait(900); const c = catalog.items.find(x => x.id === id); if (!c || c.planted || !c.available) break; plant(c); return { ok: true, message: `Planted ${c.label}.` }; }
-      case 'bait-add-file': { await wait(900); if (!/^[A-Za-z]:\\[^*?"<>|]+$/.test(arg) || arg.includes('..')) return { ok: false, message: "That isn't a file ABA can use: give the full path, like C:\\Users\\sam\\Desktop\\bank logins.txt." };
+      case 'bait-add-file': { await wait(900); if (!(Q.get('os') && Q.get('os') !== 'windows' ? /^\/[^*?\\]+[^/]$/ : /^[A-Za-z]:\\[^*?"<>|]+$/).test(arg) || arg.includes('..')) return { ok: false, message: "That isn't a file ABA can use: give the full path, like C:\\Users\\sam\\Desktop\\bank logins.txt." };
         const name = arg.split('\\').pop(); const c = { id: 'custom-' + (0xa11 + baits.items.length).toString(16), label: name, icon: 'doc', name, category: 'Custom', kind: 'file', description: 'Your own file' };
         plant(c, arg, true); return { ok: true, message: `${name} is a bait now.` }; }
       case 'bait-remove': { await wait(700); const i = baits.items.findIndex(x => x.id === id); if (i < 0) break; const [b] = baits.items.splice(i, 1);
@@ -165,7 +182,8 @@
 
   const full = fn => (...a) => mode === 'full' ? fn(...a) : Promise.reject(new Error('this needs administrator rights: use Open ABA'));
   const API = {
-    Info: async () => ({ mode, elevated: mode === 'full', version: snap.version, alert: Q.has('open') ? (pick ? pick.id : snap.waiting[0] ? snap.waiting[0].id : '') : '', runtime: 'mock', guard: { ok: true }, selftest: false, probe: Q.has('probe'), welcome: mode === 'full' && !welcomed }),
+    Info: async () => ({ mode, elevated: mode === 'full', version: snap.version, alert: Q.has('open') ? (pick ? pick.id : snap.waiting[0] ? snap.waiting[0].id : '') : '', runtime: 'mock', guard: { ok: true }, selftest: false, probe: Q.has('probe'), welcome: mode === 'full' && tourLeft.length > 0 && !welcomed, tour: mode === 'full' ? tourLeft.slice() : [], os: Q.get("os") || "windows",
+      whatsNew: mode === 'full' && !(tourLeft.length > 0 && !welcomed) ? clone(news.filter(it => !newsSeen.has(it.id))) : [] }),
     Snapshot: full(async () => { if (Q.has('nodata')) throw new Error('open C:\\ProgramData\\FileAccessMonitor\\config.json: Access is denied.'); return clone(snap); }),
     Alert: full(async id => { calls.push(['Alert', id]); if (!alerts[id]) throw new Error('no alert ' + id); return clone(alerts[id]); }),
     History: full(async () => clone(history)),
@@ -175,6 +193,8 @@
     Catalog: full(async () => { calls.push(['Catalog']); return clone(catalog); }),
     Trusted: full(async () => clone(trusted)),
     WelcomeDone: async () => { calls.push(['WelcomeDone']); welcomed = true; return mode === 'full'; },
+    WhatsNewSeen: async ids => { calls.push(['WhatsNewSeen', (ids || []).join(',')]); for (const id of ids || []) if (F.whatsnew.some(it => it.id === id)) newsSeen.add(id); return mode === 'full'; },
+    SetupLeft: async left => { calls.push(['SetupLeft', (left || []).join(',')]); welcomed = true; tourLeft = tourLeft.filter(it => (left || []).includes(it)); if (!tourLeft.some(it => it !== 'updates')) tourLeft = []; return mode === 'full'; },
     Act: (kind, id, arg) => mode === 'full' ? act(kind, id, arg) : Promise.resolve({ ok: false, message: 'this needs administrator rights: use Open ABA' }),
     Progress: async () => clone(progress),
     OpenElevated: async () => { calls.push(['OpenElevated']); await wait(300); return Q.has('uac') ? '' : "Windows didn't start ABA as administrator (mock)."; },
@@ -189,7 +209,7 @@
     screen: Q.get('screen') || '', stageH: Number(Q.get('stageh')) || 0, alert: pick && !Q.has('open') ? pick.id : '', fixedNow: !Q.has('realnow'), calls,
     // a catch while the app is open: the alert goes into the snapshot and the open request
     catchNow(name = 'frozen-sent') { const a = clone(F['alert-' + name]); alerts[a.id] = a; const fz = clone(F['home-frozen']); fz.preset = snap.preset; snap = fz; pending.push(a.id); },
-    state: () => ({ snap, settings, alerts, catalog, trusted, baits, uninstalled }),
+    state: () => ({ snap, settings, alerts, catalog, trusted, baits, uninstalled, tourLeft, newsSeen: [...newsSeen] }),
     secretsSent,
   };
 })();

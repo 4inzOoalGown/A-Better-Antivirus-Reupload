@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>A Better Antivirus: detect and freeze all infostealers</title>
-<meta name="description" content="ABA hides fake passwords, wallets and app logins on your PC and freezes any program that opens one, usually within a tenth of a second. Free and open source. Keep Windows Defender on.">
+<meta name="description" content="ABA plants fake passwords, wallets and app logins on your computer and freezes any program that opens one, usually within a tenth of a second. Free and open source for Windows, macOS and Linux. Keep Windows Defender on.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0b0c0b">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
@@ -61,7 +61,7 @@
         </a>
         <a class="btn btn-lg btn-ghost" href="#demo">See the demo</a>
       </div>
-      <p class="cta-note">Free and open source. Windows 10 and 11, with early versions for <a href="#download">macOS and Linux</a>.</p>
+      <p class="cta-note">Free and open source. Windows 10 and 11. Also for <a href="#download">macOS and Linux</a>, with the same app (newer there).</p>
       <p class="defender"><strong>Keep Windows Defender on.</strong> ABA doesn't replace it. Defender tries to stop malware before it runs; ABA catches the stealers that get past it.</p>
     </div>
     <figure class="hero-shot">
@@ -99,7 +99,7 @@
     </ol>
     <div class="also">
       <span class="also-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 2.9 8.1 7 9.5 4.1-1.4 7-5.2 7-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg></span>
-      <p><strong>Also included: NetShield</strong> (Windows and Linux). It blocks malware, phishing and scam sites, and ads and trackers if you want, for every program on the PC, not only the browser. Setup asks which lists to use.</p>
+      <p><strong>Also included: NetShield</strong> (Windows, macOS and Linux). It blocks malware, phishing and scam sites, and ads and trackers if you want, for every program on the computer, not only the browser. It stays off until you turn it on; ABA asks when you first set it up.</p>
     </div>
   </div>
 </section>
@@ -239,7 +239,7 @@
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
           Download ABA-Setup.exe
         </a>
-        <p class="fine">One installer for x64 and Arm. It installs the app, plants the recommended baits and offers a safe test at the end, so you can watch it work.</p>
+        <p class="fine">One installer for x64 and Arm. It asks no questions: it plants the recommended baits and opens the app. The app's short tour offers phone alerts, NetShield and a safe test, so you can watch it work.</p>
 
         <!-- ═══ UNSIGNED-INSTALLER BLOCK: START ═══
              Delete from here to "UNSIGNED-INSTALLER BLOCK: END" if the
@@ -266,7 +266,7 @@
             <span class="tag tag-you" hidden>Your system</span>
           </div>
           <a class="btn btn-ghost btn-block" href="https://github.com/vulnix0x4/a-better-antivirus/releases/latest/download/ABA-macOS.pkg">Download ABA-macOS.pkg</a>
-          <p class="fine">Apple silicon and Intel. Not code-signed: the first time, open it from System Settings → Privacy &amp; Security → Open Anyway. Then give “File Access Monitor” Full Disk Access there. No desktop app on macOS yet.</p>
+          <p class="fine">Apple silicon and Intel. Not code-signed: the first time, open it from System Settings → Privacy &amp; Security → Open Anyway. Then give “File Access Monitor” Full Disk Access there. The desktop app, ABA, goes in Applications.</p>
         </div>
         <div class="card card-small" data-os="linux">
           <div class="card-head">
@@ -276,7 +276,7 @@
             <span class="tag tag-you" hidden>Your system</span>
           </div>
           <div class="cmd"><pre tabindex="0" aria-label="Terminal command"><code id="cmd-linux">curl -fsSL https://raw.githubusercontent.com/vulnix0x4/a-better-antivirus/main/install.sh | sh</code></pre><button type="button" class="copy" data-copy="cmd-linux" hidden>Copy</button></div>
-          <p class="fine">Checks the release signature before it runs anything (<a href="https://github.com/vulnix0x4/a-better-antivirus/blob/main/install.sh">read the script</a>). Also as .deb, .rpm and a tarball on <a href="https://github.com/vulnix0x4/a-better-antivirus/releases/latest">GitHub</a>.</p>
+          <p class="fine">Checks the release signature before it runs anything (<a href="https://github.com/vulnix0x4/a-better-antivirus/blob/main/install.sh">read the script</a>). Also as .deb, .rpm and a tarball on <a href="https://github.com/vulnix0x4/a-better-antivirus/releases/latest">GitHub</a>. All of them include the desktop app, which needs WebKitGTK 4.1 (Ubuntu 22.04+, Debian 12+, Fedora 39+).</p>
         </div>
       </div>
     </div>
@@ -311,7 +311,7 @@
       </details>
       <details>
         <summary>What is NetShield?</summary>
-        <p>A site blocker built into ABA, on Windows and Linux. Name lookups go through ABA's service, which blocks the sites on the lists you pick and passes everything else to your usual DNS servers. Your internet keeps working if ABA stops. A browser set to its own encrypted DNS bypasses it. <a href="https://github.com/vulnix0x4/a-better-antivirus/blob/main/docs/netshield.md">How it works</a>.</p>
+        <p>A site blocker built into ABA, on Windows, macOS and Linux. Name lookups go through ABA's service, which blocks the sites on the lists you pick and passes everything else to your usual DNS servers. Your internet keeps working if ABA stops. A browser set to its own encrypted DNS bypasses it. <a href="https://github.com/vulnix0x4/a-better-antivirus/blob/main/docs/netshield.md">How it works</a>.</p>
       </details>
       <details>
         <summary>What is famsvc.exe?</summary>
@@ -323,7 +323,7 @@
       </details>
       <details>
         <summary>How do I remove it?</summary>
-        <p>Like any other app, from Windows' Installed apps, or with <code>aba uninstall</code>. It removes its baits and everything else it added. Your alert history is kept unless you ask for it to go too.</p>
+        <p>On Windows, like any other app, from Installed apps. On macOS and Linux, with <code>sudo aba uninstall</code>. It removes its baits and everything else it added. Your alert history is kept unless you ask for it to go too.</p>
       </details>
     </div>
   </div>

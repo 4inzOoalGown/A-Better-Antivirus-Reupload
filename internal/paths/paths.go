@@ -30,9 +30,10 @@ const (
 func InstalledCLI() string     { return filepath.Join(InstallDir(), CLIExe) }
 func InstalledService() string { return filepath.Join(InstallDir(), ServiceExe) }
 
-// InstalledApp is the desktop app, when it's installed (Windows only for
-// now): next to the CLI, in the admin-only install folder.
-func InstalledApp() string { return filepath.Join(InstallDir(), AppExe) }
+// InstalledApp is the desktop app's program, when it's installed: next to
+// the CLI, in the admin-only install folder (Windows, Linux), or inside
+// /Applications/ABA.app (macOS; paths_<os>.go).
+func InstalledApp() string { return installedApp() }
 
 func ConfigFile() string  { return filepath.Join(DataDir(), "config.json") }
 func StateFile() string   { return filepath.Join(DataDir(), "state.json") }
@@ -66,6 +67,22 @@ func AppShownFile(session uint32, id string) string {
 // skipped) on this PC. In the admin-only folder: nothing running as the
 // person can make the tour come back, or keep it away.
 func AppWelcomedFile() string { return filepath.Join(AppDir(), "welcomed") }
+
+// TourFile lists what a first install left for the app's welcome tour to
+// ask (phone alerts, the traps, NetShield, updates: package tour). In the
+// admin-only data folder, like the settings it stands for.
+func TourFile() string { return filepath.Join(DataDir(), "welcome-tour.json") }
+
+// WhatsNewFile remembers which of the app's "What's new" items (package
+// whatsnew) this PC was shown. In the admin-only data folder, like the
+// welcome tour's file: nothing running as the person can bring the card
+// back, or keep it away.
+func WhatsNewFile() string { return filepath.Join(DataDir(), "whats-new.json") }
+
+// ToastAppID is the name Windows shows ABA's notifications under (with its
+// icon): registered by the install (package install), used by package
+// notify.
+const ToastAppID = "ABA.ABetterAntivirus"
 
 // AppOpenRequestFile is where a second start of the app in a session leaves
 // its alert for the copy already open there.
@@ -149,3 +166,9 @@ func WinName(name string) error {
 
 // errNotRegular: OpenRegular found something other than an ordinary file.
 var errNotRegular = errors.New("not an ordinary file")
+
+// InRecycleBin reports whether p is in a Windows drive's Recycle Bin
+// (C:\$Recycle.Bin\…).
+func InRecycleBin(p string) bool {
+	return len(p) > 3 && p[1] == ':' && strings.HasPrefix(strings.ToLower(p[2:]), `\$recycle.bin\`)
+}

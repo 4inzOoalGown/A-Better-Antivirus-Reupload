@@ -7,6 +7,7 @@ import { tile, line, COLORS, alertIcon } from '../icons.js';
 import { button, spinner, copyButton, toast, dialog } from '../ui.js';
 import { reduced } from '../gfx.js';
 import { didWhat } from './caught.js';
+import { PC } from '../os.js';
 
 const NUM = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 const WHERE = { memory: 'Found in its memory', file: 'Found in a file it wrote', 'memory+file': 'Found in its memory and in a file', connection: 'It connected here' };
@@ -119,8 +120,8 @@ export function createReport(app) {
     const state = r.dataLeft; let sends = r.sends.slice().sort((x, y) => (y.after - x.after) || (y.bytes - x.bytes));
     if (!state && !sends.length) return null;
     const more = Math.max(0, sends.length - 3); sends = sends.slice(0, 3);
-    const says = state === 'nothing' ? h('div.fl-say.good', line('check'), h('div', h('b', 'Nothing left this PC once it had your data.'), sends.length ? h('p', 'What it sent earlier is below.') : null))
-      : state === 'cannot-tell' ? h('div.fl-say.warn', line('ask'), h('div', h('b', "ABA can't tell what left this PC."), r.dataLeftWhy.map(t => h('p', t))))
+    const says = state === 'nothing' ? h('div.fl-say.good', line('check'), h('div', h('b', PC('Nothing left this PC once it had your data.')), sends.length ? h('p', 'What it sent earlier is below.') : null))
+      : state === 'cannot-tell' ? h('div.fl-say.warn', line('ask'), h('div', h('b', PC("ABA can't tell what left this PC.")), r.dataLeftWhy.map(t => h('p', t))))
         : state === 'sent' ? null : null;
     const legend = h('div.legend', sends.some(x => x.after) ? h('span', h('i.lg.r'), 'Got out, after it had your data') : null, sends.some(x => !x.after) ? h('span', h('i.lg.a'), 'Sent before it touched anything of yours') : null);
     let diagram = null;
@@ -135,7 +136,7 @@ export function createReport(app) {
       flowBox = diagram; flowData = sends;
     } else { flowBox = null; flowData = null; }
     // "3 sends blocked / 194 KB never left" isn't known yet (absent: blockedSends)
-    return panel('r-flow', 'What left your PC', sends.length ? legend : null, says, diagram, more ? h('p.fine', `${plural(more, 'more destination')} in the text at the end.`) : null);
+    return panel('r-flow', PC('What left your PC'), sends.length ? legend : null, says, diagram, more ? h('p.fine', `${plural(more, 'more destination')} in the text at the end.`) : null);
   }
   // The ribbons are measured once the panel has a size.
   function drawFlow() {
@@ -209,7 +210,7 @@ export function createReport(app) {
   function seen(r) {
     const kids = [];
     if (r.watched.length) kids.push(h('div.r-watch', r.watched.map(w => h('div', { class: w.state }, line(w.state === 'watched' ? 'check' : w.state === 'absent' ? 'min' : 'ask'),
-      h('span', h('b', cap(w.name)), h('small', w.state === 'watched' ? 'watched' : w.state === 'absent' ? 'not on this PC' : 'not seen' + (w.why ? ': ' + w.why : '')))))));
+      h('span', h('b', cap(w.name)), h('small', w.state === 'watched' ? 'watched' : w.state === 'absent' ? PC('not on this PC') : 'not seen' + (w.why ? ': ' + w.why : '')))))));
     if (r.notes.length) kids.push(h('h4', "What couldn't be looked at"), list(r.notes));
     if (r.left.length) kids.push(h('h4', 'What would start it again'), list(r.left, 'bad'));
     if (r.openFiles.length) kids.push(h('h4', 'Files it has open'), list(r.openFiles.slice(0, 5).map(f => baseName(f.path) + (f.what ? ` (${f.what})` : '')), 'mono'));
