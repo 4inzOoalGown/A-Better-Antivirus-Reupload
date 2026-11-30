@@ -105,6 +105,11 @@ func FromAlert(a *alerts.Alert) Message {
 		if o := a.Process.Origin; o != nil {
 			fmt.Fprintln(&b, o.Line(a.Process.Image))
 		}
+		if h := a.Process.Hosted; h != nil {
+			// One short line: the file's name, never a folder (a bait's
+			// path says where ABA hides them), nothing it can hide in.
+			fmt.Fprintln(&b, h.Short())
+		}
 	}
 	for _, r := range a.Actions {
 		mark := "✓"

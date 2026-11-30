@@ -1,0 +1,344 @@
+package engine
+
+// What a caught program ran and loaded, looked at once the alert is out:
+// the file a host program (rundll32…) was told to run, the add-ons (DLLs)
+// it had loaded, who signed the programs that started it. Everything here
+// names files the caught program chose (its command line, what it mapped,
+// the folder it ran in), so it's looked at with package safefile (no
+// links, no other computers, no waiting on its oplocks, baits recognised by
+// the file itself) and every step is bounded in time: a call that hangs is
+// abandoned, never waited for. Nothing here runs before the alert is
+// saved, shown and the program held.
+
+import (
+	"runtime"
+	"time"
+
+	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
+	"github.com/vulnix0x4/a-better-antivirus/internal/autopsy"
+	"github.com/vulnix0x4/a-better-antivirus/internal/classify"
+	"github.com/vulnix0x4/a-better-antivirus/internal/hosted"
+	"github.com/vulnix0x4/a-better-antivirus/internal/origin"
+	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
+	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
+	"github.com/vulnix0x4/a-better-antivirus/internal/safefile"
+)
+
+const (
+	// maxPayload: a bigger file isn't fingerprinted (DLLs and scripts are
+	// far smaller; a padded one says so).
+	maxPayload  = 64 << 20
+	detailsWait = 10 * time.Second // all of it
+	stepWait    = 3 * time.Second  // one file
+	maxChecks   = 64               // files looked at for the add-on list
+)
+
+// toHosted is t as an alert keeps it.
+func toHosted(t *hosted.Target) *alerts.Hosted {
+	return &alerts.Hosted{Kind: t.Kind, Path: t.Path, Entry: t.Entry, Via: t.Via, Code: t.Code, CLSID: t.CLSID,
+		Remote: t.Remote, Missing: t.Missing, Unchecked: t.Unchecked, Skip: t.Skip}
+}
+
+// within runs fn, giving up on it after d (it's left to finish on its own:
+// a stuck system call can't be taken back). ok is false when it gave up.
+func within(d time.Duration, fn func()) (ok bool) {
+	done := make(chan struct{})
+	go func() {
+		defer func() {
+			recover()
+			close(done)
+		}()
+		fn()
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(d):
+		return false
+	}
+}
+
+// withinValue runs fn and returns what it returns, giving up after d (ok
+// false, the zero value): the result comes back through a channel, so a
+// call that's given up on can't write anything anyone reads.
+func withinValue[T any](d time.Duration, fn func() T) (v T, ok bool) {
+	ch := make(chan T, 1)
+	go func() {
+		defer func() { recover() }()
+		ch <- fn()
+	}()
+	select {
+	case v = <-ch:
+		return v, true
+	case <-time.After(d):
+		return v, false
+	}
+}
+
+// found is what afterAlert found, to put on the alert.
+type found struct {
+	hosted  *alerts.Hosted
+	parents []procinfo.Parent
+	modules []alerts.Module
+	more    int
+	listed  bool           // modules were looked for
+	origin  *origin.Origin // the download mark of the script it ran
+	// incomplete: the list of what it had loaded couldn't be finished
+	// (see procinfo.Modules).
+	incomplete bool
+}
+
+// afterAlert looks at what a's program ran and (while it's frozen) had
+// loaded, and puts it on a. Reports whether it added anything. At most
+// detailsWait.
+func (e *Engine) afterAlert(a *alerts.Alert, c autopsy.Case) bool {
+	e.mu.Lock()
+	cls := e.classifier
+	if a.Process == nil || cls == nil {
+		e.mu.Unlock()
+		return false
+	}
+	p := *a.Process
+	p.Parents = append([]procinfo.Parent(nil), p.Parents...)
+	if p.Hosted != nil {
+		h := *p.Hosted
+		p.Hosted = &h
+	}
+	e.mu.Unlock()
+
+	frozen := hasPID(c.Frozen, c.PID)
+	deadline := time.Now().Add(e.detailsWait)
+	res := make(chan found, 1)
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				e.Ops.Logf("PANIC looking at what %s ran: %v", a.ID, r)
+				res <- found{}
+			}
+		}()
+		res <- e.look(cls, &p, c, frozen, deadline)
+	}()
+	var f found
+	select {
+	case f = <-res:
+	case <-time.After(e.detailsWait + time.Second):
+		e.Ops.Logf("alert %s: looking at what it ran and loaded took too long; left out", a.ID)
+		return false
+	}
+	if f.hosted == nil && f.parents == nil && !f.listed && f.origin == nil {
+		return false
+	}
+	// A new copy of the program's details, not a change to the one others
+	// may have copied the alert with (see autopsy).
+	e.mu.Lock()
+	np := *a.Process
+	if f.hosted != nil {
+		np.Hosted = f.hosted
+	}
+	if f.parents != nil {
+		np.Parents = f.parents
+	}
+	if f.listed {
+		np.Modules, np.ModulesMore, np.ModulesIncomplete = f.modules, f.more, f.incomplete
+	}
+	if f.origin != nil {
+		np.Origin = f.origin // the script's mark first, as before the alert it used to be
+	}
+	a.Process = &np
+	e.mu.Unlock()
+	return true
+}
+
+// look does afterAlert's looking, on p (a copy).
+func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Case, frozen bool, deadline time.Time) found {
+	var f found
+	baits := e.baitIDs()
+	bait := func(id string) string { return baits[id] }
+	examine := func(path string) (safefile.Facts, bool) {
+		d := e.stepWait
+		if left := time.Until(deadline); left < d {
+			d = left
+		}
+		if d <= 0 {
+			return safefile.Facts{}, false
+		}
+		return withinValue(d, func() safefile.Facts {
+			return e.Ops.Examine(path, safefile.Options{MaxHash: maxPayload, Deadline: time.Now().Add(d), Bait: bait})
+		})
+	}
+
+	// What it ran.
+	if h := p.Hosted; h != nil && !h.Remote && h.Kind != hosted.KindURL && h.Kind != hosted.KindCode {
+		nh := h
+		if t, ok := withinValue(e.stepWait, func() *hosted.Target { return e.Ops.Resolve(p.Image, p.CommandLine, h.Cwd, h.UserSID) }); ok && t != nil {
+			nh = toHosted(t)
+			nh.Cwd, nh.UserSID = h.Cwd, h.UserSID
+		} else {
+			hc := *h
+			nh = &hc
+			if !hosted.Absolute(nh.Path) {
+				// A bare name ("helper.dll") that couldn't be looked for in
+				// time: it isn't a place, so nothing more can be said.
+				nh.Skip = safefile.SkipSlow
+			}
+		}
+		nh.Unchecked = false
+		if nh.Path != "" && !nh.Remote && nh.Skip == "" && (!nh.Missing || hosted.Absolute(nh.Path)) {
+			// (A file the search didn't find is looked at once more: "not
+			// there" and "reached through a link" are different answers.)
+			nh.Missing = false
+			facts, ok := examine(nh.Path)
+			switch {
+			case !ok:
+				nh.Skip = safefile.SkipSlow
+			case facts.Bait != "":
+				nh.Bait = facts.Bait
+			case facts.Missing:
+				nh.Missing = true
+			case facts.Skip != "" && facts.SHA256 == "" && facts.Signature == nil:
+				nh.Skip = facts.Skip
+				nh.Remote = facts.Skip == safefile.SkipRemote
+			default:
+				nh.SHA256, nh.Signature = facts.SHA256, facts.Signature
+				// Its download mark, read through the very handle the look
+				// opened (never by name).
+				nh.Origin = origin.FromZone(nh.Path, facts.Zone)
+				nh.Skip = facts.Skip
+			}
+		}
+		f.hosted = nh
+	}
+
+	// The download mark of the script a runtime ran (python.exe x.py),
+	// named by its command line: looked at like the payload.
+	if s := droppedScript(p); s != "" {
+		if f.hosted != nil && paths.Same(f.hosted.Path, s) {
+			f.origin = f.hosted.Origin
+		} else if facts, ok := examine(s); ok && facts.Bait == "" {
+			f.origin = origin.FromZone(s, facts.Zone) // (read through the look's own handle)
+		}
+	}
+
+	// Who signed what started it.
+	var parents []procinfo.Parent
+	for i, par := range p.Parents {
+		if i == 0 {
+			parents = append([]procinfo.Parent(nil), p.Parents...)
+		}
+		if par.Exited || par.Image == "" {
+			continue
+		}
+		if facts, ok := examine(par.Image); ok && facts.Signature != nil && facts.Signature.Valid {
+			parents[i].Signer = facts.Signature.Signer
+		}
+	}
+	f.parents = parents
+
+	// What it had loaded: only while it's frozen (nothing can load or
+	// unload meanwhile).
+	// (Windows only: elsewhere nothing lists them yet, and an empty list
+	// isn't an unfinished one.)
+	if frozen && runtime.GOOS == "windows" {
+		type listing struct {
+			files    []string
+			complete bool
+		}
+		got, ok := withinValue(e.stepWait, func() listing {
+			files, complete := e.Ops.Modules(c.PID)
+			return listing{files, complete}
+		})
+		files, complete := got.files, got.complete && ok
+		if ok {
+			skip, own := "", ""
+			if f.hosted != nil {
+				skip = f.hosted.Path
+			}
+			if p.Signature.Valid {
+				own = p.Signature.Signer
+			}
+			f.modules, f.more = e.modules(cls, files, c.Image, skip, own, examine)
+		}
+		f.listed, f.incomplete = true, !complete
+	}
+	return f
+}
+
+// modules are the add-ons in files (what's mapped into the program) that
+// aren't the system's own: outside Windows' own folders and not signed by
+// Microsoft (or by own, the program's own maker: Chrome's own DLLs say
+// nothing). Unsigned ones first, at most alerts.MaxModules; more counts the
+// ones left out (or not looked at once the time ran out). The program's
+// own file and skip (the payload, listed on its own) aren't in it.
+func (e *Engine) modules(cls *classify.Classifier, files []string, image, skip, own string,
+	examine func(string) (safefile.Facts, bool)) (list []alerts.Module, more int) {
+	var unsigned, signed []alerts.Module
+	checked := 0
+	for _, f := range files {
+		if f == "" || paths.Same(f, image) || (skip != "" && paths.Same(f, skip)) || cls.SystemModule(f) {
+			continue
+		}
+		if checked >= maxChecks {
+			more++
+			continue
+		}
+		checked++
+		facts, ok := examine(f)
+		m := alerts.Module{Path: f, SHA256: facts.SHA256}
+		switch {
+		case !ok:
+			m.Skip = safefile.SkipSlow
+		case facts.Bait != "":
+			m.Skip = "that's one of ABA's baits"
+		case facts.Signature != nil:
+			m.Signature = *facts.Signature
+			if classify.OSVendorSigned(m.Signature) || (own != "" && m.Signature.Valid && m.Signature.Signer == own) {
+				continue
+			}
+		case facts.Skip != "":
+			m.Skip = facts.Skip
+		case facts.Missing:
+			m.Skip = "it isn't there now"
+		}
+		if m.Signature.Valid {
+			signed = append(signed, m)
+		} else {
+			unsigned = append(unsigned, m)
+		}
+	}
+	list = append(unsigned, signed...)
+	if len(list) > alerts.MaxModules {
+		more += len(list) - alerts.MaxModules
+		list = list[:alerts.MaxModules]
+	}
+	return list, more
+}
+
+// baitIDs are the baits' file IDs (bait ID by file ID): a file is one of
+// them whatever name it's reached by (a hard link, an old folder name).
+// A bait path that has a link in it gets no ID here (it isn't followed).
+func (e *Engine) baitIDs() map[string]string {
+	e.mu.Lock()
+	byPath := make(map[string]string, len(e.index))
+	for k, id := range e.index {
+		byPath[k] = id
+	}
+	e.mu.Unlock()
+	out := map[string]string{}
+	for p, id := range byPath {
+		if fid, ok := e.Ops.FileID(p); ok { // (no link followed: safefile.ID)
+			out[fid] = id
+		}
+	}
+	return out
+}
+
+// saveCopy saves a as it is now (copied under the lock: see autopsy).
+func (e *Engine) saveCopy(a *alerts.Alert, what string) {
+	e.mu.Lock()
+	cp := *a
+	cp.Baits = append([]alerts.BaitHit(nil), a.Baits...)
+	e.mu.Unlock()
+	if err := e.Ops.SaveAlert(&cp); err != nil {
+		e.Ops.Logf("save alert %s %s: %v", a.ID, what, err)
+	}
+}

@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+**What a caught Windows host program really ran (#78)**
+
+- **When ABA catches rundll32.exe, regsvr32.exe, mshta.exe, wscript/cscript or PowerShell**, the report, the app, the
+  popup, `aba alerts show` and the phone alert now name what it was told to run, not just Windows' own file: "Ran
+  this DLL: C:\…\helper.dll, function Start (not signed)", with the DLL's fingerprint, signature and download mark,
+  like the program's. Worked out from the command line the way Windows would (quotes, `dll,Function`, `#ordinal`,
+  names looked up in Windows' folders and the folder it ran in, `Control_RunDLL x.cpl`, `-sta {CLSID}`,
+  `regsvr32 /i:`, `-File`, `-EncodedCommand`, `javascript:`, `-localserver`). The alert goes out from the command line
+  alone; the file is looked at afterwards, within a time limit, and never through a link, on another computer, while
+  another program holds it, or when it's one of ABA's baits (recognised by the file, not its name).
+- **The other add-ons (DLLs) it had loaded** that aren't Windows' own or its own maker's, unsigned first (up to 20),
+  named by Windows from what's mapped into it (not the program's own list), listed while it's frozen, after the alert
+  is out; nothing it can do holds up the alert, the freeze or the kill.
+- **The whole chain that started it** ("Started by: explorer.exe → avscanner.exe (pid 812) → rundll32.exe"), and
+  who signed each. When a security company signed the program, what it ran or what started it (by the signer's exact
+  name), the report says so plainly: an antivirus scanning a file can trip a bait this way. ABA trusts nothing for
+  it; you decide. Hidden characters and terminal escapes in any of it are shown as ‹U+…› everywhere.
+- The checklist's VirusTotal step and `aba export-ioc` (new `payload`) use the fingerprint of the DLL or script it
+  ran, not Windows' own rundll32.exe.
+- `aba alerts show <id> --json` now gives the whole alert. The app's read model has `program.payload`,
+  `program.modules`, `program.startChain` and `program.security` (CONTRACT.md), and `program.startSteps` and
+  `program.securityNotes` so the app says them in each of its five languages.
+
 **The app in five languages, a light theme, and accessibility**
 
 - **Español, Português (Brasil), Français, Deutsch** besides English: the app (every screen, the welcome tour,

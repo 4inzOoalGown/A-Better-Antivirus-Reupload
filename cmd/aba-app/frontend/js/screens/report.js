@@ -10,7 +10,7 @@ import { h, s, $, fill, bytes, offset, span, clock, dayTime, baseName, cap, clam
 import { tile, line, COLORS, alertIcon } from '../icons.js';
 import { button, spinner, copyButton, toast, dialog, confirmDialog, words, tick } from '../ui.js';
 import { reduced } from '../gfx.js';
-import { didWhat, eventLabel, gist } from './caught.js';
+import { didWhat, eventLabel, gist, signedBy } from './caught.js';
 import { t, tx, goT, goN, language } from '../i18n.js';
 
 const WHERE = { memory: 'where.memory', file: 'where.file', 'memory+file': 'where.both', connection: 'where.connection' };
@@ -270,12 +270,61 @@ export function createReport(app) {
       ? copyButton(app.bridge, () => a.report.sections.map(x => x.title.toUpperCase() + '\n' + x.lines.join('\n')).join('\n\n'), t('prog.copyAll')) : null;
     // The program's size isn't known yet (absent: programSize)
     return panel('r-prog', t('prog.title'), copyAll, h('dl',
-      row(t('prog.file'), p.path), row(t('prog.signature'), goN(p.signature), p.signed ? '' : 'redt'),
-      row(t('prog.startedBy'), p.startedBy), p.commandLine && p.commandLine.replace(/"/g, '') !== p.path ? row(t('prog.cmd'), p.commandLine, 'mono') : null,
-      row(t('prog.ranAs'), p.user), p.origin && p.origin.line ? h('div', h('dt', t('prog.cameFrom')), h('dd.sel', language() !== 'en' && p.origin.line.startsWith('Downloaded from ') ? t('prog.downloadedFrom', { url: p.origin.line.slice(16) }) : goN(p.origin.line), h('small', t('prog.lead')))) : null,
+      row(t('prog.file'), p.path), row(t('prog.signature'), p.signed && p.signer && p.signature === `Signed by ${p.signer}.` ? signedBy(p.signer) : goN(p.signature), p.signed ? '' : 'redt'),
+      payload(p.payload),
+      row(t('prog.startedBy'), p.startSteps && p.startSteps.length ? chain(p.startSteps) : p.startedBy),
+      security(p),
+      modules(p), p.commandLine && p.commandLine.replace(/"/g, '') !== p.path ? row(t('prog.cmd'), p.commandLine, 'mono') : null,
+      row(t('prog.ranAs'), p.user), p.origin && p.origin.line ? h('div', h('dt', t('prog.cameFrom')), h('dd.sel', originWords(p.origin), h('small', t('prog.lead')))) : null,
       row(t('prog.process'), p.exited ? t('prog.ended', { pid: String(p.pid) }) : String(p.pid)),
       sha ? h('div', h('dt', t('prog.fingerprint')), h('dd.mono.sel', sha, copyButton(app.bridge, () => p.sha256, t('ui.copy'), 'sm ghost'))) : null,
       a.baits.length ? row(t('prog.baits', { n: a.baits.length }), a.baits.map(b => goT(b.label)).join(', ')) : null));
+  }
+
+  // Where the browser said a file came from ("Downloaded from …").
+  const originWords = o => language() !== 'en' && o.line.startsWith('Downloaded from ') ? t('prog.downloadedFrom', { url: o.line.slice(16) }) : goN(o.line);
+  // What started it, oldest first: "explorer.exe → ecmds.exe (pid 4410) → rundll32.exe".
+  const chain = steps => steps.map(st => st.ended ? t('prog.chainEnded', { pid: String(st.pid) }) : st.pid ? t('prog.chainPid', { name: st.name, pid: String(st.pid) }) : st.name).join(' → ');
+  // Go's words as a sentence: capitalised, with a full stop (English ones
+  // stay marked as English).
+  const dot = x => /[.!?…]$/.test(x) ? x : x + '.';
+  const sentence = n => { if (typeof n === 'string') return dot(cap(n)); n.textContent = dot(cap(n.textContent)); return n; };
+  // A file's signature as a sentence: "Signed by Contoso Ltd.", "Not signed."
+  const sigSentence = f => f.signed ? (f.signer ? signedBy(f.signer) : t('caught.signed')) : f.signature ? sentence(goN(f.signature)) : '';
+
+  // What a Windows host program (rundll32, regsvr32, mshta, a script host,
+  // PowerShell) was told to run: that, not Windows' own file, is the payload.
+  function payload(pl) {
+    if (!pl) return null;
+    const what = pl.kind === 'code' ? pl.code : pl.path;
+    const sub = [pl.entry ? t('pl.function', { name: pl.entry }) : '', pl.note ? sentence(goN(pl.note)) : sigSentence(pl)].filter(Boolean);
+    const sha = pl.sha256 ? pl.sha256.replace(/(.{4})/g, '$1 ').trim() : '';
+    let copy = null;
+    if (sha) { copy = copyButton(app.bridge, () => pl.sha256, t('ui.copy'), 'sm ghost'); copy.setAttribute('aria-label', t('pl.copySha')); }
+    return [
+      h('div.r-payload', h('dt', t('pl.label', { kind: pl.kind, clsid: pl.clsid || '' })), h('dd', { class: 'sel' + (pl.kind === 'code' ? ' mono' : '') }, what || '',
+        sub.length ? h('small', { class: pl.signed || pl.note ? '' : 'redt' }, sub.flatMap((x, i) => i ? [' ', x] : [x])) : null)),
+      sha ? h('div', h('dt', t('pl.fingerprint')), h('dd.mono.sel', sha, copy)) : null,
+      pl.origin && pl.origin.line ? h('div', h('dt', t('pl.cameFrom')), h('dd.sel', originWords(pl.origin), h('small', t('prog.lead')))) : null];
+  }
+  // When a security company vouches for it, what it ran or what started it:
+  // said plainly, for the person to judge.
+  const SEC = { program: 'sec.program', payload: 'sec.payload', parent: 'sec.parent' };
+  function security(p) {
+    const notes = (p.securityNotes || []).filter(n => SEC[n.of]);
+    let words = null;
+    if (notes.length) words = [...notes.map(n => t(SEC[n.of], { signer: n.signer, vendor: n.vendor, name: n.name || '', noun: n.noun || '' })), t('sec.judge')].join(' ');
+    else if (p.security && p.security.length) words = goN(p.security.join(' '));
+    return words ? h('div.r-secv', h('dt', t('prog.worthKnowing')), h('dd.sel', words)) : null;
+  }
+  // The add-ons (DLLs) it had loaded that aren't Windows' own.
+  function modules(p) {
+    if ((!p.modules || !p.modules.length) && !p.modulesIncomplete) return null;
+    return h('div.r-mods', h('dt', t('prog.modules')), h('dd',
+      h('ul', (p.modules || []).map(m => h('li', h('span.mono.sel', m.path), ' ',
+        h('small', { class: m.signed || m.skip ? '' : 'redt' }, m.skip ? tx('mod.skipped', { why: goN(m.skip) }) : sigSentence(m))))),
+      p.modulesMore ? h('small', t('prog.modulesMore', { n: p.modulesMore })) : null,
+      p.modulesIncomplete ? h('small.redt', t('prog.modulesIncomplete')) : null));
   }
 
   /* ---- evidence, what ABA did, what it could see ---- */

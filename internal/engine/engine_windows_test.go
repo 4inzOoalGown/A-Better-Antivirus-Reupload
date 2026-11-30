@@ -12,36 +12,46 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/detect"
 	"github.com/vulnix0x4/a-better-antivirus/internal/evtlog"
+	"github.com/vulnix0x4/a-better-antivirus/internal/hosted"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
+	"github.com/vulnix0x4/a-better-antivirus/internal/safefile"
 )
 
 type fakeOps struct {
-	mu        sync.Mutex
-	sigs      map[string]provenance.Result
-	suspended []uint32
-	resumed   []uint32
-	killed    []uint32
-	blocked   []string
-	isolated  int
-	saved     map[string]*alerts.Alert
-	desktop   []string
-	phone     []string
-	retired   []string
-	state     *config.State
-	test      *TestRequest
-	images    map[uint32]string
-	hashes    map[string]string
-	cmdlines  map[uint32]string
-	injected  map[uint32]string
-	elevated  map[uint32]bool
-	gone      map[uint32]bool // exited: no session, no create time
-	slowSig   time.Duration   // Verify takes this long (signature checks can be slow)
-	held      []uint32
-	parents   map[uint32][]procinfo.Ancestor
-	siblings  map[uint32][]procinfo.Ancestor // what an exited parent started around a process
-	running   map[string][]uint32            // image -> pids running it
-	sideDLL   map[uint32]string
+	mu      sync.Mutex
+	sigs    map[string]provenance.Result
+	modules []string
+	// modulesIncomplete: Modules says its list isn't complete; fileIDs:
+	// FileID's answers.
+	modulesIncomplete bool
+	fileIDs           map[string]string
+	forensics         func(pid uint32, p *alerts.Process)
+	resolve           func(image, cmdline, cwd, sid string) *hosted.Target
+	examine           func(path string, o safefile.Options) safefile.Facts
+	suspended         []uint32
+	resumed           []uint32
+	killed            []uint32
+	blocked           []string
+	isolated          int
+	saved             map[string]*alerts.Alert
+	desktop           []string
+	phone             []string
+	retired           []string
+	state             *config.State
+	test              *TestRequest
+	images            map[uint32]string
+	hashes            map[string]string
+	cmdlines          map[uint32]string
+	injected          map[uint32]string
+	elevated          map[uint32]bool
+	gone              map[uint32]bool // exited: no session, no create time
+	slowSig           time.Duration   // Verify takes this long (signature checks can be slow)
+	held              []uint32
+	parents           map[uint32][]procinfo.Ancestor
+	siblings          map[uint32][]procinfo.Ancestor // what an exited parent started around a process
+	running           map[string][]uint32            // image -> pids running it
+	sideDLL           map[uint32]string
 	// autopsy (if set) is what Autopsy returns; cases and told record the
 	// autopsies asked for and the ones notified.
 	autopsy *alerts.Autopsy
@@ -87,13 +97,49 @@ func (f *fakeOps) SuspendTree(pid uint32) ([]uint32, error) {
 	f.suspended = append(f.suspended, pid)
 	return []uint32{pid, pid + 1}, nil
 }
-func (f *fakeOps) Resume(p []uint32)                      { f.resumed = append(f.resumed, p...) }
-func (f *fakeOps) KillTree(pid uint32) error              { f.killed = append(f.killed, pid); return nil }
-func (f *fakeOps) Forensics(uint32, *alerts.Process)      {}
-func (f *fakeOps) BlockProgram(p string) error            { f.blocked = append(f.blocked, p); return nil }
-func (f *fakeOps) Isolate() error                         { f.isolated++; return nil }
-func (f *fakeOps) DisableAdapters() ([]string, error)     { return []string{"Wi-Fi"}, nil }
-func (f *fakeOps) SaveAlert(a *alerts.Alert) error        { f.saved[a.ID] = a; return nil }
+func (f *fakeOps) Resume(p []uint32) { f.resumed = append(f.resumed, p...) }
+func (f *fakeOps) KillTree(pid uint32) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.killed = append(f.killed, pid)
+	return nil
+}
+func (f *fakeOps) Forensics(pid uint32, p *alerts.Process) {
+	if f.forensics != nil {
+		f.forensics(pid, p)
+	}
+}
+func (f *fakeOps) Modules(uint32) ([]string, bool) { return f.modules, !f.modulesIncomplete }
+func (f *fakeOps) FileID(p string) (string, bool) {
+	if id, ok := f.fileIDs[p]; ok {
+		return id, true
+	}
+	return "", false
+}
+func (f *fakeOps) Resolve(image, cmdline, cwd, sid string) *hosted.Target {
+	if f.resolve != nil {
+		return f.resolve(image, cmdline, cwd, sid)
+	}
+	return nil
+}
+func (f *fakeOps) Examine(p string, o safefile.Options) safefile.Facts {
+	if f.examine != nil {
+		return f.examine(p, o)
+	}
+	f.mu.Lock()
+	sig, h := f.sigs[p], f.hashes[p]
+	f.mu.Unlock()
+	return safefile.Facts{SHA256: h, Signature: &sig}
+}
+func (f *fakeOps) BlockProgram(p string) error        { f.blocked = append(f.blocked, p); return nil }
+func (f *fakeOps) Isolate() error                     { f.isolated++; return nil }
+func (f *fakeOps) DisableAdapters() ([]string, error) { return []string{"Wi-Fi"}, nil }
+func (f *fakeOps) SaveAlert(a *alerts.Alert) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.saved[a.ID] = a
+	return nil
+}
 func (f *fakeOps) NotifyDesktop(a *alerts.Alert)          { f.desktop = append(f.desktop, a.ID) }
 func (f *fakeOps) NotifyPhone(a *alerts.Alert)            { f.phone = append(f.phone, a.ID) }
 func (f *fakeOps) RetireDecoy(id, why string)             { f.retired = append(f.retired, id) }

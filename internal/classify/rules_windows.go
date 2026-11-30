@@ -306,3 +306,20 @@ func SweepTrustable(image string) bool { return false }
 
 // systemFileManagers: see FileManager.
 var systemFileManagers = []string{`%SystemRoot%\explorer.exe`}
+
+// SystemModule reports whether a DLL loaded in a program is Windows' own,
+// from where it is alone: directly in System32 or SysWOW64, or in the side-
+// by-side store or the .NET Framework's folders, which only Windows' own
+// installer can change. (Not anywhere in the Windows folder: a few of its
+// subfolders can be written without admin rights, even under System32.)
+// Anything else is judged by its signature.
+func (c *Classifier) SystemModule(path string) bool {
+	w := c.Env.WinDir
+	if w == "" || path == "" {
+		return false
+	}
+	dir := filepath.Dir(path)
+	return paths.Same(dir, filepath.Join(w, "System32")) || paths.Same(dir, filepath.Join(w, "SysWOW64")) ||
+		paths.Under(path, filepath.Join(w, "WinSxS")) || paths.Under(path, filepath.Join(w, "Microsoft.NET")) ||
+		paths.Under(path, filepath.Join(w, "assembly"))
+}

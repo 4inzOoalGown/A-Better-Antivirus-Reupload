@@ -22,7 +22,10 @@ type IOC struct {
 	Detected  time.Time `json:"detected"`
 	Kind      string    `json:"kind"` // stealer | clipper | miner
 	File      *IOCFile  `json:"file,omitempty"`
-	Sending   []IOCAddr `json:"sendingTo,omitempty"`
+	// Payload is the DLL or script a Windows host program (rundll32,
+	// regsvr32…) ran, when File is that host program.
+	Payload *IOCFile  `json:"payload,omitempty"`
+	Sending []IOCAddr `json:"sendingTo,omitempty"`
 	// AttackerWallet is the address a clipper swapped in for yours: where
 	// it wanted your money sent. For a miner, the wallet it mines for.
 	AttackerWallet string `json:"attackerWallet,omitempty"`
@@ -70,6 +73,15 @@ func MakeIOC(a *alerts.Alert, home string) IOC {
 			f.VirusTotal = "https://www.virustotal.com/gui/file/" + p.SHA256
 		}
 		out.File = f
+		// What a Windows host program (rundll32…) ran: its own file is
+		// Windows', so this is the fingerprint worth sharing.
+		if h := p.Hosted; h.File() && h.SHA256 != "" {
+			pf := &IOCFile{SHA256: h.SHA256, Name: filepath.Base(h.Path), Path: redactHome(h.Path, home), VirusTotal: "https://www.virustotal.com/gui/file/" + h.SHA256}
+			if h.Signature != nil && h.Signature.Valid {
+				pf.Signed, pf.Signer = true, h.Signature.Signer
+			}
+			out.Payload = pf
+		}
 	}
 	if ap := a.Autopsy; ap != nil {
 		out.AttackerWallet = ap.AttackerWallet
