@@ -22,7 +22,6 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/classify"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
-	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 )
 
 // Rule returns the ignore rule for trusting the program in alert a. When the
@@ -80,10 +79,12 @@ func Rule(a *alerts.Alert) (rule config.IgnoreRule, why string) {
 	case p.Signature.Valid:
 		rule.Path, rule.Signer = classify.GeneralizePath(p.Image), p.Signature.Signer
 	default:
+		// Its fingerprint as the service read it, the safe way, a moment
+		// after the alert. Never read here: the popup and the app call
+		// this, and the program's file is its own choice (it could hold
+		// it, or pad it to gigabytes). None yet (or none at all): it can
+		// be let go once, not trusted for good.
 		hash := p.SHA256
-		if hash == "" {
-			hash, _ = procinfo.FileSHA256(p.Image)
-		}
 		if hash == "" {
 			return config.IgnoreRule{}, "ABA couldn't fingerprint " + exe + " (" + fingerprintWhy + ")"
 		}
