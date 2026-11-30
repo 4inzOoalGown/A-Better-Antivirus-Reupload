@@ -52,7 +52,12 @@ func holders(targets []uint32, mask uint32, skipSelf bool) ([]Holder, error) {
 	if len(mine) == 0 {
 		return nil, errors.New("none of the processes could be opened")
 	}
-	all, err := systemHandles(nil)
+	// Only ABA's own handles (to find the processes' objects) and handles
+	// with the rights asked about are kept: the whole table is hundreds of
+	// thousands of entries.
+	all, err := systemHandles(func(e *handleEntry) bool {
+		return uint32(e.UniqueProcessID) == self || e.GrantedAccess&mask != 0
+	})
 	if err != nil {
 		return nil, err
 	}

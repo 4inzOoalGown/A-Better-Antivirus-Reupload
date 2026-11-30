@@ -1370,7 +1370,7 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	var injRoot injector
 	if host != nil && v.KeepRunning && !test && canTouch {
 		var cutOff []string
-		spare := e.spareForInjector(*host, oa.PID, frozen)
+		spare := e.spareForInjector(*host, oa.PID, &frozen)
 		for _, in := range e.injectors(cls, *host, oa.PID) {
 			name := fmt.Sprintf("%s (pid %d)", filepath.Base(in.image), in.pid)
 			switch {
@@ -1387,10 +1387,25 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 			case e.Ops.CreateTime(in.pid) != in.ct:
 				continue // exited since, or its PID was reused
 			}
-			more := e.Ops.SuspendTreeSparing(in.pid, spare)
-			if len(more) == 0 {
-				a.Verdict.Reasons = append(a.Verdict.Reasons, in.image+" holds a handle that can write into this "+alerts.BrowserName(image)+"'s memory and start threads in it, so it's most likely what put its code there, but ABA couldn't freeze it")
+			if id := e.frozenBy(in.pid, in.ct); id != "" {
+				a.Verdict.Reasons = append(a.Verdict.Reasons, in.image+" holds a handle that can write into this "+alerts.BrowserName(image)+"'s memory and start threads in it, so it's what put its code there: already frozen by alert "+alerts.ShortID(id))
 				continue
+			}
+			root, also := in.pid, ""
+			if c := in.copy; c != nil && c.inst != nil {
+				// A second copy of the browser a stealer runs its code in:
+				// all of that copy, and what started it unless that's one of
+				// Windows' own, ABA, or beyond reach.
+				root = c.inst.Main
+				if c.starter == starterUntrusted || c.starter == starterWarn {
+					if e.Ops.CreateTime(c.inst.Starter) == c.inst.StarterCreate && e.touchable(c.inst.Starter, c.inst.StarterImage) && !e.Ops.IsSelf(c.inst.StarterImage) && e.frozenBy(c.inst.Starter, c.inst.StarterCreate) == "" {
+						root, also = c.inst.Starter, c.inst.StarterImage
+					}
+				}
+			}
+			more := e.Ops.SuspendTreeSparing(root, spare)
+			if !hasPID(more, in.pid) && !hasPID(frozen, in.pid) && root != in.pid {
+				more = append(more, e.Ops.SuspendTreeSparing(in.pid, spare)...)
 			}
 			if len(injFrozen) == 0 {
 				injRoot = in
@@ -1403,6 +1418,13 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 				why = ": " + in.why
 			}
 			a.Verdict.Reasons = append(a.Verdict.Reasons, in.image+" holds a handle that can write into this "+alerts.BrowserName(image)+"'s memory and start threads in it, so it's what put its code there"+why)
+			if also != "" {
+				injectedBy = append(injectedBy, fmt.Sprintf("%s (pid %d), which started it", filepath.Base(also), in.copy.inst.Starter))
+				if config.Has(acts, config.ActionBlockProgram) && cls.UserWritable(also) && !e.Ops.Verify(also).Valid && e.Ops.BlockProgram(also) == nil {
+					alsoBlocked = append(alsoBlocked, also)
+					cutOff = append(cutOff, also)
+				}
+			}
 			// Its file loses its internet only where a program like it could
 			// have been put by the stealer (unsigned, in your folders): never
 			// cmd.exe, PowerShell or anything else of Windows' or signed, for
@@ -1435,6 +1457,17 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	if stopHost {
 		// "Possible stealer: a Chrome started suspended by ghost.exe opened your bait"
 		a.Title = strings.Replace(a.Title, " inside "+alerts.BrowserName(image)+": a copy of it", ": "+host.which(), 1)
+		// Frozen only because of what started it, and it had a window on
+		// your screen: maybe your own window (a shortcut to a script), so
+		// say plainly why it froze and how to get it back.
+		if len(frozen) > 0 && !test && host.starter == starterUntrusted && !host.inst.CreatedSuspended && len(host.inst.Hidden) == 0 {
+			if vis, known := e.Ops.VisibleWindow(host.inst.PIDs); known && vis {
+				line := "Your " + alerts.BrowserName(image) + " window froze because " + e.starterWords(host) + " started it, and then it opened ABA's fake profile. Resume gives it back."
+				a.Verdict.OnScreen = true
+				a.Verdict.Reasons = append([]string{line}, a.Verdict.Reasons...)
+				a.Summary = line + " " + a.Summary
+			}
+		}
 	}
 	if v.DecoyOwner {
 		a.Kind = alerts.KindDecoyRetired
@@ -1849,6 +1882,20 @@ func (e *Engine) partOfIt(cls *classify.Classifier, pid uint32, image string) bo
 
 // isFrozen reports whether pid is already on record as frozen (freezing it
 // again would stack a second suspension).
+// frozenBy is the alert a process is on record as frozen for ("" if none).
+func (e *Engine) frozenBy(pid uint32, createTime int64) string {
+	id := ""
+	e.Ops.UpdateState(func(st *config.State) error {
+		for _, f := range st.Frozen {
+			if f.PID == pid && f.CreateTime == createTime {
+				id = f.AlertID
+			}
+		}
+		return errReadOnly
+	})
+	return id
+}
+
 func (e *Engine) isFrozen(pid uint32, createTime int64) bool {
 	found := false
 	e.Ops.UpdateState(func(st *config.State) error {

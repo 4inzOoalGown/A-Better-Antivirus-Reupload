@@ -147,7 +147,7 @@ func Kill(alertID string) (*Report, error) {
 	stillCut := false
 	err = config.UpdateState(func(st *config.State) error {
 		for _, b := range st.Blocked {
-			stillCut = stillCut || b.AlertID == a.ID
+			stillCut = stillCut || (b.AlertID == a.ID && a.Process != nil && strings.EqualFold(b.Path, a.Process.Image))
 		}
 		var keep []config.FrozenProcess
 		for _, f := range st.Frozen {
@@ -220,7 +220,6 @@ func Preserve(a *alerts.Alert, rep *Report) {
 	if err != nil {
 		return
 	}
-	c.NoBaitReads = true // (this is the CLI, not the service: see Case.NoBaitReads)
 	ap := autopsy.Run(c, autopsy.SystemHooks(cfg == nil || !cfg.NoMemoryImage))
 	alerts.Update(a.ID, func(x *alerts.Alert) {
 		if x.Autopsy == nil || x.Autopsy.Finished.IsZero() {

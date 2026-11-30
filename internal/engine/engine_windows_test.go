@@ -60,6 +60,7 @@ type fakeOps struct {
 	// holders: who holds a handle that could put code into each process
 	holders  map[uint32][]procinfo.Holder
 	children map[uint32][]uint32 // pid -> the processes it started (SuspendTreeSparing)
+	session0 map[uint32]bool     // runs in no person's session (a service, a SYSTEM task)
 	logf     func(format string, a ...any)
 }
 
@@ -102,7 +103,7 @@ func (f *fakeOps) NotifyPhone(a *alerts.Alert)            { f.phone = append(f.p
 func (f *fakeOps) RetireDecoy(id, why string)             { f.retired = append(f.retired, id) }
 func (f *fakeOps) PendingTest() *TestRequest              { return f.test }
 func (f *fakeOps) ClearTest()                             { f.test = nil }
-func (f *fakeOps) UserSession(pid uint32) bool            { return !f.gone[pid] }
+func (f *fakeOps) UserSession(pid uint32) bool            { return !f.gone[pid] && !f.session0[pid] }
 func (f *fakeOps) Elevated(pid uint32) bool               { return pid == 777 || f.elevated[pid] }
 func (f *fakeOps) Hash(img string) string                 { return f.hashes[img] }
 func (f *fakeOps) CommandLine(pid uint32) string          { return f.cmdlines[pid] }

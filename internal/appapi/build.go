@@ -561,6 +561,7 @@ func (s *Source) Alert(a *alerts.Alert) *Alert {
 		}
 	}
 	out.CutOff = blockedFor(st, a.ID)
+	out.KeptRunning, out.Injectors = a.Verdict.KeepRunning, alerts.InjectorNames(a)
 	if undo.Offer(a) {
 		us := s.undoStatus()
 		u := &AlertUndo{Ransomware: undo.Ransomware(a), Supported: us.Supported, On: us.On}
@@ -846,7 +847,13 @@ func timeline(a *alerts.Alert, r *Report, baitAt time.Time, off func(time.Time) 
 	add(TimelineEvent{At: baitAt, Kind: "bait", Label: "Opened " + what})
 	if r.FrozenAt != nil {
 		label := "Frozen"
-		if !a.Did(config.ActionFreeze) {
+		if a.Verdict.KeepRunning {
+			// The browser you're using is never frozen.
+			label = "Kept running, its internet cut"
+			if inj := alerts.InjectorNames(a); len(inj) > 0 {
+				label += "; froze " + strings.Join(inj, ", ")
+			}
+		} else if !a.Did(config.ActionFreeze) {
 			label = "Cut off"
 			if a.Did(config.ActionKill) {
 				label = "Killed"
