@@ -275,7 +275,11 @@ func checkUndo(cfg *config.Config, st *config.State, add func(l Level, name, det
 	case !us.Supported:
 		return
 	case !us.On && us.Copies > 0:
-		add(Note, "Ransomware undo", fmt.Sprintf("off; ABA's %d copies are left to age out", us.Copies), "aba undo on")
+		left := fmt.Sprintf("off; ABA's %d copies are left to age out", us.Copies)
+		if us.Copies == 1 {
+			left = "off; ABA's copy is left to age out"
+		}
+		add(Note, "Ransomware undo", left, "aba undo on")
 	case !us.On:
 		add(Note, "Ransomware undo", "off", "aba undo on")
 	case undo.ServiceProblem() != "":

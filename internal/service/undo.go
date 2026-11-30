@@ -143,8 +143,17 @@ func (s *server) undoNoticeOff(cfg *config.Config) {
 	}
 	n := len(undo.Copies())
 	keep := undo.PolicyOf(cfg.Undo).Keep
-	summary := fmt.Sprintf("ABA takes no new copies of your disk. Its %d cop%s stay until they're %d days old, so files can still be put back meanwhile. "+
-		"If you didn't turn it off, something else did: turn it back on in Settings › Undo, and check this %s.", n, plural(n), int(keep.Hours()/24), platform.PC)
+	left := fmt.Sprintf("Its %d copies stay until they're %d days old", n, int(keep.Hours()/24))
+	switch n {
+	case 0:
+		left = "It had no copies yet"
+	case 1:
+		left = fmt.Sprintf("Its copy stays until it's %d days old, so files can still be put back meanwhile", int(keep.Hours()/24))
+	default:
+		left += ", so files can still be put back meanwhile"
+	}
+	summary := fmt.Sprintf("ABA takes no new copies of your disk. %s. "+
+		"If you didn't turn it off, something else did: turn it back on in Settings › Undo, and check this %s.", left, platform.PC)
 	s.log.Printf("ransomware undo: turned off; %d copies left to age out", n)
 	s.eng.SystemAlert(alerts.KindTamper, config.TierWarn, "Ransomware undo was turned off", summary, nil)
 }

@@ -313,7 +313,11 @@ func printUndoStatus(s undo.Status) {
 	case !s.On:
 		fmt.Println("Ransomware undo is " + ui.Bad.Render("off") + ".  " + ui.Hint("Turn on:", "aba undo on"))
 		if s.Copies > 0 {
-			fmt.Println(ui.Dim.Render(fmt.Sprintf("ABA's %d copies are left to age out (files can still be put back from them).", s.Copies)))
+			left := fmt.Sprintf("ABA's %d copies are left to age out (files can still be put back from them).", s.Copies)
+			if s.Copies == 1 {
+				left = "ABA's copy is left to age out (files can still be put back from it)."
+			}
+			fmt.Println(ui.Dim.Render(left))
 		}
 		return
 	}
