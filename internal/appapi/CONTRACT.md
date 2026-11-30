@@ -197,7 +197,7 @@ does[] of `alert|freeze|cut|offline`}, `instant`, `recorder`, `clipboard`
 `netshield` (docs/netshield.md): `supported` (`why` when not: hide the tab),
 `on`, `filtering` (lookups go through it now; `problem` says why not),
 `pausedUntil`, `names` (sites the lists that are on block), `lists[]` {id
-(for `netshield-list`), label, says, caveat, on, recommended, names (0: not
+(for `netshield-list`), label, says, caveat, warn (a few words for next to its switch: the DNS bypass list's "can stop VPN apps"), on, recommended, names (0: not
 downloaded), updated, problem (the last download was refused or failed: the
 copy in use stays), blockedToday}, `allow[]` (sites unblocked), `maxAllow`,
 `today` {blocked, answered, avgMs}, `recent[]` {time, name, listed, category,

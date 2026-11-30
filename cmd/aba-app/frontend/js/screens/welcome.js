@@ -225,7 +225,7 @@ export function createWelcome(app) {
       const words = () => !stage.shield ? 'Stays off.' : stage.lists.size ? `Blocks ${n.lists.filter(l => stage.lists.has(l.id)).map(l => short(l.label).toLowerCase()).join(', ')}.` : 'No list picked: stays off.';
       const say = h('p', words());
       const put = (id, v) => { if (v) stage.lists.add(id); else stage.lists.delete(id); say.textContent = words(); };
-      const items = n.lists.map(l => { const [ic, c] = kindIcon(l.id); const li = h('li', { class: stage.lists.has(l.id) ? 'on' : '', title: l.says }, tile(ic, c, 't-sm'), h('span', short(l.label)),
+      const items = n.lists.map(l => { const [ic, c] = kindIcon(l.id); const li = h('li', { class: stage.lists.has(l.id) ? 'on' : '', title: l.caveat ? l.says + ' ' + l.caveat : l.says }, tile(ic, c, 't-sm'), h('span', short(l.label), l.warn ? h('small.wl-warn', l.warn) : null),
         staged(stage.lists.has(l.id), l.label, v => { put(l.id, v); li.classList.toggle('on', v); })); return li; });
       return {
         body: [kick, h('h2', 'Block bad sites'), intro,
