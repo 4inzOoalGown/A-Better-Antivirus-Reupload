@@ -329,7 +329,8 @@ func TestBurstSpanningTheReadIsTimedFromTheRead(t *testing.T) {
 			t.Errorf("an after-send timed %s, before it opened the data at %s", s.First, readAt)
 		}
 	}
-	if want := "After it opened your data, it sent about 1 KB to discord.com (162.159.135.232:443) at " + clock(readAt); !strings.Contains(strings.Join(a.Summary, " "), want) {
+	// How much of the burst came after isn't known: the whole is named as such.
+	if want := "After it opened your data, it went on sending to discord.com (162.159.135.232:443) past that moment (about 1 KB on that connection in all, since " + clock(readAt.Add(-600*time.Millisecond)) + ")"; !strings.Contains(strings.Join(a.Summary, " "), want) {
 		t.Errorf("summary lacks %q: %q", want, a.Summary)
 	}
 }
