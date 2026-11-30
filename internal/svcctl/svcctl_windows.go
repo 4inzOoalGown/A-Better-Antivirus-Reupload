@@ -295,3 +295,30 @@ func waitFor(want svc.State, timeout time.Duration) error {
 	}
 	return fmt.Errorf("service did not reach the expected state within %v (see %s)", timeout, paths.LogFile())
 }
+
+// Name is how the service is listed: in services.msc and Task Manager's
+// Services tab ("File Access Monitor"), and its key name.
+func Name() string { return paths.ServiceDisplayName + " (" + paths.ServiceName + ")" }
+
+// Program is the program the service is registered to run, as Windows has it
+// (works without admin rights: signed-in users may read the service's
+// settings, see lockedSDDL).
+func Program() (string, error) {
+	h, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+	if err != nil {
+		return "", err
+	}
+	defer windows.CloseServiceHandle(h)
+	name, _ := windows.UTF16PtrFromString(paths.ServiceName)
+	sh, err := windows.OpenService(h, name, windows.SERVICE_QUERY_CONFIG)
+	if err != nil {
+		return "", err
+	}
+	s := &mgr.Service{Name: paths.ServiceName, Handle: sh}
+	defer s.Close()
+	c, err := s.Config()
+	if err != nil {
+		return "", err
+	}
+	return firstArg(c.BinaryPathName), nil
+}
