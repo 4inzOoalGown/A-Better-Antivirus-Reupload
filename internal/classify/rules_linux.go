@@ -771,3 +771,6 @@ func (c *Classifier) byOrigin(image, name string, pid uint32, sig *provenance.Re
 func (c *Classifier) sweepsAllowed(image string, pid uint32) bool {
 	return image != "" && trace(image, pid).sweeps
 }
+
+// systemFileManagers: see FileManager.
+var systemFileManagers = []string{"/usr/bin/nautilus", "/usr/bin/nemo", "/usr/bin/caja", "/usr/bin/dolphin", "/usr/bin/thunar", "/usr/bin/pcmanfm", "/usr/bin/pcmanfm-qt"}

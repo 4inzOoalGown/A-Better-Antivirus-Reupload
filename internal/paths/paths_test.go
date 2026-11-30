@@ -50,3 +50,14 @@ func TestWinName(t *testing.T) {
 		}
 	}
 }
+
+func TestInRecycleBin(t *testing.T) {
+	for p, want := range map[string]bool{
+		`C:\$Recycle.Bin\S-1-5-21-1\$RABC.txt`: true, `d:\$RECYCLE.BIN\x`: true,
+		`C:\Users\bob\Desktop\x.txt`: false, `C:\Users\$Recycle.Bin\x`: false, `/tmp/x`: false,
+	} {
+		if got := InRecycleBin(p); got != want {
+			t.Errorf("%s: %v", p, got)
+		}
+	}
+}

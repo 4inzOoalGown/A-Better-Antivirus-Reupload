@@ -186,6 +186,9 @@ const
   // rest.
   WebView2Client = 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
   WebView2Bootstrapper = 'https://go.microsoft.com/fwlink/p/?LinkId=2124703';
+  // Where Windows keeps the state of Smart App Control and S mode (see
+  // AppControlCheck).
+  CIPolicyKey = 'SYSTEM\CurrentControlSet\Control\CI\Policy';
 
 var
   // What's on this PC already (worked out once, in InitializeSetup).
@@ -401,6 +404,76 @@ begin
 #endif
 end;
 
+// ---- what Windows lets run ----
+
+// CIPolicy reads one of Windows' code integrity settings (0 if it isn't set).
+function CIPolicy(const Name: String): Cardinal;
+var
+  Root: Integer;
+  Value: Cardinal;
+begin
+  Result := 0;
+  Root := HKLM;
+  if IsWin64 then
+    Root := HKLM64;
+  if RegQueryDWordValue(Root, CIPolicyKey, Name, Value) then
+    Result := Value;
+end;
+
+// AppControlText is what to tell someone whose Windows refused to start one
+// of ABA's programs: Smart App Control (or a company's app policy) blocks
+// programs it doesn't know, and ABA's aren't signed yet.
+function AppControlText: String;
+begin
+  Result :=
+    'Windows blocked ABA''s programs. Smart App Control (Windows Security > App & browser control) only lets programs run ' +
+    'that are signed or that Microsoft already knows, and ABA''s programs aren''t signed yet.' + #13#10#13#10 +
+    'ABA can only run with Smart App Control off. Turning it off is your choice: it can''t be turned back on without ' +
+    'resetting Windows. If this PC is managed by a company or school, its app policy is what blocked ABA: ask them.';
+end;
+
+// AppControlCheck runs before anything else: S mode can't run ABA at all,
+// and Smart App Control will most likely block it. Said plainly, before
+// Setup gets to a confusing failure. /PREVIEWSAC=1 (on) or 2 (evaluating)
+// and /PREVIEWSMODE=1 pretend, in the look-only build.
+function AppControlCheck: Boolean;
+var
+  SacState: Cardinal;
+  SMode: Boolean;
+begin
+  Result := True;
+#ifdef Preview
+  SacState := StrToIntDef(Param('PREVIEWSAC', '0'), 0);
+  SMode := Param('PREVIEWSMODE', '0') = '1';
+#else
+  SacState := CIPolicy('VerifiedAndReputablePolicyState');
+  SMode := CIPolicy('SkuPolicyRequired') = 1;
+#endif
+  Log('Smart App Control: ' + IntToStr(SacState) + ' (0 off, 1 on, 2 evaluating). S mode: ' + YesNo(SMode) + '.');
+  if SMode then begin
+    SuppressibleMsgBox(
+      'This PC runs Windows in S mode, which only runs apps from the Microsoft Store. ABA can''t run on it, so Setup stops here. Nothing was changed.' + #13#10#13#10 +
+      'Leaving S mode is free (Settings > System > Activation), but it can''t be undone.',
+      mbError, MB_OK, IDOK);
+    Log('Stopping: S mode.');
+    Result := False;
+    Exit;
+  end;
+  if SacState = 1 then begin
+    // Asked, not stopped: Windows may know ABA by now. A silent install tries.
+    if SuppressibleMsgBox(
+         'Smart App Control is on, so Windows will most likely block ABA.' + #13#10#13#10 +
+         'It only lets programs run that are signed or that Microsoft already knows, and ABA''s programs aren''t signed yet. ' +
+         'ABA can only run with Smart App Control off (Windows Security > App & browser control). Turning it off is your choice: ' +
+         'it can''t be turned back on without resetting Windows.' + #13#10#13#10 +
+         'Try to install anyway?',
+         mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDYES) <> IDYES then begin
+      Log('Stopping: Smart App Control is on and trying anyway was not chosen.');
+      Result := False;
+    end;
+  end;
+end;
+
 // ---- what is on this PC already ----
 
 function InitializeSetup: Boolean;
@@ -411,9 +484,11 @@ var
   State: String;
 #endif
 begin
-  Result := True;
+  Result := AppControlCheck;
   Existing := False;
   IsUpgrade := False;
+  if not Result then
+    Exit;
 
 #ifdef Preview
   // Look-only build: pretend, as told by /PREVIEWSTATE=fresh|upgrade|repair|newer|unknown.
@@ -691,6 +766,11 @@ begin
     Result := Result + ' --canary-email ' + Param('CANARYEMAIL', '');
   if Param('BAITS', '') <> '' then
     Result := Result + ' --baits ' + Param('BAITS', '');
+  // /USER=: the account to protect, named by whoever runs Setup (IT, an
+  // administrator). Without it: the person signed in where Setup runs, or
+  // whom ABA protects already.
+  if Param('USER', '') <> '' then
+    Result := Result + ' --user "' + Param('USER', '') + '"';
 end;
 
 // CheckParameters refuses anything on Setup's command line that isn't plainly
@@ -729,6 +809,9 @@ begin
   P := Param('BAITS', '');
   if (P <> '') and (not OnlyChars(P, 'abcdefghijklmnopqrstuvwxyz0123456789-,', 2000) or (P[1] = '-')) then
     Result := '/BAITS must be bait names separated by commas (see: aba bait catalog).';
+  P := Param('USER', '');
+  if (P <> '') and (not OnlyChars(P, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ._-@\', 104) or (P[1] = '-')) then
+    Result := '/USER must be an account name on this PC, like alex or PC\alex.';
 end;
 
 // ---- the pages ----
@@ -1329,6 +1412,13 @@ begin
   try
     if not ExecAndLogOutput(Exe, AbaArguments, StageDir, SW_SHOWNORMAL, ewWaitUntilTerminated, Code, @OnAbaOutput) then begin
       Problem := 'Setup couldn''t start ABA''s installer: ' + SysErrorMessage(Code);
+      // Refused by Windows itself: say why in words.
+      if ((Code >= 4550) and (Code <= 4590)) or (Code = 1260) then
+        Problem := Problem + #13#10#13#10 + AppControlText;
+      if (Code = 225) or (Code = 226) then
+        Problem := Problem + #13#10#13#10 + 'Windows Security (or another antivirus) took ABA''s program for a threat and stopped it. ' +
+          'ABA is a tripwire that plants fake passwords and watches who opens them, which some antivirus programs mistake for malware. ' +
+          'If you trust this download (it came from ' + '{#AppURL}' + '), allow it in your antivirus and run Setup again.';
       Exit;
     end;
   except

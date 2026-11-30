@@ -434,8 +434,15 @@ func (s *server) admitAudited(a *detect.Access) bool {
 
 // indexBaitFiles notes each bait file's identity on disk, so a bait opened
 // under another name (a hard link) is still recognised: see baitFor.
+//
+// A bait file that was moved away (to the Recycle Bin, another folder) keeps
+// its identity, and its audit rule: it's still recognised when it's read
+// there, after the bait is put back in its place. Those identities are kept
+// as long as the bait is on record (and in state: FormerFileIDs, so they
+// outlive a restart).
 func (s *server) indexBaitFiles(st *config.State) {
 	ids := map[string]string{}
+	live := map[string]bool{}
 	for _, bs := range st.Baits {
 		if bs.Status == "retired" {
 			continue
@@ -444,14 +451,51 @@ func (s *server) indexBaitFiles(st *config.State) {
 			if !f.Audit {
 				continue
 			}
+			live[strings.ToLower(f.Path)] = true
 			if id, ok := paths.FileID(f.Path); ok {
 				ids[id] = f.Path
 			}
 		}
 	}
 	s.mu.Lock()
+	keep := func(id, p string) {
+		if _, taken := ids[id]; !taken && live[strings.ToLower(p)] && len(ids) < 4096 {
+			ids[id] = p
+		}
+	}
+	for id, p := range st.FormerFileIDs {
+		keep(id, p)
+	}
+	for id, p := range s.baitIDs {
+		keep(id, p)
+	}
 	s.baitIDs, s.notBait = ids, map[string]time.Time{}
 	s.mu.Unlock()
+}
+
+// formerCopies are where the files that were bait path before went (see
+// indexBaitFiles): every identity on record for path that isn't the file
+// there now.
+func (s *server) formerCopies(path string) []formerCopy {
+	cur, _ := paths.FileID(path)
+	s.mu.Lock()
+	var ids []string
+	for id, p := range s.baitIDs {
+		if id != cur && strings.EqualFold(p, path) {
+			ids = append(ids, id)
+		}
+	}
+	s.mu.Unlock()
+	var out []formerCopy
+	for _, id := range ids {
+		where, exists, err := paths.WhereIs(id, path)
+		if err != nil {
+			s.log.Printf("bait %s: where its former file went: %v", path, err)
+			exists, where = true, "(somewhere ABA couldn't look)"
+		}
+		out = append(out, formerCopy{id: id, where: where, exists: exists})
+	}
+	return out
 }
 
 // baitFor recognises a bait behind an audited path that isn't a bait's own.
