@@ -780,9 +780,11 @@ func CanaryLinks() []string {
 // canary tokens' links: CanaryLinks, beforehand.)
 func UninstallSteps(purge bool) []Step {
 	steps := []Step{
-		// First, so that taking the service away doesn't set it off.
-		{Name: "Removing the \"ABA isn't running\" warning", Soft: true, Run: func() (string, error) { return "", watchdog.Remove() }},
 		{Name: "Stopping and removing the service", Run: func() (string, error) { return "", svcctl.Delete() }},
+		// Only once the service is gone (if removing it fails, the warning
+		// stays). A check waiting meanwhile says nothing: it looks first
+		// whether it's still installed.
+		{Name: "Removing the \"ABA isn't running\" warning", Soft: true, Run: func() (string, error) { return "", watchdog.Remove() }},
 		{Name: "Removing the miner trap", Run: func() (string, error) {
 			n, err := minertrap.Remove()
 			if n == 0 && err == nil {

@@ -504,6 +504,15 @@ Each is a goal question with my recommendation first.
   in for older installs by path (`people.FillOwners`: Windows profile list; on
   Linux/macOS the owner of the home folder above). Repair, retire, blend and
   uninstall use the bait's own person (`State.OwnerOf`).
+- **Naming the person**: `aba install --user <name>` / Setup `/USER=<name>`
+  (an administrator's choice); `ABA_USER` only on Linux and macOS, from
+  root's environment. Windows drops it (`sysenv.Clean`): a person's own
+  environment mustn't pick whose files are protected.
+- **The protected person is kept in state** (`State.Protected`), set by setup;
+  the oldest-bait rule only repairs installs from before.
+- Installs that already protect the elevating administrator keep doing so
+  until every account is protected (owner's call, 2026-11-30); `--user`
+  moves them now.
 - Still one protected person; the config format is unchanged apart from the
   two new optional state fields (an older version reading this state ignores
   them).

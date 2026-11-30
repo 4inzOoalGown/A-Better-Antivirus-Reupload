@@ -20,11 +20,27 @@ func xmlEscape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;").Replace(s)
 }
 
-// script: the service runs when a process runs its program (ps lists
-// everyone's, for anyone); the message is an alert from osascript.
+// script: launchd says whether the service runs (anyone may ask it about a
+// system daemon); the message is an alert from osascript.
 func script() string {
-	return checkScript(`/bin/ps -axo comm= | /usr/bin/grep -Fqx "$prog"`,
-		`/usr/bin/osascript -e 'on run argv' -e 'display alert (item 1 of argv) message (item 2 of argv) as critical' -e 'end run' "`+Message+`" "$msg"`)
+	return checkScript(`/bin/launchctl print system/`+svcctl.Label+` 2>/dev/null | /usr/bin/grep -q "state = running"`,
+		`/usr/bin/osascript -e 'on run argv' -e 'display alert (item 1 of argv) message (item 2 of argv) as critical' -e 'end run' "`+Message+`" "$msg"`,
+		agentFile())
+}
+
+// signedIn are the user IDs with processes (the people logged in now, at
+// the screen or not): the GUI domains the agent may be loaded in.
+func signedIn() []string {
+	out, _ := exec.Command("/bin/ps", "-axo", "uid=").Output()
+	seen := map[string]bool{}
+	var ids []string
+	for _, f := range strings.Fields(string(out)) {
+		if n, err := strconv.Atoi(f); err == nil && n >= 500 && !seen[f] {
+			seen[f] = true
+			ids = append(ids, f)
+		}
+	}
+	return ids
 }
 
 func agentText() string {
@@ -67,8 +83,9 @@ func install() (string, error) {
 }
 
 func remove() error {
-	if uid, ok := svcctl.ConsoleUser(); ok && uid != 0 {
-		exec.Command("/bin/launchctl", "bootout", "gui/"+strconv.FormatUint(uint64(uid), 10)+"/"+label).Run()
+	// Out of every logged-in person's session, not only the one at the screen.
+	for _, uid := range signedIn() {
+		exec.Command("/bin/launchctl", "bootout", "gui/"+uid+"/"+label).Run()
 	}
 	err := os.Remove(agentFile())
 	if os.IsNotExist(err) {

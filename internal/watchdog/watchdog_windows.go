@@ -71,6 +71,8 @@ if (p) {
 	WScript.Sleep(` + fmt.Sprint(recheck*1000) + `);
 	p = problem();
 }
+// (Taken away meanwhile by uninstalling: nothing to say.)
+if (p && !new ActiveXObject("Scripting.FileSystemObject").FileExists(WScript.ScriptFullName)) p = "";
 if (p) {
 	new ActiveXObject("WScript.Shell").Popup(` + jsString(Message) + ` + "\n\n" +
 		"Its background service (" + NAME + ") " + p + ".\n\n" +

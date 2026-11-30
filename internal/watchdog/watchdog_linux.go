@@ -33,12 +33,13 @@ func script() string {
 elif command -v gdbus >/dev/null 2>&1; then
 	gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications \
 		--method org.freedesktop.Notifications.Notify "A Better Antivirus" 0 dialog-warning "`+Message+`" "$msg" "[]" "{'urgency': <byte 2>}" 0 >/dev/null
-fi`)
+fi`, serviceFile())
 }
 
 func serviceText() string {
 	return `[Unit]
 Description=` + Name + ` (tells you when A Better Antivirus isn't running)
+ConditionPathExists=` + scriptFile() + `
 
 [Service]
 Type=oneshot
@@ -49,6 +50,7 @@ ExecStart=` + scriptFile() + `
 func timerText() string {
 	return `[Unit]
 Description=` + Name + ` (at login and every hour)
+ConditionPathExists=` + scriptFile() + `
 
 [Timer]
 OnStartupSec=3min
