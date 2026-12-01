@@ -246,7 +246,7 @@
     "on": false,
     "everyHours": 4,
     "keepDays": 3,
-    "capPercent": 10,
+    "capPercent": 3,
     "copies": 0,
     "held": 0,
     "disks": [],
@@ -263,10 +263,9 @@
         7
       ],
       "capPercent": [
-        10,
-        5,
-        15,
-        20
+        3,
+        2,
+        5
       ]
     }
   }

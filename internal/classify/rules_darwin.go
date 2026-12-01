@@ -827,3 +827,7 @@ func SweepTrustable(image string) bool { return false }
 
 // systemFileManagers: see FileManager.
 var systemFileManagers = []string{"/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder"}
+
+// SystemModule reports whether a library loaded in a program is the
+// system's own from where it is alone. Only Windows lists them for now.
+func (c *Classifier) SystemModule(path string) bool { return false }

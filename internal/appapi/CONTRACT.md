@@ -32,7 +32,7 @@ an error.
 
 | method | returns | notes |
 |---|---|---|
-| `Info()` | `{mode, elevated, version, alert, runtime, guard, selftest, probe, welcome, tour, whatsNew, os?, service?, softwareGL?, gl?}` | `mode` "full" or "locked"; `alert` is the alert the app was opened for (`--alert`), or ""; `tour` is what a first install left for the welcome tour to ask (`internal/tour` items), `welcome` whether the tour comes up by itself now; `whatsNew` is the "What's new" card's items (`internal/whatsnew`, fixture `whatsnew.json`): what an update brought that this PC wasn't shown, never with the tour. macOS and Linux only (docs/app-unix.md): `os` (`darwin`, `linux`; absent: Windows) for the page's words and paths ("Mac", "computer", `/…`), `service` why ABA's service didn't answer, `softwareGL` the machine draws without a GPU (WebKit hides the renderer's name: the page draws its light scene), `gl` the renderer |
+| `Info()` | `{mode, elevated, version, alert, runtime, guard, selftest, probe, welcome, tour, whatsNew, os?, service?, softwareGL?, gl?}` | `mode` "full" or "locked"; `alert` is the alert the app was opened for (`--alert`), or ""; `tour` is what a first install left for the welcome tour to ask (`internal/tour` items), `welcome` whether the tour comes up by itself now; `whatsNew` is the "What's new" card's items (`internal/whatsnew`, fixture `whatsnew.json`): what an update brought that this PC wasn't shown, never with the tour; an item has an `action` (Act kind and argument: its "Turn on") or an `open` {screen, tab?, label} (its button only goes there: ransomware undo's opens Settings › Undo, nothing is turned on from the card). Ransomware undo is never a `tour` item (an old install's "undo" is dropped). macOS and Linux only (docs/app-unix.md): `os` (`darwin`, `linux`; absent: Windows) for the page's words and paths ("Mac", "computer", `/…`), `service` why ABA's service didn't answer, `softwareGL` the machine draws without a GPU (WebKit hides the renderer's name: the page draws its light scene), `gl` the renderer |
 | `Snapshot()` | Snapshot | Home + the frame (title bar state, version) |
 | `Alert(id)` | Alert | Caught screen + Full report |
 | `History()` | History | |
@@ -106,7 +106,8 @@ build), `lastCheck`, `lastResult` (words), `updatedAt`.
 (`info|warn|critical`), `outcome` (below), `program` (file name, "" for an
 alert about ABA itself), `title` (ABA's full title), `line` (one short
 sentence: "Stealer. Opened the Discord login bait."), `bait` (first bait's
-label), `icon` (`stealer|miner|clipper|trusted|quiet|test|system`), `test`.
+label), `access` (what was done to it: `read|delete|write|swap|mine`; the
+page writes `line` in the app's language from it), `icon` (`stealer|miner|clipper|trusted|quiet|test|system`), `test`.
 
 `outcome`: `frozen` (frozen now, waiting), `cut-off` (internet cut, not
 frozen, waiting), `killed`, `trusted` ("It's mine"), `resumed` (let run once,
@@ -133,7 +134,35 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
   `signed`, `signer`, `signature` (a sentence: "None. Nobody vouches for this
   file."), `sha256`, `folder` ("your Downloads folder", or ""), `startedBy`,
   `commandLine`, `user`, `exited`, `origin` {url, referrer, via, line}
-  (where the browser said it was downloaded from: a lead, not proof).
+  (where the browser said it was downloaded from: a lead, not proof),
+  `startChain` (what started it, oldest first, ending with it:
+  "explorer.exe → ecmds.exe (pid 4410) → rundll32.exe"; only when more than
+  one program led to it, else `startedBy` says the one), `startSteps[]`
+  (the same step by step, for the page's language: {name, pid (when it's
+  said), ended (then it's "a program that has ended (pid …)")}), `payload` (a
+  Windows host program's: rundll32, regsvr32, mshta, wscript/cscript,
+  PowerShell; `alert-host-program.json`) {kind (`dll|cpl|script|file|code|url|com`),
+  label ("Ran this DLL"), line (all of it in words), path, entry (the
+  function rundll32 called), code (kind `code`: code written into its command
+  line), clsid (kind `com`: the COM object), note (why ABA didn't look at it: on another computer, reached
+  through a link, held by another program, too big; or that it's one of
+  ABA's baits), unchecked (from the command line only so far: ABA looks for
+  the file a moment after the alert, then the alert changes),
+  signed, signer, signature ("not signed", "signed by …"; "" not checked),
+  sha256, origin {url, referrer, via, line}}, `modules[]` (the add-ons (DLLs)
+  it had loaded that aren't Windows' own nor its own maker's, unsigned first,
+  at most 20; filled in a moment after the alert, while it's frozen; named
+  by Windows from what's mapped into it, not the program's own list) {path,
+  signed, signer, signature ("not looked at: …" when skip), sha256, skip}, `modulesMore` (the ones left out), `modulesIncomplete` (a sentence
+  when ABA couldn't finish the list: show it with the list),
+  `security[]` (sentences: a security company signed it, what it ran, or what
+  started it; for the person to judge, nothing is trusted for it),
+  `securityNotes[]` (the same as facts, for the page's language: {of
+  (`program|payload|parent`), noun (`dll|script|file`, of a payload), name (a
+  parent's), signer, vendor ("ESET")}; the app says `alerts.SecurityJudge`
+  once after them). Every
+  string in `payload` and `modules` is the attacker's choice: text only
+  (hidden characters already shown as ‹U+…› by Go, and again by the bridge).
 - `baits[]`: {id, label, icon, name, path, access (`read|delete|write|swap|mine`), time}.
 - `reasons[]`: why ABA rated it so.
 - `undo` (`alert-ransomware.json`; absent unless it's a critical catch of a
@@ -241,8 +270,10 @@ count} newest first (names come from lookups programs made: text only),
 
 `undo` (`settings-undo.json`; docs/ransomware-undo.md): `supported` (`why`
 when not: hide the tab), `on`, `everyHours`, `keepDays`, `capPercent`
-(`choices` {everyHours, keepDays, capPercent} lists the values each takes; on
-a Mac "keep" is a day whatever it says: macOS's limit, and there's no cap),
+(`choices` {everyHours, keepDays, capPercent} lists the values each takes,
+the default first: 3 % of the disk since 2026-12-01; a cap chosen before
+that, 10/15/20, is kept and shown though no longer a choice; on a Mac "keep"
+is a day whatever it says: macOS's limit, and there's no cap),
 `copies` (ABA's), `held` (kept longer for a catch), `newest`, `oldest`,
 `disks[]` {volume, total, free, known, used, max (-1 unlimited, 0 none),
 at} (`known`: Windows' shadow storage figures), `lastTry`, `lastError`,
@@ -358,9 +389,9 @@ string holding a JSON object (unknown fields are refused, 8 KB at most).
 | `netshield-pause` | | `1`–`1440` (minutes) or `off` | block nothing until then | |
 | `netshield-update` | | | fetch the lists now (up to ~10 min) | |
 | `netshield-forget` | | | clear the recent blocks | |
-| `undo` | | `on`/`off` | ransomware undo on (takes the first copy, a few seconds) or off (deletes ABA's copies) | |
+| `undo` | | `on`/`off` | ransomware undo on (takes the first copy, a few seconds) or off (no new copies; ABA's age out). Only from Settings › Undo: the tour and the What's new card never turn it on | |
 | `undo-now` | | | take a copy now | |
-| `undo-every` `undo-keep` `undo-cap` | | hours `2`/`4`/`8`/`24`; days `1`/`3`/`7`; percent `5`/`10`/`15`/`20` | how often, how long, how much of the disk | |
+| `undo-every` `undo-keep` `undo-cap` | | hours `2`/`4`/`8`/`24`; days `1`/`3`/`7`; percent `2`/`3`/`5` | how often, how long, how much of the disk (ABA's own copies, Windows) | |
 | `undo-preview` | alert | | the dry run: what a restore would put back (up to a minute or two) | the plan: `{alert, program, from, to, stopped, manual?, copies: [{id, volume, created, ours, kind}], roots: [{path, id, moved?}], digest, restore, unsure, kept, new, skipped: [{path, kind, size?, was?, now?, nowSize?, copy, why}], counts: {restore, bytes, unsure, kept, new, skipped}, notes: [sentences], truncated?, incomplete?, scanned}` (each list at most 2000; counts complete) |
 | `undo-restore` | alert | the preview's `digest`, then `,unsure` to also restore the files that changed without looking encrypted | restore, only if a fresh look finds exactly what the preview did (else it says to look again); progress via `Progress()` | `{alert, at, restored: [{path, as?, kept?}], failed: [{path, error}], bytes, record}` |
 | `webhook-delete` | alert | the address's number (`n`, 1–999) | delete that Discord webhook (`aba ioc webhook-delete`): one DELETE to the webhook's own address, nothing of yours in it; refused while the PC is cut off; what came of it is kept in the alert (`takedown`). `ok` false when it wasn't deleted (the message says why) | `{"n", "takedown"}` |

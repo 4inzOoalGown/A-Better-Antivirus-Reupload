@@ -3,12 +3,12 @@
 // password (UAC on Windows) to open ABA properly.
 import { h, $, fill } from '../dom.js';
 import { glyph as line } from '../glyphs.js';
-import { PC } from '../os.js';
+import { t, goT } from '../i18n.js';
 
 export function createLocked(app) {
   const el = $('#locked');
   const title = h('h1'), text = h('p.lk-text'), facts = h('ul.lk-facts'), err = h('p.hint', { role: 'alert' });
-  const open = h('button.btn.primary#openAba', { type: 'button' }, line('shield'), h('span', 'Open ABA'));
+  const open = h('button.btn.primary#openAba', { type: 'button' }, line('shield'), h('span', t('locked.open')));
   open.addEventListener('click', async () => {
     open.disabled = true; err.textContent = '';
     const msg = await app.bridge.openElevated();
@@ -21,16 +21,15 @@ export function createLocked(app) {
     const frozen = !!(l && l.somethingFrozen), waiting = frozen || !!alertId || (l && l.openAlerts > 0);
     el.dataset.state = l ? l.state : 'unknown';
     cube.hidden = !frozen;
-    title.textContent = frozen ? 'Something is frozen' : alertId || (l && l.openAlerts > 0) ? 'ABA caught something' : l && (l.state === 'stopped' || l.state === 'attention') ? l.headline : PC('ABA is protecting this PC');
-    text.textContent = waiting ? 'An administrator needs to decide what happens to it. Open ABA to see what it is.'
-      : l && l.isolated ? PC('This PC was taken offline after a catch. An administrator can reconnect it in ABA.')
-        : 'Only an administrator can see the details and change anything.';
+    title.textContent = frozen ? t('state.frozen') : alertId || (l && l.openAlerts > 0) ? t('locked.caught')
+      : l && (l.state === 'stopped' || l.state === 'attention') ? t('state.' + l.state) : t('locked.protecting');
+    text.textContent = waiting ? t('locked.decide') : l && l.isolated ? t('locked.isolated') : t('locked.onlyAdmin');
     const rows = [];
     if (l) {
-      rows.push([l.baitsHealthy === l.baits, `${l.baitsHealthy} of ${l.baits} baits in place`]);
-      for (const c of l.health.slice(0, 3)) rows.push([c.ok, c.name]);
+      rows.push([l.baitsHealthy === l.baits, t('locked.baitsInPlace', { healthy: l.baitsHealthy, n: l.baits })]);
+      for (const c of l.health.slice(0, 3)) rows.push([c.ok, goT(c.name)]);
     }
-    fill(facts, rows.map(([ok, t]) => h('li', { class: ok ? '' : 'bad' }, line(ok ? 'check' : 'warn'), h('span', t))));
+    fill(facts, rows.map(([ok, w]) => h('li', { class: ok ? '' : 'bad' }, line(ok ? 'check' : 'warn'), h('span', w))));
   }
   return { el, update };
 }

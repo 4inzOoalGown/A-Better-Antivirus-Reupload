@@ -8,7 +8,6 @@ import (
 
 const bobSID = "S-1-5-21-1-2-3-1001"
 
-
 func ownSetup(t *testing.T) (*Engine, *fakeOps, func(pid uint32, sid, path string)) {
 	t.Helper()
 	e, f := setup("balanced")

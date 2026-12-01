@@ -217,6 +217,7 @@
       "title": "SearchProtocolHost.exe read a bait (looks legitimate)",
       "line": "Looked legitimate. Noted quietly.",
       "bait": "Password list",
+      "access": "read",
       "icon": "quiet",
       "test": false
     },
@@ -231,6 +232,7 @@
       "title": "MsMpEng.exe read a bait (looks legitimate)",
       "line": "Looked legitimate. Noted quietly.",
       "bait": "Recovery phrase",
+      "access": "read",
       "icon": "quiet",
       "test": false
     }
