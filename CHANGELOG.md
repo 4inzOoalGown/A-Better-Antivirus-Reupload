@@ -2,6 +2,49 @@
 
 ## Unreleased
 
+**A caught program can't stall or slow its own freeze (Windows)**
+
+- Before its alert, ABA no longer reads the caught program's file by name: its signature, its fingerprint and
+  whether it's ABA's own program are looked up without following links, never waiting on a file the program holds
+  open with an oplock, and within a time limit; what couldn't be checked is never trusted. Its download mark and
+  fingerprint are read after the alert. A program that held its own file used to stop its alert (or its freeze)
+  for good; one padded to 1.5 GB used to get 6-7 seconds before the freeze, now about 0.1 s like any other.
+- The autopsy and "Kill it" read the program's files the same way, so a held file can't make them wait.
+- Sideloading is judged from the DLLs Windows says are loaded, not the program's own list, and every DLL from its
+  folder is checked: one that isn't signed, or that the program kept ABA from checking (holding it, a link, padded
+  past 512 MB), counts against it; one that was merely slow to check is mentioned, not held against a genuine app.
+  DLLs with no signature of their own are checked first, so big signed ones loaded before can't use up the time; one
+  with none of its own that can't be checked (out of time, a slow disk) counts against the program; a "signature of
+  its own" must look like one, not just a number in the file's header. While the program is held frozen, ABA takes
+  up to 30 s for all of this when checks are slow.
+- Baits in a profile or app folder moved by a junction to another local folder keep their identity; ABA's own
+  program installed through one is still known as ABA's.
+- What a program causes itself never earns it a pass: only a slow signature check lets an administrator's program
+  in an admin-only folder wait for the event log, and the Windows folders standard users can write to (Tasks,
+  tracing, spool\drivers\color…) count as user folders. ABA being too busy to look is never a pass either.
+- Trusting a program from the popup or the app never reads its file (it uses the fingerprint read after the alert,
+  or reads it the safe way). "It's mine" says "from now on" exactly when it will be: when it says "this once", it
+  trusts nothing, whatever ABA learns about the program meanwhile. `aba trust` typed by hand works the same way:
+  on a program ABA couldn't fingerprint (one holding its own file, or over 512 MB) it now lets it run once and
+  trusts nothing.
+- Where the genuine app a decoy imitates installs (Discord in your own folders), a signature check that's merely
+  slow no longer lets the program go on its place alone: it's held frozen while ABA checks it for up to 30 s, then
+  let go (the genuine app) or kept (critical). If ABA stops meanwhile (an update, a crash), it lets the program go
+  when it starts again. A busy worker never holds up ABA's other bait events or its own controls.
+- A signature check that's merely slow (right after an update or sign-in) no longer makes a Windows program, the
+  search indexer or the genuine app reading its own decoy critical. A program too big to check before its alert
+  is checked afterwards, so a signed one can be trusted by its publisher.
+- A file that never answers can't use up ABA's looks: one look per file at a time; isolation no longer needs a look
+  at ABA's own file at that moment (and cuts the PC off even without ABA's exception).
+- OneDrive files that are on the PC (in sync) are fingerprinted and checked like any file again; `attrib +O` no
+  longer passes a file off as a cloud file.
+- A program on another computer (a UNC path, a mapped network drive) is now always taken as unsigned before its
+  alert, and trust rules pinned to a fingerprint don't match it; it can still be cut off from the network (its
+  firewall name is made from its path). The popup and phone alert say where the program was downloaded from when
+  that can be read within 0.2 s; otherwise the app and the report show it a moment later.
+- Windows programs whose memory ABA couldn't look through in time (a busy PC) are no longer taken as injected;
+  that's only said.
+
 **Fix: Chrome's own backup after an update no longer looks like a stealer (#81)**
 
 - **On a work or school PC, the first Chrome start after a version update raised "Something inside your Chrome read
@@ -13,7 +56,7 @@
 - **ABA now recognises that copy and stays quiet** (a line in ABA's log, no alert): the read must come from the
   browser's main process within 2 minutes of its start, in a browser nobody else drives (no `--headless`, no remote
   debugging), and match a fresh copy of the same file, the same size (on Windows the same time too), in the browser's
-  own snapshot folder, made within seconds of the read, with no link anywhere on the way. Each copy explains one read,
+  own snapshot folder, made within seconds of the read, reached with no link on the way but to another folder on the same PC. Each copy explains one read,
   so code inside the browser reading the fake profile at the same moment is still caught; a browser created
   suspended, started hidden or by a suspect program never gets this pass, and the fake profile's cookies (which the
   backup never copies) still alert. ChromElevator is still caught. Windows and macOS; on Linux the alert stays.

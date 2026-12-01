@@ -625,9 +625,11 @@ func (s *Source) Alert(a *alerts.Alert) *Alert {
 
 func program(a *alerts.Alert) *Program {
 	p := a.Process
-	out := &Program{Name: exeName(a), Path: p.Image, PID: p.PID, Signed: p.Signature.Valid, Signer: p.Signature.Signer,
-		Signature: signatureWords(p), SHA256: p.SHA256, Folder: folderWords(p.Image), CommandLine: p.CommandLine,
-		User: p.User, Exited: p.Exited}
+	// (What the program chose is made visible here too, not only by the
+	// page: see Payload.)
+	out := &Program{Name: alerts.Visible(exeName(a)), Path: alerts.Visible(p.Image), PID: p.PID, Signed: p.Signature.Valid,
+		Signer: alerts.Visible(p.Signature.Signer), Signature: signatureWords(p), SHA256: p.SHA256, Folder: folderWords(p.Image),
+		CommandLine: alerts.Visible(p.CommandLine), User: alerts.Visible(p.User), Exited: p.Exited}
 	if !p.Signature.Valid {
 		out.Signer = ""
 	}
@@ -636,7 +638,7 @@ func program(a *alerts.Alert) *Program {
 		if par.Exited || par.Image == "" {
 			out.StartedBy = "a program that has ended since"
 		} else {
-			out.StartedBy = base(par.Image)
+			out.StartedBy = alerts.Visible(base(par.Image))
 		}
 	}
 	if o := p.Origin; o != nil {
@@ -644,7 +646,7 @@ func program(a *alerts.Alert) *Program {
 		if o.File != "" && !strings.EqualFold(o.File, p.Image) {
 			l += " (" + base(o.File) + ")"
 		}
-		out.Origin = &Origin{URL: o.URL, Referrer: o.Referrer, Via: o.Via, Line: l}
+		out.Origin = &Origin{URL: alerts.Visible(o.URL), Referrer: alerts.Visible(o.Referrer), Via: alerts.Visible(o.Via), Line: alerts.Visible(l)}
 	}
 	if len(p.Parents) > 1 {
 		out.StartChain = alerts.StartChain(p, exeName(a))
@@ -657,7 +659,7 @@ func program(a *alerts.Alert) *Program {
 		// only by the page: a right-to-left override can't turn
 		// "…\u202Efdp.dll" into "…lld.pdf" anywhere this model goes.)
 		pl := &Payload{Kind: h.Kind, Label: h.Label(), Line: h.Line(nil), Path: alerts.Visible(h.Path), Entry: alerts.Visible(h.Entry), Code: alerts.Visible(h.Code), CLSID: alerts.Visible(h.CLSID),
-			Note: h.Note(), Signature: alerts.SignatureWord(h.Signature), SHA256: h.SHA256, Unchecked: h.Unchecked}
+			Note: h.Note(), LinkedBefore: alerts.Visible(h.LinkedBefore), Signature: alerts.SignatureWord(h.Signature), SHA256: h.SHA256, Unchecked: h.Unchecked}
 		if h.Signature != nil && h.Signature.Valid {
 			pl.Signed, pl.Signer = true, alerts.Visible(h.Signature.Signer)
 		}
@@ -688,7 +690,7 @@ func signatureWords(p *alerts.Process) string {
 	sig := p.Signature
 	switch {
 	case sig.Valid:
-		return "Signed by " + sig.Signer + "."
+		return "Signed by " + alerts.Visible(sig.Signer) + "."
 	case sig.Signed:
 		e := sig.Error
 		if e == "" {
@@ -1052,11 +1054,9 @@ func LockedView(p *config.Public, version, alertID string, now time.Time) *Locke
 }
 
 // OneClickTrust reports whether "It's mine" trusts the program for good
-// (else it lets it run once and trusts nothing; see trust.Rule).
-func OneClickTrust(a *alerts.Alert) bool {
-	_, why := trust.Rule(a)
-	return why == ""
-}
+// (else it lets it run once and trusts nothing, and the app asks for
+// exactly that: act trust "once"). See trust.ForGood.
+func OneClickTrust(a *alerts.Alert) bool { return trust.ForGood(a) }
 
 // exeName is the caught program's file name (an alert from Windows read on
 // any system in the tests: both separators count).

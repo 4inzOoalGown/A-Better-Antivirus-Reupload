@@ -344,6 +344,7 @@ export default {
  "sig.signed": "assinado",
  "pl.label": "{kind, select, dll {Executou esta DLL} cpl {Executou este complemento do Painel de Controle} script {Executou este script} file {Recebeu a ordem de abrir} code {Executou código escrito na linha de comando} url {Recebeu a ordem de executar o que está em} com {Executou o objeto COM {clsid}} other {Executou}}",
  "pl.function": "Função {name}.",
+ "pl.linkedBefore": "O Windows procura primeiro em {dir}, um link que o ABA não seguiu: a DLL que ele executou pode ser uma de lá.",
  "pl.fingerprint": "Impressão digital dele",
  "pl.copySha": "Copiar a impressão digital dele",
  "pl.cameFrom": "Origem dele",

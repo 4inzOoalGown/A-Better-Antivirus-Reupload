@@ -130,13 +130,20 @@ func Verify(path string) Result {
 	return res
 }
 
+// MaxCatalog: a bigger file isn't looked up in the system catalogs by
+// VerifyHandle. Finding it there means hashing all of it, and the files
+// Windows signs through its catalogs (its own components) are far smaller:
+// a program padded to gigabytes would otherwise cost seconds.
+const MaxCatalog = 128 << 20
+
 // VerifyHandle checks the file open as h (path is only its name, for
-// Windows' records): the embedded signature, then the system catalogs,
-// read through h alone, so what's checked is that very file whatever its
-// name leads to now. Not cached.
-func VerifyHandle(path string, h windows.Handle) Result {
+// Windows' records): the embedded signature, then the system catalogs
+// (for a file of at most MaxCatalog bytes, size), read through h alone, so
+// what's checked is that very file whatever its name leads to now. Not
+// cached.
+func VerifyHandle(path string, h windows.Handle, size int64) Result {
 	res := verifyEmbeddedHandle(path, h)
-	if !res.Signed {
+	if !res.Signed && size <= MaxCatalog {
 		if _, err := windows.Seek(h, 0, 0); err == nil {
 			if cr, ok := verifyCatalogHandle(path, h); ok {
 				res = cr

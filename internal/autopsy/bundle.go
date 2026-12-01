@@ -221,7 +221,7 @@ func dirSize(dir string) (n int64) {
 
 // copyCapped copies src to dst (at most max bytes), readable by its owner only.
 func copyCapped(src, dst string, max int64) error {
-	in, err := baits.OpenUserFile(src) // (the program's files: never a device it pointed a name at)
+	in, err := baits.OpenCaughtFile(src) // (the program's files: never a device it pointed a name at)
 	if err != nil {
 		return err
 	}

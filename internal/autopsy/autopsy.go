@@ -578,7 +578,7 @@ func systemFile(p string) bool {
 
 // scanFile looks through (at most fileScanMax of) a file for addresses.
 func scanFile(p string, s *Scanner) error {
-	f, err := baits.OpenUserFile(p)
+	f, err := baits.OpenCaughtFile(p)
 	if err != nil {
 		return err
 	}

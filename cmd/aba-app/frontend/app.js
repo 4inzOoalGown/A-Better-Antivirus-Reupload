@@ -255,7 +255,8 @@ function reveal(name) {
 
 /* ---------------- actions ---------------- */
 async function answer(a, kind) {
-  const r = await bridge.act(kind, a.id);
+  // ("It's mine" said "this once": exactly that, whatever ABA learns meanwhile.)
+  const r = await bridge.act(kind, a.id, kind === 'trust' && !a.trustForGood ? 'once' : '');
   if (r.ok && scene && S.sceneCatch === a.id) { S.sceneCatch = ''; scene.melt(); }
   await loadAlert(a.id); await loadSnap();
   return r;

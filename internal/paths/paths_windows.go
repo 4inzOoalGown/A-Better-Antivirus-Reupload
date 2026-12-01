@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -63,20 +64,54 @@ func programFiles() string { return sysenv.Machine().Defaults().ProgramFiles }
 // the same file always compares equal. It only queries directory entries,
 // never file contents, so it's safe to call on baits. Paths that don't exist
 // are returned unchanged.
+//
+// The path may come from an audit event, named by whatever opened the
+// file: only a plain path on a local drive is expanded (never another
+// computer's, a device's or a stream's: asking about it would make Windows
+// go there), and not for more than a moment.
 func Long(p string) string {
-	if !strings.Contains(p, "~") {
+	if !strings.Contains(p, "~") || !plainDrivePath(p) {
 		return p
 	}
 	u, err := windows.UTF16PtrFromString(p)
 	if err != nil {
 		return p
 	}
-	buf := make([]uint16, windows.MAX_LONG_PATH)
-	n, err := windows.GetLongPathName(u, &buf[0], uint32(len(buf)))
-	if err != nil || n == 0 || int(n) > len(buf) {
+	ch := make(chan string, 1)
+	go func() {
+		buf := make([]uint16, windows.MAX_LONG_PATH)
+		n, err := windows.GetLongPathName(u, &buf[0], uint32(len(buf)))
+		if err != nil || n == 0 || int(n) > len(buf) {
+			ch <- p
+			return
+		}
+		ch <- windows.UTF16ToString(buf[:n])
+	}()
+	select {
+	case l := <-ch:
+		return l
+	case <-time.After(longWait):
 		return p
 	}
-	return windows.UTF16ToString(buf[:n])
+}
+
+const longWait = time.Second
+
+// plainDrivePath: "C:\…" on a local (or optical) drive, with no stream
+// (":") in it.
+func plainDrivePath(p string) bool {
+	if len(p) < 4 || p[1] != ':' || p[2] != '\\' || strings.Contains(p[2:], ":") {
+		return false
+	}
+	r, err := windows.UTF16PtrFromString(p[:3])
+	if err != nil {
+		return false
+	}
+	switch windows.GetDriveType(r) {
+	case windows.DRIVE_FIXED, windows.DRIVE_REMOVABLE, windows.DRIVE_CDROM:
+		return true
+	}
+	return false
 }
 
 // FileID identifies the file at p whatever name it's reached by (two hard

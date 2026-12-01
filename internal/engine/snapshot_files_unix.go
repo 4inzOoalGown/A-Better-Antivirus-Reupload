@@ -6,7 +6,19 @@ import (
 	"fmt"
 	"os"
 	"syscall"
+	"time"
+
+	"github.com/vulnix0x4/a-better-antivirus/internal/baits"
 )
+
+// dirBorn is when the plain folder at path (not a link) was made.
+func dirBorn(path string) (time.Time, bool) {
+	fi, err := os.Lstat(path)
+	if err != nil || !baits.PlainDir(fi) {
+		return time.Time{}, false
+	}
+	return born(fi), true
+}
 
 // fileFacts looks at path itself (never through a link at its end). Not ok
 // for anything but a plain file.

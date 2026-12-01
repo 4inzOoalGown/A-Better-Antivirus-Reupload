@@ -75,14 +75,17 @@ const memImage = 0x1000000 // MEM_IMAGE
 // a walk through its memory for image mappings, which a process can drag
 // out with countless reservations: it's bounded in time, and complete is
 // false when it ran out (or more than maxModules turned up).
-func Modules(pid uint32) (files []string, complete bool) {
+func Modules(pid uint32) (files []string, complete bool) { return ModulesWithin(pid, modulesFor) }
+
+// ModulesWithin is Modules with the walk bounded by d.
+func ModulesWithin(pid uint32, d time.Duration) (files []string, complete bool) {
 	h, err := open(pid, windows.PROCESS_QUERY_INFORMATION|windows.PROCESS_VM_READ)
 	if err != nil {
 		return nil, false
 	}
 	defer windows.CloseHandle(h)
 	dev := localDrives()
-	until := time.Now().Add(modulesFor)
+	until := time.Now().Add(d)
 	buf := make([]uint16, windows.MAX_LONG_PATH)
 	seenBase := map[uintptr]bool{}
 	seen := map[string]bool{}

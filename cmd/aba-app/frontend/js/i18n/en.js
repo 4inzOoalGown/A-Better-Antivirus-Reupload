@@ -342,6 +342,7 @@ export default {
  "sig.signed": "signed",
  "pl.label": "{kind, select, dll {Ran this DLL} cpl {Ran this Control Panel add-on} script {Ran this script} file {Was told to open} code {Ran code written into its command line} url {Was told to run what's at} com {Ran the COM object {clsid}} other {Ran}}",
  "pl.function": "Function {name}.",
+ "pl.linkedBefore": "Windows looks in {dir} first, a link ABA didn’t follow: the DLL it ran may be one there instead.",
  "pl.fingerprint": "Its fingerprint",
  "pl.copySha": "Copy its fingerprint",
  "pl.cameFrom": "It came from",

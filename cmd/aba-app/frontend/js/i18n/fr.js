@@ -344,6 +344,7 @@ export default {
  "sig.signed": "signé",
  "pl.label": "{kind, select, dll {A lancé cette DLL} cpl {A lancé ce module du Panneau de configuration} script {A lancé ce script} file {Devait ouvrir} code {A lancé du code écrit dans sa ligne de commande} url {Devait lancer ce qui se trouve à} com {A lancé l’objet COM {clsid}} other {A lancé}}",
  "pl.function": "Fonction {name}.",
+ "pl.linkedBefore": "Windows cherche d’abord dans {dir}, un lien qu’ABA n’a pas suivi : la DLL lancée pourrait venir de là.",
  "pl.fingerprint": "Son empreinte",
  "pl.copySha": "Copier son empreinte",
  "pl.cameFrom": "Sa provenance",
