@@ -109,11 +109,25 @@ the browser's main process, that can write into its memory, map a section
 into it or change its memory (`PROCESS_VM_OPERATION`), or start a thread in
 it.
 
-- **Left out:** the browser instance's own processes, decided by who
-  started them (its main process and everything under it, by parent and
-  creation time), never by the program they run; ABA; what ABA never
+- **Left out:** the browser instance's own processes; ABA; what ABA never
   touches (Windows' core processes); Windows' own and signed programs
   outside a person's session (services hold such handles to every process).
+  A process is one of the browser's own only if it runs the browser's
+  program and so does every process between it and the browser's main
+  process (renderers, the GPU and network processes, the crash handler),
+  judged by parents and creation times as they are now.
+  - What the browser starts that isn't the browser is judged like any
+    program. A stealer you opened from the download bar has the browser as
+    its parent, and it's frozen like any other injector.
+  - **Limit, parent spoofing:** a process can name another as its parent
+    (`PROC_THREAD_ATTRIBUTE_PARENT_PROCESS`, which only needs
+    `PROCESS_CREATE_PROCESS` on the browser). A copy of the browser's
+    program that names the browser as its parent is taken for one of the
+    browser's own, and isn't frozen. ABA can't tell it apart cheaply. The
+    obvious check, "the browser holds a handle to every process it
+    started", is false for the browser's own crash handler. Tried in the
+    lab, it froze the person's crash handler. The copy's code is still cut
+    off with the browser.
 - **A second copy of the browser is an injector.** A stealer can start its
   own copy of the genuine browser file (suspended, as ChromElevator does),
   run its code in it, and use that copy to write into the browser you're
@@ -125,7 +139,10 @@ it.
 - **Outside your session:** a holder that ABA would stop for reading a bait
   (a stealer made into a SYSTEM scheduled task, an unsigned program in
   ProgramData) is frozen as well. Anything else outside your session is
-  named, unless it's Windows' own or signed.
+  named, unless it's Windows' own or signed. Windows' own signed tools from
+  System32 (PowerShell, cmd) running outside your session are named, not
+  frozen: that's how a PC's management software (Intune, SCCM, an RMM agent)
+  runs them, and they can hold such handles for their own reasons.
 - **Frozen:** a holder ABA's trust rules would stop for reading a bait
   (unsigned in your folders, a script host), elevated or not (stealers
   elevate, so the instant path judges admins too). It's frozen with what it
@@ -251,6 +268,10 @@ check (it flipped on about 5 of 14 builds of `main`), not this change. Plan as
 before: submit the release build to Microsoft on release day.
 
 ## Normal use: no false alarms
+
+One normal-use case is handled separately: Chrome reads its profiles once
+right after an update, the fake one included, when its update snapshot runs
+(issue #81). See [browser-update-snapshot.md](browser-update-snapshot.md).
 
 A 4-hour scripted session on a fresh clone of the clean Edge lab (Windows 11
 Arm, real internet through NAT, no test tools on it), running this branch's

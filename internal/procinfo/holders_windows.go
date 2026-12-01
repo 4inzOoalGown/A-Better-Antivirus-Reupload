@@ -61,21 +61,33 @@ func holders(targets []uint32, mask uint32, skipSelf bool) ([]Holder, error) {
 	if err != nil {
 		return nil, err
 	}
+	return match(all, self, mine, mask, skipSelf)
+}
+
+// match finds, in the handle list all, the processes holding a handle with
+// any of the rights in mask to the processes behind this process's own
+// handles mine (handle value -> target). An entry without a kernel address
+// (Windows hides them from a process without the debug privilege) matches
+// nothing: every such entry would otherwise look like the same object.
+func match(all []handleEntry, self uint32, mine map[uintptr]uint32, mask uint32, skipSelf bool) ([]Holder, error) {
 	objs := map[uintptr]uint32{} // kernel object -> target
 	for i := range all {
-		if uint32(all[i].UniqueProcessID) == self {
+		if uint32(all[i].UniqueProcessID) == self && all[i].Object != 0 {
 			if t, ok := mine[all[i].HandleValue]; ok { // (only rights to look: never a match below)
 				objs[all[i].Object] = t
 			}
 		}
 	}
 	if len(objs) == 0 {
-		return nil, errors.New("the processes' own entries aren't in the handle list")
+		return nil, errors.New("the processes' own entries aren't in the handle list (or their addresses are hidden)")
 	}
 	var out []Holder
 	at := map[[2]uint32]int{}
 	for i := range all {
 		e := &all[i]
+		if e.Object == 0 {
+			continue
+		}
 		t, ok := objs[e.Object]
 		holder := uint32(e.UniqueProcessID)
 		if !ok || (skipSelf && holder == self) || holder == t || e.GrantedAccess&mask == 0 {

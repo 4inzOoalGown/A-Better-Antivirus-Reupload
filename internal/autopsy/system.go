@@ -2,6 +2,7 @@ package autopsy
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -60,17 +61,30 @@ func CaseFrom(a *alerts.Alert, cfg *config.Config, st *config.State) (Case, erro
 		}
 		c.HijackedName = alerts.BrowserName(a.ExeName())
 	}
+	// For the browser you're using, the program the autopsy is about is the
+	// first one named as having put its code in (a copy of the browser, not
+	// the program that started that copy, which is frozen with it).
+	want := uint32(0)
+	if a.Verdict.KeepRunning {
+		if inj := alerts.InjectorNames(a); len(inj) > 0 {
+			if i := strings.LastIndex(inj[0], "(pid "); i >= 0 {
+				if n, err := strconv.Atoi(strings.TrimSuffix(inj[0][i+5:], ")")); err == nil {
+					want = uint32(n)
+				}
+			}
+		}
+	}
 	if st != nil {
 		for _, f := range st.Frozen {
 			if f.AlertID == a.ID && procinfo.Alive(f.PID, f.CreateTime) {
 				c.Frozen = append(c.Frozen, f.PID)
-				if c.PID == 0 {
+				if c.PID == 0 || f.PID == want {
 					c.PID, c.Image = f.PID, f.Image
 				}
 			}
 		}
 		for _, b := range st.Blocked {
-			c.Blocked = c.Blocked || (a.Verdict.KeepRunning && b.AlertID == a.ID && b.Path == c.Image)
+			c.Blocked = c.Blocked || (a.Verdict.KeepRunning && b.AlertID == a.ID && strings.EqualFold(b.Path, c.Image))
 		}
 		for id, bs := range st.Baits {
 			if bs.Status != "retired" {

@@ -893,3 +893,19 @@ func OtherAccess(a *Alert) []string {
 	}
 	return out
 }
+
+// InjectorStarters are the programs ABA froze with a copy of the browser for
+// starting it, in a browser-you're-using alert ("hijacktest.exe (pid 900)").
+func InjectorStarters(a *Alert) []string {
+	for _, x := range a.Actions {
+		if x.Action != config.ActionFreeze || !x.OK || !strings.HasPrefix(x.Detail, config.InjectorFrozen) {
+			continue
+		}
+		for _, part := range strings.Split(x.Detail, "; ") {
+			if rest, ok := strings.CutPrefix(part, config.InjectorStarters); ok {
+				return strings.Split(rest, ", ")
+			}
+		}
+	}
+	return nil
+}

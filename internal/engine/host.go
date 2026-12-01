@@ -638,11 +638,19 @@ type injector struct {
 	copy *hostPlan
 }
 
-// inInstance reports whether pid is part of the browser instance p (its main
-// process, or started by it, however deep): judged by the processes'
-// parents and creation times now, not by the program they run (a stealer
-// can start its own copy of the genuine browser) nor by the list gathered
-// earlier (the browser starts new processes all the time).
+// inInstance reports whether pid is one of the browser instance p's own
+// processes: it runs the browser's program, and so does every process
+// between it and the instance's main process (the renderers, the GPU and
+// network processes, the crash handler). What the browser starts that isn't
+// the browser (a download you opened from it, a native-messaging host) is
+// judged like any other program: a stealer opened from the download bar has
+// the browser as its parent. Judged now, by the processes' programs, parents
+// and creation times, not by the list gathered with the browser's facts (a
+// PID in it may have been reused since). Parent links can be forged (a
+// program can name the browser as its parent): a copy of the browser's
+// program that does is taken for one of its own (docs/browser-hijack.md).
+// (The main process doesn't hold a handle to all of its own processes, e.g.
+// the crash handler, so that can't tell them apart.)
 func (e *Engine) inInstance(p hostPlan, pid uint32) bool {
 	if p.inst == nil {
 		return false
@@ -650,15 +658,18 @@ func (e *Engine) inInstance(p hostPlan, pid uint32) bool {
 	if pid == p.inst.Main {
 		return e.Ops.CreateTime(pid) == p.inst.MainCreate || p.inst.MainCreate == 0
 	}
-	if hasPID(p.inst.PIDs, pid) {
-		return true // (gathered moments ago, with the browser's facts)
+	if img, err := e.Ops.ImagePath(pid); err != nil || !sameImage(img, p.inst.Image) {
+		return false
 	}
 	for _, a := range e.Ops.Ancestors(pid) {
-		if a.PID == p.inst.Main && (a.CreateTime == p.inst.MainCreate || p.inst.MainCreate == 0) {
-			return true
+		if a.PID == p.inst.Main {
+			return a.CreateTime == p.inst.MainCreate || p.inst.MainCreate == 0
+		}
+		if !sameImage(a.Image, p.inst.Image) {
+			return false // started by something that isn't the browser
 		}
 	}
-	return false
+	return false // the chain doesn't reach the main process
 }
 
 // injectors finds who has their hands in the browser you're using, once it
@@ -695,26 +706,17 @@ func (e *Engine) injectors(cls *classify.Classifier, p hostPlan, opener uint32) 
 		seen[h.PID] = true
 		ct := e.Ops.CreateTime(h.PID)
 		img, err := e.Ops.ImagePath(h.PID)
-		if ct == 0 || err != nil || !strings.ContainsAny(img, `\/`) || e.inInstance(p, h.PID) {
-			continue // gone, or the browser itself
+		if ct == 0 || err != nil || !strings.ContainsAny(img, `\/`) {
+			continue // gone
+		}
+		if e.inInstance(p, h.PID) {
+			continue // the browser itself
 		}
 		if !e.touchable(h.PID, img) || e.Ops.IsSelf(img) {
 			continue
 		}
 		if p.inst != nil && sameImage(img, p.inst.Image) {
-			cp := e.hostPlanFor(cls, h.PID, img, false)
-			why := "a second copy of " + alerts.BrowserName(img) + ", not part of the one you're using"
-			if cp.inst != nil {
-				how := "started by " + cp.starterName()
-				switch {
-				case cp.inst.CreatedSuspended:
-					how = "started suspended by " + cp.starterName()
-				case len(cp.inst.Hidden) > 0:
-					how = "started hidden by " + cp.starterName()
-				}
-				why += ", " + how
-			}
-			out = append(out, injector{pid: h.PID, ct: ct, image: img, why: why, stop: true, copy: &cp})
+			out = append(out, e.browserCopy(cls, h.PID, ct, img))
 			continue
 		}
 		session := e.Ops.UserSession(h.PID)
@@ -733,10 +735,36 @@ func (e *Engine) injectors(cls *classify.Classifier, p hostPlan, opener uint32) 
 		}
 		if !session {
 			why += "; it runs outside your session (a service or scheduled task)"
+			if stop && sig.Valid && cls.SystemBinary(img) {
+				// Windows' own tool (PowerShell…) run by the PC's management
+				// (Intune, SCCM, an RMM agent) holds such handles too: named,
+				// not frozen.
+				stop = false
+				why += ", which is how a PC's management software runs it too: named, not frozen"
+			}
 		}
 		out = append(out, injector{pid: h.PID, ct: ct, image: img, why: why, stop: stop})
 	}
 	return out
+}
+
+// browserCopy judges a process running the browser's own program that isn't
+// part of the browser you're using: a copy a stealer started and runs its
+// code in.
+func (e *Engine) browserCopy(cls *classify.Classifier, pid uint32, ct int64, img string) injector {
+	cp := e.hostPlanFor(cls, pid, img, false)
+	why := "a second copy of " + alerts.BrowserName(img) + ", not part of the one you're using"
+	if cp.inst != nil {
+		how := "started by " + cp.starterName()
+		switch {
+		case cp.inst.CreatedSuspended:
+			how = "started suspended by " + cp.starterName()
+		case len(cp.inst.Hidden) > 0:
+			how = "started hidden by " + cp.starterName()
+		}
+		why += ", " + how
+	}
+	return injector{pid: pid, ct: ct, image: img, why: why, stop: true, copy: &cp}
 }
 
 // spareForInjector says which processes freezing an injector's tree must
@@ -762,7 +790,9 @@ func (e *Engine) starterWords(p *hostPlan) (words, name, where string) {
 	if p.inst == nil || p.starter == starterGone {
 		return "a program that has since exited", "", ""
 	}
-	if script, zone := classify.DroppedScript(e.Ops.CommandLine(p.inst.Starter)); script != "" {
+	// (A script only when the starter runs scripts: any program's command
+	// line can name a file in Downloads.)
+	if script, zone := classify.DroppedScript(e.Ops.CommandLine(p.inst.Starter)); script != "" && classify.ScriptHost(p.inst.StarterImage) {
 		code := map[string]string{"Downloads folder": "downloads", "Desktop": "desktop", "Temp folder": "temp"}[zone]
 		if code == "" {
 			code = filepath.Dir(script)
