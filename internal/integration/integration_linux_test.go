@@ -391,6 +391,42 @@ func TestFreezer(t *testing.T) {
 	}
 }
 
+// A process that has exited but isn't reaped yet (a script's rm, gone a
+// moment after it deleted a bait) can't be frozen, and Suspend must say so:
+// the kernel takes its PID without a word (the same goes for one that's in
+// the middle of exiting), and a freeze taken for done has the engine freeze
+// what started it instead (the script, and above it the terminal or the CI
+// runner).
+func TestFreezerRefusesAnExitedProcess(t *testing.T) {
+	requireRoot(t)
+	if err := procinfo.FreezerStatus(); err != nil {
+		t.Fatalf("no cgroup v2 freezer on the runner: %v", err)
+	}
+	cmd := exec.Command("/bin/true")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := uint32(cmd.Process.Pid)
+	defer cmd.Wait()
+	zombie := func() bool {
+		f := strings.Fields(read(fmt.Sprintf("/proc/%d/stat", pid)))
+		return len(f) > 2 && f[2] == "Z"
+	}
+	if !waitFor(5*time.Second, zombie) {
+		t.Fatalf("pid %d didn't become a zombie: %s", pid, read(fmt.Sprintf("/proc/%d/stat", pid)))
+	}
+	if err := procinfo.Suspend(pid); err == nil {
+		t.Fatalf("Suspend of an exited process (pid %d) said it froze it (cgroup %s)", pid, readCgroup(pid))
+	}
+	if procinfo.Frozen(pid) {
+		t.Fatalf("pid %d is on record as frozen", pid)
+	}
+	frozen, _ := procinfo.SuspendTree(pid)
+	if len(frozen) != 0 {
+		t.Fatalf("SuspendTree of an exited process froze %v", frozen)
+	}
+}
+
 func readCgroup(pid uint32) string {
 	for _, l := range strings.Split(read(fmt.Sprintf("/proc/%d/cgroup", pid)), "\n") {
 		if strings.HasPrefix(l, "0::") {
