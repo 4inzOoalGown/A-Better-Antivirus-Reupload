@@ -345,3 +345,7 @@ func (c *Classifier) SystemModule(path string) bool {
 		paths.Under(path, filepath.Join(w, "WinSxS")) || paths.Under(path, filepath.Join(w, "Microsoft.NET")) ||
 		paths.Under(path, filepath.Join(w, "assembly"))
 }
+
+// toolName is the name a program goes by for what kind of program it is
+// (see rules_linux.go): its file's own here.
+func toolName(name string) string { return name }

@@ -73,7 +73,7 @@ type Verdict struct {
 // ScriptHost reports whether name (an executable's file name) runs code it's
 // given: what it does depends on the script, not on the program.
 func ScriptHost(name string) bool {
-	n := strings.ToLower(filepath.Base(name))
+	n := toolName(strings.ToLower(filepath.Base(name)))
 	return lolbins[n] || runtimes[n]
 }
 
@@ -244,7 +244,7 @@ func (c *Classifier) Final(image string, pid uint32, bait Bait, sig provenance.R
 }
 
 func (c *Classifier) decide(image string, pid uint32, bait Bait, sig *provenance.Result) Verdict {
-	name := strings.ToLower(filepath.Base(image))
+	name := toolName(strings.ToLower(filepath.Base(image)))
 	valid := sig != nil && sig.Valid
 	signer := ""
 	if sig != nil {
