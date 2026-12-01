@@ -356,11 +356,58 @@ func TestASecondCopyOfTheBrowserIsAnInjector(t *testing.T) {
 	}
 	inj := strings.Join(alerts.InjectorNames(a), "|")
 	why := strings.Join(a.Verdict.Reasons, "\n")
-	if !strings.Contains(inj, "chrome.exe (pid 2000)") || !strings.Contains(inj, "ghost.exe (pid 900) that started it") || !strings.Contains(why, "a second copy of Chrome, not part of the one you're using, started by ghost.exe") {
+	if inj != "chrome.exe (pid 2000)" || strings.Join(alerts.InjectorStarters(a), "|") != "ghost.exe (pid 900)" || !strings.Contains(why, "a second copy of Chrome, not part of the one you're using, started by ghost.exe") {
 		t.Fatalf("injectors %q\nreasons:\n%s", inj, why)
 	}
 	if got := strings.Join(f.blocked, "|"); got != chromeExe+"|"+ghostExe {
 		t.Fatalf("blocked %v (Chrome's own file is never cut off for the copy)", f.blocked)
+	}
+}
+
+// A stealer you opened from the browser's download bar has the browser as
+// its parent: it isn't the browser (it doesn't run the browser's program), so
+// it's an injector like any other, frozen; the browser's own processes,
+// including its crash handler (which holds a handle to the main process and
+// that the main process holds none to), are still left alone.
+func TestDownloadBarStealerIsAnInjector(t *testing.T) {
+	const stealer = `C:\Users\bob\Downloads\invoice.exe`
+	e, f, bait, b := browserUser(t, "balanced", 4410, explorerExe, nil)
+	f.visible[1000] = true
+	f.images[3000] = stealer
+	f.parents[3000] = []procinfo.Ancestor{{PID: 1000, Image: chromeExe, CreateTime: 1}, {PID: 4410, Image: explorerExe, CreateTime: 1}}
+	f.images[1009] = chromeExe // the crash handler: not in the list gathered earlier
+	f.parents[1009] = []procinfo.Ancestor{{PID: 1000, Image: chromeExe, CreateTime: 1}}
+	_ = b
+	f.holders = map[uint32][]procinfo.Holder{1000: {{PID: 1001, Access: 0x1fffff}, {PID: 1009, Access: 0x1f3fff}, {PID: 3000, Access: 0x1fffff}}}
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	a := only(f)
+	if a == nil || !a.Verdict.KeepRunning {
+		t.Fatalf("alert %+v", a)
+	}
+	if !hasP(f.suspended, 3000) || hasP(f.suspended, 1000) || hasP(f.suspended, 1001) || hasP(f.suspended, 1009) {
+		t.Fatalf("suspended %v", f.suspended)
+	}
+	if why := strings.Join(a.Verdict.Reasons, "\n"); !strings.Contains(why, stealer+" holds a handle") {
+		t.Fatalf("reasons:\n%s", why)
+	}
+}
+
+// Windows' own PowerShell run outside your session (a PC's management:
+// Intune, SCCM, an RMM agent) holding the browser's handle is named, not
+// frozen.
+func TestSystemPowerShellHolderIsNamedNotFrozen(t *testing.T) {
+	const psExe = `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`
+	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, nil)
+	f.visible[1000] = true
+	f.images[3300] = psExe
+	f.session0 = map[uint32]bool{3300: true}
+	signed(f, psExe, "Microsoft Windows")
+	f.holders = map[uint32][]procinfo.Holder{1000: {{PID: 3300, Access: 0x1fffff}}}
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	a := only(f)
+	why := strings.Join(a.Verdict.Reasons, "\n")
+	if hasP(f.suspended, 3300) || !strings.Contains(why, "powershell.exe (pid 3300)") || !strings.Contains(why, "named, not frozen") {
+		t.Fatalf("suspended %v\nreasons:\n%s", f.suspended, why)
 	}
 }
 

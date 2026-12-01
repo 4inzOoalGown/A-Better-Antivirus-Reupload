@@ -59,3 +59,25 @@ func hasHolder(hs []Holder, pid uint32) bool {
 	}
 	return false
 }
+
+// Windows hides handles' kernel addresses from a process without the debug
+// privilege (24H2): those entries are all 0 and must match nothing, or every
+// process would look like a holder of everything.
+func TestHandleHoldersIgnoreHiddenAddresses(t *testing.T) {
+	const self, target = 10, 20
+	all := []handleEntry{
+		{Object: 0, UniqueProcessID: self, HandleValue: 0x40},
+		{Object: 0, UniqueProcessID: 30, HandleValue: 0x8, GrantedAccess: 0x1fffff},
+	}
+	if hs, err := match(all, self, map[uintptr]uint32{0x40: target}, InjectAccess, true); err == nil || len(hs) != 0 {
+		t.Fatalf("hidden addresses matched: %+v %v", hs, err)
+	}
+	all = append(all,
+		handleEntry{Object: 0xffff1000, UniqueProcessID: self, HandleValue: 0x44},
+		handleEntry{Object: 0xffff1000, UniqueProcessID: 31, HandleValue: 0x8, GrantedAccess: 0x1fffff},
+		handleEntry{Object: 0xffff1000, UniqueProcessID: 32, HandleValue: 0x8, GrantedAccess: windows.PROCESS_QUERY_LIMITED_INFORMATION})
+	hs, err := match(all, self, map[uintptr]uint32{0x40: target, 0x44: target}, InjectAccess, true)
+	if err != nil || len(hs) != 1 || hs[0].PID != 31 || hs[0].Target != target {
+		t.Fatalf("holders %+v %v", hs, err)
+	}
+}

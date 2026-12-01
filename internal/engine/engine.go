@@ -1399,7 +1399,7 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	// The browser you're using is left running, its internet cut by now; the
 	// program that put its code into it isn't left free (see injectors).
 	var injFrozen []uint32 // its processes, frozen
-	var injectedBy []string
+	var injectedBy, injStarters []string
 	var injRoot injector
 	if host != nil && v.KeepRunning && !test && canTouch {
 		var cutOff []string
@@ -1425,7 +1425,7 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 				continue
 			}
 			root, also := in.pid, ""
-			if c := in.copy; c != nil && c.inst != nil {
+			if c := in.copy; c != nil && c.inst != nil && c.inst.Main != host.inst.Main && !e.inInstance(*host, c.inst.Main) {
 				// A second copy of the browser a stealer runs its code in:
 				// all of that copy, and what started it unless that's one of
 				// Windows' own, ABA, or beyond reach.
@@ -1436,9 +1436,19 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 					}
 				}
 			}
-			more := e.Ops.SuspendTreeSparing(root, spare)
+			// (What was chosen to freeze isn't spared for looking like the
+			// browser: a copy with a forged parent does.)
+			chosen := func(r uint32) func(pid uint32, image string) bool {
+				return func(pid uint32, image string) bool {
+					if pid == r && pid != oa.PID && pid != host.inst.Main {
+						return false
+					}
+					return spare(pid, image)
+				}
+			}
+			more := e.Ops.SuspendTreeSparing(root, chosen(root))
 			if !hasPID(more, in.pid) && !hasPID(frozen, in.pid) && root != in.pid {
-				more = append(more, e.Ops.SuspendTreeSparing(in.pid, spare)...)
+				more = append(more, e.Ops.SuspendTreeSparing(in.pid, chosen(in.pid))...)
 			}
 			if len(injFrozen) == 0 {
 				injRoot = in
@@ -1452,7 +1462,7 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 			}
 			a.Verdict.Reasons = append(a.Verdict.Reasons, in.image+" holds a handle that can write into this "+alerts.BrowserName(image)+"'s memory and start threads in it, so it's what put its code there"+why)
 			if also != "" {
-				injectedBy = append(injectedBy, fmt.Sprintf("%s (pid %d) that started it", filepath.Base(also), in.copy.inst.Starter))
+				injStarters = append(injStarters, fmt.Sprintf("%s (pid %d)", filepath.Base(also), in.copy.inst.Starter))
 				if config.Has(acts, config.ActionBlockProgram) && cls.UserWritable(also) && !e.Ops.Verify(also).Valid && e.Ops.BlockProgram(also) == nil {
 					alsoBlocked = append(alsoBlocked, also)
 					cutOff = append(cutOff, also)
@@ -1468,7 +1478,11 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 			}
 		}
 		if len(injectedBy) > 0 {
-			a.AddAction(config.ActionFreeze, nil, config.InjectorFrozen+strings.Join(injectedBy, ", ")+fmt.Sprintf("; %d process(es) frozen, the %s itself keeps running", len(injFrozen), alerts.BrowserName(image)))
+			started := ""
+			if len(injStarters) > 0 {
+				started = "; " + config.InjectorStarters + strings.Join(injStarters, ", ")
+			}
+			a.AddAction(config.ActionFreeze, nil, config.InjectorFrozen+strings.Join(injectedBy, ", ")+started+fmt.Sprintf("; %d process(es) frozen, the %s itself keeps running", len(injFrozen), alerts.BrowserName(image)))
 		}
 		if len(cutOff) > 0 {
 			a.AddAction(config.ActionBlockProgram, nil, config.AlsoBlocked+strings.Join(cutOff, ", "))
@@ -1515,6 +1529,9 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		}
 		if len(injectedBy) > 0 {
 			a.Summary += ". It froze " + strings.Join(injectedBy, ", ") + ", the program that put its code in"
+			if len(injStarters) > 0 {
+				a.Summary += ", and " + strings.Join(injStarters, ", ") + ", which started it"
+			}
 		}
 	}
 
@@ -1939,8 +1956,6 @@ func (e *Engine) partOfIt(cls *classify.Classifier, pid uint32, image string) bo
 	return !v.Ignored && v.Tier == config.TierCritical
 }
 
-// isFrozen reports whether pid is already on record as frozen (freezing it
-// again would stack a second suspension).
 // frozenBy is the alert a process is on record as frozen for ("" if none).
 func (e *Engine) frozenBy(pid uint32, createTime int64) string {
 	id := ""
@@ -1955,6 +1970,8 @@ func (e *Engine) frozenBy(pid uint32, createTime int64) string {
 	return id
 }
 
+// isFrozen reports whether pid is already on record as frozen (freezing it
+// again would stack a second suspension).
 func (e *Engine) isFrozen(pid uint32, createTime int64) bool {
 	found := false
 	e.Ops.UpdateState(func(st *config.State) error {

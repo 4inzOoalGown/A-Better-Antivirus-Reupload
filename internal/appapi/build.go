@@ -563,6 +563,7 @@ func (s *Source) Alert(a *alerts.Alert) *Alert {
 	}
 	out.CutOff = blockedFor(st, a.ID)
 	out.KeptRunning, out.Injectors, out.OtherAccess = a.Verdict.KeepRunning, alerts.InjectorNames(a), alerts.OtherAccess(a)
+	out.InjectorStarters = alerts.InjectorStarters(a)
 	out.OnScreen, out.StartedBy, out.StartedWhere = a.Verdict.OnScreen, a.Verdict.StartedBy, a.Verdict.StartedWhere
 	if a.Verdict.Host {
 		out.Browser = alerts.BrowserName(a.ExeName())
@@ -892,7 +893,10 @@ func timeline(a *alerts.Alert, r *Report, baitAt time.Time, off func(time.Time) 
 		if a.Verdict.KeepRunning {
 			// The browser you're using is never frozen (what put its code in
 			// may be: the Caught screen names it).
-			label, how = "Kept running, its internet cut", "kept"
+			label, how = "Kept running", "kept"
+			if browserCut(a) {
+				label, how = "Kept running, its internet cut", "keptCut"
+			}
 			if inj := alerts.InjectorNames(a); len(inj) > 0 {
 				label += "; froze " + strings.Join(inj, ", ")
 			}
@@ -1103,4 +1107,18 @@ func readWhat(rd Read) (who, what string) {
 		}
 	}
 	return who, what
+}
+
+// browserCut: the browser an alert is about lost its internet (the
+// block-program action on its own file, not another program's).
+func browserCut(a *alerts.Alert) bool {
+	if a.Process == nil {
+		return false
+	}
+	for _, x := range a.Actions {
+		if x.Action == config.ActionBlockProgram && x.OK && strings.EqualFold(x.Detail, a.Process.Image) {
+			return true
+		}
+	}
+	return false
 }

@@ -286,6 +286,9 @@ type Alert struct {
 	// putting their code into it, never the browser.
 	KeptRunning bool     `json:"keptRunning,omitempty"`
 	Injectors   []string `json:"injectors,omitempty"`
+	// InjectorStarters: frozen with them for starting a copy of the browser
+	// they put their code in through.
+	InjectorStarters []string `json:"injectorStarters,omitempty"`
 	// OtherAccess: programs that also have access to that browser, left
 	// alone as usually normal (signed ones).
 	OtherAccess []string `json:"otherAccess,omitempty"`

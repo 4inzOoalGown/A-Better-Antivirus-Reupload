@@ -70,6 +70,10 @@ const StarterBlocked = "what started it: "
 // running).
 const InjectorFrozen = "the program that put its code in: "
 
+// InjectorStarters starts the part of that detail that names what started
+// a copy of the browser the code was put in through ("started by: ").
+const InjectorStarters = "started by: "
+
 // AlsoBlocked starts the detail of a block-program action that cut off other
 // programs besides the one the alert is about (the program that put its code
 // into the browser you're using, the others in a split-up sweep).
