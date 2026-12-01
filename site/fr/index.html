@@ -5,7 +5,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>A Better Antivirus : détectez et gelez tous les infostealers</title>
-<meta name="description" content="ABA place de faux mots de passe, portefeuilles et identifiants d’applis sur votre ordinateur, et gèle tout programme qui en ouvre un, en général en un dixième de seconde. Gratuit et open source pour Windows, macOS et Linux. Gardez Windows Defender activé.">
+<meta name="description" content="ABA pose de faux mots de passe, portefeuilles et identifiants, et gèle tout programme qui en ouvre un : détection d’infostealers gratuite et open source pour Windows, macOS et Linux.">
+<meta name="robots" content="max-image-preview:large, max-snippet:-1, max-video-preview:-1">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0b0c0b">
 <link rel="icon" href="../logo.svg" type="image/svg+xml">
@@ -23,6 +24,7 @@
 <link rel="alternate" hreflang="de" href="https://abetterantivirus.com/de/">
 <link rel="alternate" hreflang="x-default" href="https://abetterantivirus.com/">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="A Better Antivirus">
 <meta property="og:locale" content="fr_FR">
 <meta property="og:locale:alternate" content="es_ES">
 <meta property="og:locale:alternate" content="pt_BR">
@@ -34,6 +36,7 @@
 <meta property="og:image" content="https://abetterantivirus.com/og.jpg">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
+<meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:alt" content="L’app ABA : un programme gelé dans un bloc de glace après avoir ouvert une fausse connexion Discord.">
 <meta name="twitter:card" content="summary_large_image">
 <script src="../js/early.js"></script>
@@ -312,12 +315,20 @@
     <h2 id="faq-title" class="sec-title">Questions fréquentes</h2>
     <div class="qa">
       <details>
+        <summary>Qu’est-ce qu’un infostealer ?</summary>
+        <p>Un malware qui copie vos mots de passe enregistrés, les cookies du navigateur, vos portefeuilles de cryptomonnaies et les connexions d’apps comme Discord et Telegram, et les envoie à celui qui le contrôle, en général en quelques secondes. Lumma, RedLine et Vidar en sont des exemples connus. Ils arrivent le plus souvent sous forme de cracks, de triches pour jeux, de faux installateurs ou de téléchargements de « Nitro gratuit ». <a href="../what-is-an-infostealer/" hreflang="en">En savoir plus sur les infostealers (en anglais)</a>.</p>
+      </details>
+      <details>
         <summary>Est-ce un antivirus ? Ai-je encore besoin de Defender ?</summary>
         <p>Gardez Defender activé. Le nom est une blague. Un antivirus essaie d’arrêter les malwares avant qu’ils ne s’exécutent ; ABA sert au moment où quelque chose est passé quand même et commence à fouiller vos fichiers. Ils font des travaux différents.</p>
       </details>
       <details>
         <summary>Que ne peut-il pas attraper ?</summary>
         <p>Un infostealer qui ne touche jamais à un appât. Un qui ne prend que les vraies données de votre navigateur et rien d’autre peut passer. Un très rapide peut envoyer quelque chose avant d’être gelé, et un malware qui tourne déjà en administrateur peut désactiver ABA. <a href="https://github.com/vulnix0x4/a-better-antivirus#honest-limitations">Toutes les limites, en termes simples (en anglais).</a></p>
+      </details>
+      <details>
+        <summary>Attrape-t-il les voleurs de jetons Discord et de portefeuilles de cryptomonnaies ?</summary>
+        <p>Oui, quand ils ouvrent un appât. ABA pose de faux jetons Discord, sessions Telegram, identifiants de navigateur et portefeuilles (MetaMask, Exodus, Electrum, Atomic) là où ils les cherchent, sous Windows, macOS et Linux. La vidéo ci-dessus montre un vrai voleur de jetons Discord, gelé 158&nbsp;ms après avoir ouvert le faux jeton.</p>
       </details>
       <details>
         <summary>Va-t-il ralentir mon PC ?</summary>
@@ -344,10 +355,30 @@
         <p>Oui. Il est open source sous licence MIT, sans version payante. <a href="https://github.com/vulnix0x4/a-better-antivirus">Lisez chaque ligne sur GitHub.</a></p>
       </details>
       <details>
+        <summary>Comment savoir si mon PC a déjà un infostealer ?</summary>
+        <p>ABA ne peut pas vous le dire : il n’analyse pas les fichiers et ne voit que ce qui se passe après son installation. Lancez une analyse complète et une analyse hors ligne de Microsoft Defender, puis, depuis un autre appareil, changez vos mots de passe et fermez les autres sessions. <a href="../check-for-infostealers/" hreflang="en">Étape par étape (en anglais)</a>.</p>
+      </details>
+      <details>
         <summary>Comment le désinstaller ?</summary>
         <p>Sous Windows, comme n’importe quelle autre app, depuis Applications installées. Sous macOS et Linux, avec <code>sudo aba uninstall</code>. Il retire ses appâts et tout ce qu’il a ajouté. Votre historique d’alertes est conservé, sauf si vous demandez à le supprimer aussi.</p>
       </details>
     </div>
+  </div>
+</section>
+
+<!-- ═══════════ GUIDES ═══════════
+     Longer pages on infostealers, in English only (site/<name>/index.html,
+     written by hand; scripts/sitei18n puts them in sitemap.xml). -->
+<section class="guides" id="guides" aria-labelledby="guides-title">
+  <div class="wrap">
+    <h2 id="guides-title" class="sec-title">Guides</h2>
+    <p class="sec-sub">Des réponses plus complètes aux questions courantes sur les infostealers. Pour l’instant, en anglais seulement.</p>
+    <ul class="guide-list">
+      <li><a class="guide" href="../what-is-an-infostealer/" hreflang="en"><span class="guide-t">Qu’est-ce qu’un infostealer ?</span><span class="guide-d">Ce qu’ils prennent, comment ils entrent, et pourquoi un cookie volé passe outre votre mot de passe et la double authentification.</span></a></li>
+      <li><a class="guide" href="../check-for-infostealers/" hreflang="en"><span class="guide-t">Vérifier si votre PC a un infostealer</span><span class="guide-d">Les signes, les analyses à lancer et ce qu’il faut changer en premier, depuis un autre appareil.</span></a></li>
+      <li><a class="guide" href="../canary-files/" hreflang="en"><span class="guide-t">Les fichiers canari contre les infostealers</span><span class="guide-d">Pourquoi de faux fichiers que rien ne devrait ouvrir attrapent les voleurs de données, et comment en créer un vous-même.</span></a></li>
+      <li><a class="guide" href="../aba-vs-antivirus/" hreflang="en"><span class="guide-t">ABA ou antivirus</span><span class="guide-d">Ce que fait Windows Defender, ce que fait ABA, et pourquoi il vous faut les deux.</span></a></li>
+    </ul>
   </div>
 </section>
 
@@ -381,6 +412,8 @@
         <li><a href="https://github.com/vulnix0x4/a-better-antivirus/blob/main/SECURITY.md">Politique de sécurité</a></li>
         <li><a href="https://github.com/vulnix0x4/a-better-antivirus/blob/main/LICENSE">Licence (MIT)</a></li>
         <li><a href="https://github.com/vulnix0x4/a-better-antivirus/issues">Signaler un bug</a></li>
+        <li><a href="../what-is-an-infostealer/" hreflang="en">Qu’est-ce qu’un infostealer ? (en anglais)</a></li>
+        <li><a href="../aba-vs-antivirus/" hreflang="en">ABA ou antivirus (en anglais)</a></li>
         <!-- Slot for a future page:
         <li><a href="../code-signing-policy.html">Code signing policy</a></li>
         -->
@@ -389,5 +422,7 @@
     <p class="foot-fine">Windows et Microsoft Defender sont des marques de Microsoft. ABA est un projet indépendant, sans lien avec Microsoft. Polices : Bricolage Grotesque et Geist (<a href="../fonts/LICENSE-geist.txt">SIL Open Font License</a>). Les pages GitHub vers lesquelles pointe ce site sont en anglais.</p>
   </div>
 </footer>
+<!-- Structured data (schema.org) for search engines and AI assistants: made by scripts/sitei18n from this page's own words. Don't edit: run it again. -->
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@id":"https://abetterantivirus.com/#website","@type":"WebSite","alternateName":"ABA","inLanguage":["en","es","pt-BR","fr","de"],"name":"A Better Antivirus","publisher":{"@id":"https://abetterantivirus.com/#project"},"url":"https://abetterantivirus.com/"},{"@id":"https://abetterantivirus.com/#project","@type":"Organization","logo":{"@type":"ImageObject","height":180,"url":"https://abetterantivirus.com/apple-touch-icon.png","width":180},"name":"A Better Antivirus","sameAs":["https://github.com/vulnix0x4/a-better-antivirus"],"url":"https://abetterantivirus.com/"},{"@id":"https://abetterantivirus.com/fr/#page","@type":"FAQPage","about":{"@id":"https://abetterantivirus.com/#app"},"description":"ABA pose de faux mots de passe, portefeuilles et identifiants, et gèle tout programme qui en ouvre un : détection d’infostealers gratuite et open source pour Windows, macOS et Linux.","inLanguage":"fr","isPartOf":{"@id":"https://abetterantivirus.com/#website"},"mainEntity":[{"@type":"Question","acceptedAnswer":{"@type":"Answer","text":"Un malware qui copie vos mots de passe enregistrés, les cookies du navigateur, vos portefeuilles de cryptomonnaies et les connexions d’apps comme Discord et Telegram, et les envoie à celui qui le contrôle, en général en quelques secondes. Lumma, RedLine et Vidar en sont des exemples connus. Ils arrivent le plus souvent sous forme de cracks, de triches pour jeux, de faux installateurs ou de téléchargements de « Nitro gratuit ». En savoir plus sur les infostealers (en anglais)."},"name":"Qu’est-ce qu’un infostealer ?"},{"@type":"Question","acceptedAnswer":{"@type":"Answer","text":"Gardez Defender activé. Le nom est une blague. Un antivirus essaie d’arrêter les malwares avant qu’ils ne s’exécutent ; ABA sert au moment où quelque chose est passé quand même et commence à fouiller vos fichiers. Ils font des travaux différents."},"name":"Est-ce un antivirus ? Ai-je encore besoin de Defender ?"},{"@type":"Question","acceptedAnswer":{"@type":"Answer","text":"Un infostealer qui ne touche jamais à un appât. Un qui ne prend que les vraies données de votre navigateur et rien d’autre peut passer. Un très rapide peut envoyer quelque chose avant d’être gelé, et un malware qui tourne déjà en administrateur peut désactiver ABA. Toutes les limites, en termes simples (en anglais)."},"name":"Que ne peut-il pas attraper ?"},{"@type":"Question","acceptedAnswer":{"@type":"Answer","text":"Oui, quand ils ouvrent un appât. ABA pose de faux jetons Discord, sessions Telegram, identifiants de navigateur et portefeuilles (MetaMask, Exodus, Electrum, Atomic) là où ils les cherchent, sous Windows, macOS et Linux. La vidéo ci-dessus montre un vrai voleur de jetons Discord, gelé 158 ms après avoir ouvert le faux jeton."},"name":"Attrape-t-il les voleurs de jetons Discord et de portefeuilles de cryptomonnaies ?"},{"@type":"Question","acceptedAnswer":{"@type":"Answer","text":"Non. Sous Windows, il utilise environ 0,4 % d’un cœur de processeur au repos (mesuré). Pas de pilote noyau ni d’analyse de fichiers : le système d’exploitation prévient ABA quand un appât est ouvert."},"name":"Va-t-il ralentir mon PC ?"},{"@type":"Question","acceptedAnswer":{"@type":"Answer","text":"Les outils de sauvegarde et de recherche ouvrent parfois un appât. Cliquez sur C’est le mien et ABA laisse ce programme tranquille à partir de là. Les logiciels signés et installés sont en général simplement notés discrètement, sans gel."},"name":"Et s’il gèle une de mes propres applis ?"},{"@type":"Question","acceptedAnswer":{"@type":"Answer","text":"Aucune télémétrie. Il ne se connecte que pour les alertes sur le téléphone si vous les configurez, les canary tokens si vous les activez, une vérification quotidienne des mises à jour sur GitHub si les mises à jour automatiques sont activées et, avec NetShield activé, un téléchargement quotidien de ses listes de blocage. Ce site ne charge rien d’ailleurs non plus."},"name":"Envoie-t-il mes données quelque part ?"},{"@type":"Question","acceptedAnswer":{"@type":"Answer","text":"Un bloqueur de sites intégré à ABA, sous Windows, macOS et Linux. Les recherches de noms passent par le service d’ABA, qui bloque les sites des listes que vous choisissez et transmet tout le reste à vos serveurs DNS habituels. Votre Internet continue de fonctionner si ABA s’arrête. Un navigateur réglé sur son propre DNS chiffré le contourne. Comment ça marche (en anglais)."},"name":"Qu’est-ce que NetShield ?"},{"@type":"Question","acceptedAnswer":{"@type":"Answer","text":"Le service d’arrière-plan d’ABA, « File Access Monitor » : une copie d’aba.exe dans C:\\Program Files\\File Access Monitor. Il porte un nom neutre pour que les infostealers ne le repèrent pas. Ses propriétés de fichier nomment A Better Antivirus, et son SHA-256 correspond au SHA256SUMS.txt de la version."},"name":"Qu’est-ce que famsvc.exe ?"},{"@type":"Question","acceptedAnswer":{"@type":"Answer","text":"Oui. Il est open source sous licence MIT, sans version payante. Lisez chaque ligne sur GitHub."},"name":"Est-il vraiment gratuit ?"},{"@type":"Question","acceptedAnswer":{"@type":"Answer","text":"ABA ne peut pas vous le dire : il n’analyse pas les fichiers et ne voit que ce qui se passe après son installation. Lancez une analyse complète et une analyse hors ligne de Microsoft Defender, puis, depuis un autre appareil, changez vos mots de passe et fermez les autres sessions. Étape par étape (en anglais)."},"name":"Comment savoir si mon PC a déjà un infostealer ?"},{"@type":"Question","acceptedAnswer":{"@type":"Answer","text":"Sous Windows, comme n’importe quelle autre app, depuis Applications installées. Sous macOS et Linux, avec sudo aba uninstall. Il retire ses appâts et tout ce qu’il a ajouté. Votre historique d’alertes est conservé, sauf si vous demandez à le supprimer aussi."},"name":"Comment le désinstaller ?"}],"name":"A Better Antivirus : détectez et gelez tous les infostealers","primaryImageOfPage":{"@type":"ImageObject","height":640,"url":"https://abetterantivirus.com/og.jpg","width":1280},"url":"https://abetterantivirus.com/fr/"},{"@id":"https://abetterantivirus.com/#app","@type":"SoftwareApplication","alternateName":"ABA","applicationCategory":"SecurityApplication","description":"ABA pose de faux mots de passe, portefeuilles et identifiants, et gèle tout programme qui en ouvre un : détection d’infostealers gratuite et open source pour Windows, macOS et Linux.","downloadUrl":"https://github.com/vulnix0x4/a-better-antivirus/releases/latest","image":"https://abetterantivirus.com/og.jpg","isAccessibleForFree":true,"license":"https://opensource.org/license/mit","name":"A Better Antivirus","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"operatingSystem":"Windows 10, Windows 11, macOS 14 or newer, Linux","publisher":{"@id":"https://abetterantivirus.com/#project"},"releaseNotes":"https://github.com/vulnix0x4/a-better-antivirus/blob/main/CHANGELOG.md","sameAs":["https://github.com/vulnix0x4/a-better-antivirus"],"screenshot":"https://abetterantivirus.com/media/app-frozen-1200.webp","url":"https://abetterantivirus.com/fr/"},{"@id":"https://github.com/vulnix0x4/a-better-antivirus","@type":"SoftwareSourceCode","codeRepository":"https://github.com/vulnix0x4/a-better-antivirus","license":"https://opensource.org/license/mit","name":"a-better-antivirus","programmingLanguage":"Go","targetProduct":{"@id":"https://abetterantivirus.com/#app"}},{"@id":"https://abetterantivirus.com/#video","@type":"VideoObject","about":{"@id":"https://abetterantivirus.com/#app"},"contentUrl":"https://abetterantivirus.com/media/demo.mp4","description":"Un vrai voleur de jetons Discord, déguisé en jeu, sur une machine de test sous Windows 11 avec Defender désactivé. Il s’en est pris à un faux jeton Discord. ABA l’a gelé 158 ms plus tard. 47 secondes, musique seulement.","duration":"PT46S","name":"Un vrai infostealer, filmé","thumbnailUrl":"https://abetterantivirus.com/media/demo-poster.webp","uploadDate":"2026-11-20T22:23:07-07:00"}]}</script>
 </body>
 </html>

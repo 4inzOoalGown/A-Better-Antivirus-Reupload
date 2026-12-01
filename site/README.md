@@ -15,6 +15,11 @@ itself; only `app/` is built (see below).
 | `media/` | App pictures (`app-*.webp`), the real demo video and its poster. |
 | `og.jpg` | The link-preview picture (1280 x 640). |
 | `404.html` | Shown for addresses that don't exist. |
+| `what-is-an-infostealer/`, `check-for-infostealers/`, `canary-files/`, `aba-vs-antivirus/` | The guides: longer pages on infostealers, in English only. Written by hand (below). |
+| `robots.txt` | Lets every search engine and AI crawler in (the AI ones by name), keeps them out of `app/`, points at the sitemap. |
+| `sitemap.xml` | Every page, with its languages and the day it last changed. **Made, don't edit.** |
+| `llms.txt` | A plain description of ABA for AI assistants ([llmstxt.org](https://llmstxt.org)). Written by hand, plain ASCII. |
+| `llms-full.txt` | `llms.txt`, the FAQ and the guides in one file. **Made, don't edit.** |
 | `_headers` | Security headers on Cloudflare Pages, including the Content-Security-Policy. |
 
 ## What's on the page
@@ -27,8 +32,10 @@ itself; only `app/` is built (see below).
    Discord login bait and is frozen; visitors can kill it and read the report. Labelled "Simulation ·
    made-up data". Then the real video (a real stealer, frozen in 158 ms).
 4. **Install.** Windows first, macOS and Linux beside it.
-5. **FAQ.** Short answers; the honest limits link to the README's full list.
-6. **Support ABA.** Ko-fi and GitHub Sponsors.
+5. **FAQ.** Short answers; the honest limits link to the README's full list. The questions are the ones people
+   type into a search box or an AI chat ("What is an infostealer?", "Does it catch Discord token stealers…?").
+6. **Guides.** Links to the four guide pages.
+7. **Support ABA.** Ko-fi and GitHub Sponsors.
 
 **Wording:** plain and a little technical. No metaphors or slogans ("set the trap", "something bites"),
 no stacked adjectives, no promise ABA can't keep (it catches stealers that open a bait, not "all" of them).
@@ -70,13 +77,37 @@ translation):
 go run ./scripts/sitei18n
 ```
 
-Change `index.html`, then the same pieces in each language's file, then run it and commit everything.
+Change `index.html`, then the same pieces in each language's file, then run it and commit everything (it also
+writes the structured data, `sitemap.xml` and `llms-full.txt`; run it after changing a guide or `llms.txt` too).
 `go test ./scripts/sitei18n` fails while a page is out of date, while a language misses a piece of the
 English (an English piece that changed is no longer found), or while something a reader sees is still in
 English. The words `js/site.js` writes (the demo's buttons and announcements) are at its top, per
 language. Every page lists every language (`hreflang`, and the language menu in the header, which works
 without JavaScript); the English page offers a visitor's own language in one line, once. The demo opens
 in the page's language. The rules and the glossary are in `docs/translations.md`.
+
+## Search engines and AI assistants
+
+What they read besides the words, and what keeps it honest:
+
+- **Structured data** (schema.org JSON-LD, at the end of each front page): the site, the project, the app
+  (`SoftwareApplication`: free, MIT, Windows/macOS/Linux), its source code, the recorded video and the FAQ
+  (`FAQPage`). `scripts/sitei18n` makes it from the page's own words in every language, so it can't say
+  something the page doesn't. Never add ratings or reviews (`aggregateRating`, `review`): ABA has none to show,
+  and the test fails on them. If `media/demo.mp4` is replaced, change its date and length in
+  `scripts/sitei18n/seo.go`.
+- **The guides** carry their own structured data (`TechArticle`, `BreadcrumbList`) at the top of the file: keep
+  its `headline` the same as the `<h1>`, and `dateModified` the same as the "Updated" date shown on the page.
+  When you change a guide, change that date. Facts in a guide that need a source get one (numbered, listed at
+  the end). A new guide is a new folder with an `index.html` (copy one); `scripts/sitei18n` finds it.
+- **`sitemap.xml`**: a page's `<lastmod>` moves only when its text changes (`scripts/sitei18n/lastmod.json`
+  keeps a fingerprint of each page).
+- `go test ./scripts/sitei18n` also checks every page: one `<h1>`, its own title and description, canonical and
+  `og:url`, `hreflang` both ways with `x-default`, `alt` on every picture, structured data that parses, links
+  inside the site that go somewhere, `robots.txt` and `llms.txt`.
+
+The Content-Security-Policy allows `connect-src 'self'` (not `'none'`) only so checkers that run inside the
+page, like Lighthouse, can read `robots.txt` and `llms.txt`; the page's scripts make no requests.
 
 ## Publishing
 

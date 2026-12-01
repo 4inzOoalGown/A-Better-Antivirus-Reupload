@@ -5,8 +5,8 @@
    "<title>A Better Antivirus: detecte e congele todos os infostealers</title>"
   ],
   [
-   "content=\"ABA plants fake passwords, wallets and app logins on your computer and freezes any program that opens one, usually within a tenth of a second. Free and open source for Windows, macOS and Linux. Keep Windows Defender on.\"",
-   "content=\"O ABA coloca senhas, carteiras e logins de apps falsos no seu computador e congela qualquer programa que abra um deles, normalmente em um décimo de segundo. Gratuito e de código aberto para Windows, macOS e Linux. Mantenha o Windows Defender ligado.\""
+   "content=\"ABA plants fake passwords, wallets and app logins and freezes any program that opens one: free, open-source infostealer detection for Windows, macOS and Linux.\"",
+   "content=\"O ABA coloca senhas, carteiras e logins falsos e congela qualquer programa que abra um deles: detecção de infostealers gratuita e de código aberto para Windows, macOS e Linux.\""
   ],
   [
    "<meta property=\"og:title\" content=\"A Better Antivirus: detect and freeze all infostealers\">",
@@ -471,6 +471,78 @@
   [
    "<p class=\"foot-fine\">Windows and Microsoft Defender are trademarks of Microsoft. ABA is an independent project, not affiliated with Microsoft. Fonts: Bricolage Grotesque and Geist (<a href=\"fonts/LICENSE-geist.txt\">SIL Open Font License</a>).</p>",
    "<p class=\"foot-fine\">Windows e Microsoft Defender são marcas da Microsoft. O ABA é um projeto independente, sem vínculo com a Microsoft. Fontes: Bricolage Grotesque e Geist (<a href=\"fonts/LICENSE-geist.txt\">SIL Open Font License</a>). As páginas do GitHub para as quais este site aponta estão em inglês.</p>"
+  ],
+  [
+   "<summary>What is an infostealer?</summary>",
+   "<summary>O que é um infostealer?</summary>"
+  ],
+  [
+   "<p>Malware that copies your saved passwords, browser cookies, crypto wallets and app logins such as Discord and Telegram, and sends them to whoever runs it, usually within seconds. Lumma, RedLine and Vidar are well-known ones. They usually come as cracks, game cheats, fake installers or “free Nitro” downloads. <a href=\"what-is-an-infostealer/\" hreflang=\"en\">More about infostealers</a>.</p>",
+   "<p>Um malware que copia suas senhas salvas, os cookies do navegador, suas carteiras de criptomoedas e os logins de apps como Discord e Telegram, e envia tudo para quem o controla, normalmente em segundos. Lumma, RedLine e Vidar são alguns conhecidos. Costumam chegar como cracks, cheats de jogos, instaladores falsos ou downloads de “Nitro grátis”. <a href=\"what-is-an-infostealer/\" hreflang=\"en\">Mais sobre infostealers (em inglês)</a>.</p>"
+  ],
+  [
+   "<summary>Does it catch Discord token stealers and crypto wallet stealers?</summary>",
+   "<summary>Ele pega ladrões de tokens do Discord e de carteiras de criptomoedas?</summary>"
+  ],
+  [
+   "<p>Yes, when they open a bait. ABA plants fake Discord tokens, Telegram sessions, browser logins and wallets (MetaMask, Exodus, Electrum, Atomic) where stealers look for them, on Windows, macOS and Linux. The video above is a real Discord token stealer, frozen 158&nbsp;ms after it opened the fake token.</p>",
+   "<p>Sim, quando eles abrem uma isca. O ABA coloca tokens do Discord, sessões do Telegram, logins do navegador e carteiras (MetaMask, Exodus, Electrum, Atomic) falsos onde eles procuram, no Windows, no macOS e no Linux. O vídeo acima é um ladrão de tokens do Discord real, congelado 158&nbsp;ms depois de abrir o token falso.</p>"
+  ],
+  [
+   "<summary>How do I know if my PC already has an infostealer?</summary>",
+   "<summary>Como sei se meu PC já tem um infostealer?</summary>"
+  ],
+  [
+   "<p>ABA can't tell you: it doesn't scan, and it only sees what happens after it's installed. Run a full scan and a Microsoft Defender Offline scan, then, from another device, change your passwords and sign out of other sessions. <a href=\"check-for-infostealers/\" hreflang=\"en\">Step by step</a>.</p>",
+   "<p>O ABA não consegue dizer: ele não verifica arquivos e só vê o que acontece depois de instalado. Faça uma verificação completa e uma verificação offline do Microsoft Defender e depois, de outro dispositivo, troque suas senhas e encerre as outras sessões. <a href=\"check-for-infostealers/\" hreflang=\"en\">Passo a passo (em inglês)</a>.</p>"
+  ],
+  [
+   "<h2 id=\"guides-title\" class=\"sec-title\">Guides</h2>",
+   "<h2 id=\"guides-title\" class=\"sec-title\">Guias</h2>"
+  ],
+  [
+   "<p class=\"sec-sub\">Longer answers to what people ask about infostealers.</p>",
+   "<p class=\"sec-sub\">Respostas mais longas para o que as pessoas perguntam sobre infostealers. Por enquanto, só em inglês.</p>"
+  ],
+  [
+   "<span class=\"guide-t\">What is an infostealer?</span>",
+   "<span class=\"guide-t\">O que é um infostealer?</span>"
+  ],
+  [
+   "<span class=\"guide-d\">What they take, how they get in, and why a stolen cookie gets past your password and 2FA.</span>",
+   "<span class=\"guide-d\">O que eles levam, como entram e por que um cookie roubado passa pela sua senha e pela verificação em duas etapas.</span>"
+  ],
+  [
+   "<span class=\"guide-t\">How to check your PC for an infostealer</span>",
+   "<span class=\"guide-t\">Como verificar se seu PC tem um infostealer</span>"
+  ],
+  [
+   "<span class=\"guide-d\">The signs, the scans to run, and what to change first, from another device.</span>",
+   "<span class=\"guide-d\">Os sinais, as verificações a fazer e o que trocar primeiro, de outro dispositivo.</span>"
+  ],
+  [
+   "<span class=\"guide-t\">Canary files against infostealers</span>",
+   "<span class=\"guide-t\">Arquivos canário contra infostealers</span>"
+  ],
+  [
+   "<span class=\"guide-d\">Why fake files that nothing should open catch stealers, and how to set one up yourself.</span>",
+   "<span class=\"guide-d\">Por que arquivos falsos que nada deveria abrir pegam ladrões de dados, e como criar um você mesmo.</span>"
+  ],
+  [
+   "<span class=\"guide-t\">ABA vs antivirus</span>",
+   "<span class=\"guide-t\">ABA ou antivírus</span>"
+  ],
+  [
+   "<span class=\"guide-d\">What Windows Defender does, what ABA does, and why you want both.</span>",
+   "<span class=\"guide-d\">O que o Windows Defender faz, o que o ABA faz e por que vale ter os dois.</span>"
+  ],
+  [
+   "hreflang=\"en\">What is an infostealer?</a></li>",
+   "hreflang=\"en\">O que é um infostealer? (em inglês)</a></li>"
+  ],
+  [
+   "hreflang=\"en\">ABA vs antivirus</a></li>",
+   "hreflang=\"en\">ABA ou antivírus (em inglês)</a></li>"
   ]
  ]
 }

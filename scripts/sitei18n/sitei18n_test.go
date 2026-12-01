@@ -39,8 +39,8 @@ var same = map[string]bool{
 	"Windows": true, "macOS": true, "Linux": true, "FAQ": true, "404": true, "systemd": true, "Demo": true,
 	"English": true, "Español": true, "Português (Brasil)": true, "Français": true, "Deutsch": true, "EN": true,
 	"NitroGen-Free.exe": true, "0": true, "1": true, "2": true, "3": true,
-	// (the term people search for; a licence's name; German "in")
-	"infostealers": true, "SIL Open Font License": true, "in": true,
+	// (the term people search for; a licence's name; German "in"; French "Guides")
+	"infostealers": true, "SIL Open Font License": true, "in": true, "Guides": true,
 }
 
 func TestEveryWordIsTranslated(t *testing.T) {
@@ -61,6 +61,9 @@ func TestEveryWordIsTranslated(t *testing.T) {
 		t.Fatal(err)
 	}
 	for dir, page := range pages {
+		if dir == "" { // the English page
+			continue
+		}
 		for _, w := range seen(t, page) {
 			if english[w] && !same[w] && !code.MatchString(w) {
 				t.Errorf("%s: still in English: %q", dir, w)
