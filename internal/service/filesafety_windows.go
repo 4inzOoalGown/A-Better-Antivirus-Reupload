@@ -52,6 +52,10 @@ const (
 	sideLoadCheck = 3 * time.Second
 )
 
+// beforeSignature, when set, runs before each signature check (tests:
+// a slow disk).
+var beforeSignature func(path string)
+
 type fileFacts struct {
 	sig  *provenance.Result
 	hash string
@@ -132,7 +136,12 @@ func (s *server) verifyWithin(p string, d time.Duration) (provenance.Result, saf
 		}
 		factsMu.Unlock()
 	}
-	lf, skip := once("sig|"+st.Ident()+"|"+strings.ToLower(p), d, func() safefile.Facts { return safefile.Look(p, safefile.Options{NoHash: true}) })
+	lf, skip := once("sig|"+st.Ident()+"|"+strings.ToLower(p), d, func() safefile.Facts {
+		if beforeSignature != nil {
+			beforeSignature(p)
+		}
+		return safefile.Look(p, safefile.Options{NoHash: true})
+	})
 	switch {
 	case skip != "":
 		return safefile.Unchecked(skip), st

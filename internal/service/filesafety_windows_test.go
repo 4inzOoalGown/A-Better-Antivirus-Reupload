@@ -413,3 +413,14 @@ func TestOwnFilesThroughAJunction(t *testing.T) {
 		t.Fatal("ABA's own program, installed through a junction, wasn't recognised")
 	}
 }
+
+// A signature check slower than its time is Unknown as slow (never
+// unsigned): see classify for what that excuses.
+func TestVerifySlow(t *testing.T) {
+	beforeSignature = func(string) { time.Sleep(700 * time.Millisecond) }
+	defer func() { beforeSignature = nil }()
+	r, _ := (&server{}).verifyWithin(`C:\Windows\System32\kernel32.dll`, 200*time.Millisecond)
+	if !r.Unknown || r.Unchecked != provenance.UncheckedSlow {
+		t.Fatalf("slow: %+v", r)
+	}
+}
