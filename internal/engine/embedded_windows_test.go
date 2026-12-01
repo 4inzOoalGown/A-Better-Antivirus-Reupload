@@ -8,6 +8,7 @@ import (
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
+	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 )
 
 // chromeUser sets the engine up for someone who really uses Chrome, with
@@ -15,7 +16,11 @@ import (
 // bait's path and Chrome's Local State file.
 func chromeUser(t *testing.T, e *Engine) (bait, localState string) {
 	t.Helper()
-	local := filepath.Join(t.TempDir(), "AppData", "Local")
+	// (The temporary folder by its long name: on a CI runner it's an 8.3
+	// name, C:\Users\RUNNER~1\…, which only resolves for files that exist.
+	// ABA indexes a bait by its long name, so a bait indexed before its file
+	// was made would otherwise not match the read of it.)
+	local := filepath.Join(paths.Long(t.TempDir()), "AppData", "Local")
 	ud := filepath.Join(local, `Google\Chrome\User Data`)
 	os.MkdirAll(ud, 0o755)
 	localState = filepath.Join(ud, "Local State")
