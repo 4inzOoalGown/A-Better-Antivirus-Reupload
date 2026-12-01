@@ -44,7 +44,9 @@ const (
 	// to a signed program was padded to be (no genuine one comes near):
 	// that's held against it.
 	maxVerify = 512 << 20
-	factsFor  = 2 * time.Minute // what's found is kept that long, per file state (safefile.Stamp.Key)
+	// factsFor: what's found is kept that long, per file state (its change
+	// journal number moves with any change: safefile.Stamp.Key).
+	factsFor = 24 * time.Hour
 	// sideLoadCheck: listing a program's DLLs and checking the ones from its
 	// own folder, all of it, before its verdict (it's frozen by then).
 	sideLoadCheck = 3 * time.Second
@@ -150,6 +152,20 @@ func (s *server) verifyWithin(p string, d time.Duration) (provenance.Result, saf
 	return r, st
 }
 
+// rememberHash keeps the fingerprint a look found (the one after an alert,
+// with more time than matching a rule gets) for the file in the state it
+// was read in.
+func rememberHash(lf safefile.Facts) {
+	if lf.SHA256 == "" {
+		return
+	}
+	if f := cached(lf.Stamp()); f != nil {
+		factsMu.Lock()
+		f.hash = lf.SHA256
+		factsMu.Unlock()
+	}
+}
+
 // lookHash reads p (in the state st) safely within hashWait: its SHA-256
 // ("" if it can't, or it's bigger than maxHash), and the state of what was
 // read.
@@ -207,11 +223,17 @@ func (s *server) ownFiles() (selfID, cliID string, selfSize, cliSize int64, self
 		self.of, self.known = of, false
 	}
 	if !self.known {
-		a, _ := statOf(s.selfExe)
-		b, _ := statOf(s.cliExe)
-		ha, hb := lookHash(s.selfExe, a).SHA256, lookHash(s.cliExe, b).SHA256
-		self.selfID, self.cliID, self.selfSize, self.cliSize, self.selfHash, self.cliHash = a.ID, b.ID, a.Size, b.Size, ha, hb
-		self.known = a.ID != "" && ha != "" && (s.cliExe == "" || (b.ID != "" && hb != ""))
+		// (ABA's own install paths, by the plain route: see safefile.Own.)
+		own := func(p string) safefile.Facts {
+			if p == "" {
+				return safefile.Facts{}
+			}
+			f, _ := once("own|"+strings.ToLower(p), hashWait, func() safefile.Facts { return safefile.Own(p) })
+			return f
+		}
+		a, b := own(s.selfExe), own(s.cliExe)
+		self.selfID, self.cliID, self.selfSize, self.cliSize, self.selfHash, self.cliHash = a.ID, b.ID, a.Size, b.Size, a.SHA256, b.SHA256
+		self.known = a.ID != "" && a.SHA256 != "" && (s.cliExe == "" || (b.ID != "" && b.SHA256 != ""))
 	}
 	return self.selfID, self.cliID, self.selfSize, self.cliSize, self.selfHash, self.cliHash
 }
@@ -241,14 +263,16 @@ func (s *server) isSelf(image string) bool {
 // below it) that nothing vouches for: DLL sideloading, a stealer riding
 // inside a signed program started from a folder it controls. The DLLs are
 // named by Windows (procinfo.Modules), not by the program's own list, and
-// checked safely, every one of them, within sideLoadCheck in all.
+// checked safely, within sideLoadCheck in all.
 //
 // dll is the first one held against it, why says why: not signed, a
-// signature that doesn't check out, or one the program kept ABA from
-// checking (held, a link, a stream, gone, padded too big to check in
-// time). unsure says what couldn't be told for reasons it had no hand in
-// (a slow check, ABA too busy, a list it couldn't finish): that's said,
-// not held against it (a genuine app on a slow PC reading its own decoy).
+// signature that doesn't check out, one the program kept ABA from checking
+// (held, a link, a stream, gone, padded too big to check, its contents not
+// on this PC), or one with no signature of its own that ABA ran out of time
+// before checking. unsure says what couldn't be told for reasons it had no
+// hand in (a slow check, ABA too busy, a list it couldn't finish): that's
+// said, not held against it (a genuine app on a slow PC reading its own
+// decoy).
 func (s *server) sideLoaded(pid uint32, image string) (dll, why, unsure string) {
 	dir := strings.ToLower(filepath.Dir(image)) + `\`
 	if len(dir) < 4 {
@@ -256,23 +280,76 @@ func (s *server) sideLoaded(pid uint32, image string) (dll, why, unsure string) 
 	}
 	until := time.Now().Add(sideLoadCheck)
 	files, complete := procinfo.ModulesWithin(pid, sideLoadCheck*2/3)
-	return judgeDLLs(files, complete, image, until, s.verifyWithin)
+	embedded := func(p string, d time.Duration) (bool, string) {
+		type res struct {
+			signed bool
+			skip   string
+		}
+		r, skip := once("pe|"+strings.ToLower(p), d, func() res {
+			signed, skip := safefile.EmbeddedSignature(p)
+			return res{signed, skip}
+		})
+		if skip != "" {
+			return false, skip
+		}
+		return r.signed, r.skip
+	}
+	return judgeDLLs(files, complete, image, until, embedded, s.verifyWithin)
 }
 
 // judgeDLLs is sideLoaded's verdict on files (what the program had
-// loaded; complete: all of it), checking each from image's folder with
-// verify until then.
+// loaded; complete: all of it): the ones from image's folder, first a look
+// at their headers (which have a signature of their own), then their
+// signatures, those without one first (checking those is quick: a Windows
+// catalog, or nothing), all until then. A stealer can't hide its small
+// unsigned DLL behind big signed ones that take the time.
 func judgeDLLs(files []string, complete bool, image string, until time.Time,
+	embedded func(p string, d time.Duration) (bool, string),
 	verify func(p string, d time.Duration) (provenance.Result, safefile.Stamp)) (dll, why, unsure string) {
 	dir := strings.ToLower(filepath.Dir(image)) + `\`
+	var bare, own []string     // no signature of their own (or not known yet); their own
+	known := map[string]bool{} // in bare: known to have none
 	var unsures []string
+	note := func(f, why string) {
+		if len(unsures) < 3 {
+			unsures = append(unsures, "it couldn't check "+filepath.Base(f)+" ("+why+")")
+		}
+	}
+	outOfTime := false
 	for _, f := range files {
 		if !strings.HasPrefix(strings.ToLower(f), dir) || paths.Same(f, image) {
 			continue
 		}
 		left := time.Until(until)
 		if left <= 0 {
-			unsures = append(unsures, "it ran out of time checking the DLLs it loaded from its own folder")
+			outOfTime = true
+			bare = append(bare, f) // (not looked at: checked below if there's time, which there isn't)
+			continue
+		}
+		signed, skip := embedded(f, min(left, time.Second))
+		switch r := safefile.Unchecked(skip); {
+		case skip == "" && signed:
+			own = append(own, f)
+		case skip == "":
+			bare = append(bare, f)
+			known[f] = true
+		case !r.Unknown || r.Unchecked == provenance.UncheckedCloud:
+			// (Held, a link, gone…: the program's doing. Its contents not on
+			// this PC: a DLL that's loaded can't be a real cloud file.)
+			return f, dllWhy(r), ""
+		default:
+			bare = append(bare, f) // (slow or busy: its signature is asked next)
+		}
+	}
+	for i, f := range append(append([]string(nil), bare...), own...) {
+		left := time.Until(until)
+		if left <= 0 {
+			for _, g := range bare[min(i, len(bare)):] {
+				if known[g] {
+					return g, "it carries no signature of its own, and ABA ran out of time before it could check it any further", ""
+				}
+			}
+			outOfTime = true
 			break
 		}
 		r, st := verify(f, min(left, verifyWait))
@@ -282,11 +359,14 @@ func judgeDLLs(files []string, complete bool, image string, until time.Time,
 			return f, dllWhy(r), ""
 		case r.Unchecked == provenance.UncheckedBig:
 			return f, fmt.Sprintf("it's padded to %d MB, too big to check before the alert", st.Size>>20), ""
+		case r.Unchecked == provenance.UncheckedCloud:
+			return f, dllWhy(r), ""
 		default:
-			if len(unsures) < 3 {
-				unsures = append(unsures, "it couldn't check "+filepath.Base(f)+" ("+strings.TrimPrefix(r.Error, "not checked: ")+")")
-			}
+			note(f, strings.TrimPrefix(r.Error, "not checked: "))
 		}
+	}
+	if outOfTime {
+		unsures = append(unsures, "it ran out of time checking the DLLs it loaded from its own folder")
 	}
 	if !complete {
 		unsures = append(unsures, "it couldn't finish listing what it had loaded")
@@ -297,6 +377,8 @@ func judgeDLLs(files []string, complete bool, image string, until time.Time,
 // dllWhy says why a DLL's signature r is held against it.
 func dllWhy(r provenance.Result) string {
 	switch {
+	case r.Unchecked == provenance.UncheckedCloud:
+		return "its contents aren't on this PC, which a DLL that's loaded can't really be"
 	case r.Signed:
 		return "its signature doesn't check out"
 	case strings.HasPrefix(r.Error, "not checked: "):

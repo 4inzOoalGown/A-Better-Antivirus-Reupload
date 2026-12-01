@@ -286,9 +286,11 @@ func ShowPopup(a *alerts.Alert, cli string) {
 		// Nothing was done to it: one click to say it's yours.
 		icon := uint32(mbIconWarning)
 		ask := "\nShould " + a.ExeName() + " be reading " + baitWhat(a) + "?\n\n"
-		if _, why := trust.Rule(a); why == "" {
+		forGood := trust.ForGood(a)
+		if forGood {
 			ask += "Yes = It's mine: trust it for this, no more alerts about it\n"
 		} else {
+			_, why := trust.Rule(a)
 			ask += "Yes = It's mine (just this once: " + why + ")\n"
 		}
 		ask += "No = Not sure: keep alerting (review later with `aba alerts`)" + warnings(a)
@@ -296,7 +298,11 @@ func ShowPopup(a *alerts.Alert, cli string) {
 			icon = mbIconError
 		}
 		if messageBox(title, body+ask, mbYesNo|icon) == idYes && cli != "" {
-			RunElevated(cli, "trust", a.ID)
+			if forGood {
+				RunElevated(cli, "trust", a.ID)
+			} else {
+				RunElevated(cli, "trust", "--once", a.ID)
+			}
 		}
 	}
 }

@@ -1054,11 +1054,9 @@ func LockedView(p *config.Public, version, alertID string, now time.Time) *Locke
 }
 
 // OneClickTrust reports whether "It's mine" trusts the program for good
-// (else it lets it run once and trusts nothing; see trust.Rule).
-func OneClickTrust(a *alerts.Alert) bool {
-	_, why := trust.Rule(a)
-	return why == ""
-}
+// (else it lets it run once and trusts nothing, and the app asks for
+// exactly that: act trust "once"). See trust.ForGood.
+func OneClickTrust(a *alerts.Alert) bool { return trust.ForGood(a) }
 
 // exeName is the caught program's file name (an alert from Windows read on
 // any system in the tests: both separators count).

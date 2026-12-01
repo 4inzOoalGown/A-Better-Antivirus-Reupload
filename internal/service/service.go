@@ -876,8 +876,12 @@ func (s *server) Resolve(image, cmdline, cwd, sid string) *hosted.Target {
 	return hosted.Machine(image, cmdline, cwd, sid, true)
 }
 
-func (s *server) Examine(p string, o safefile.Options) safefile.Facts { return safefile.Look(p, o) }
+func (s *server) Examine(p string, o safefile.Options) safefile.Facts {
+	f := safefile.Look(p, o)
+	rememberHash(f) // (a fingerprint read after the alert makes matching a rule pinned to it cheap)
+	return f
+}
 
 func (s *server) Modules(pid uint32) ([]string, bool) { return procinfo.Modules(pid) }
 
-func (s *server) FileID(p string) (string, bool) { return safefile.ID(p) }
+func (s *server) FileID(p string) (string, bool) { return safefile.BaitID(p) }

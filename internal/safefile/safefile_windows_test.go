@@ -347,3 +347,53 @@ func TestStampSeesARewrite(t *testing.T) {
 		t.Errorf("Look's stamp %+v, Stat's %+v", f.Stamp(), after)
 	}
 }
+
+// A bait's identity through a profile folder moved by a junction (and a
+// junction inside that), never through a link in the bait's own place or
+// one to another computer.
+func TestBaitIDThroughLocalLinks(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real", "inner")
+	os.MkdirAll(real, 0o755)
+	bait := filepath.Join(real, "Login Data")
+	write(t, bait, "bait")
+	want, ok := ID(bait)
+	if !ok {
+		t.Fatal("no ID for the bait itself")
+	}
+	mk := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("cmd", append([]string{"/c", "mklink"}, args...)...).CombinedOutput(); err != nil {
+			t.Skipf("mklink %v: %v %s", args, err, out)
+		}
+	}
+	prof := filepath.Join(dir, "Profile")
+	mk("/J", prof, filepath.Join(dir, "real"))
+	nested := filepath.Join(dir, "real", "nested")
+	mk("/J", nested, real)
+	for _, p := range []string{filepath.Join(prof, "inner", "Login Data"), filepath.Join(prof, "nested", "Login Data")} {
+		if id, ok := BaitID(p); !ok || id != want {
+			t.Errorf("BaitID(%s) = %q %v, want %q", p, id, ok, want)
+		}
+		if _, ok := ID(p); ok {
+			t.Errorf("ID(%s) went through a link", p)
+		}
+	}
+	rel := filepath.Join(dir, "rel")
+	mk("/D", rel, `real\inner`) // a relative symbolic link
+	if id, ok := BaitID(filepath.Join(rel, "Login Data")); !ok || id != want {
+		t.Errorf("through a relative symbolic link: %q %v", id, ok)
+	}
+	// The bait itself a link: no identity.
+	ln := filepath.Join(dir, "ln")
+	mk(ln, bait)
+	if _, ok := BaitID(ln); ok {
+		t.Error("a link in the bait's place gave an identity")
+	}
+	// A folder link to another computer: refused before any connection.
+	unc := filepath.Join(dir, "unc")
+	mk("/D", unc, `\\127.0.0.1\C$\Windows`)
+	if _, ok := BaitID(filepath.Join(unc, "win.ini")); ok {
+		t.Error("an identity through a link to another computer")
+	}
+}

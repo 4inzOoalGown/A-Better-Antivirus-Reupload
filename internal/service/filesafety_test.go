@@ -100,7 +100,7 @@ func TestOnceBusyAndPanic(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if _, skip := once("t3|panic", time.Second, func() int { panic("x") }); skip != safefile.SkipFailed {
+	if _, skip := once("t3|panic", time.Second, func() int { panic("x") }); skip != safefile.SkipCrashed {
 		t.Fatalf("a panicking look: %q", skip)
 	}
 }

@@ -492,9 +492,10 @@ func (s *server) indexBaitFiles(st *config.State) {
 				continue
 			}
 			live[strings.ToLower(f.Path)] = true
-			// (Its identity without following a link: a link put in a
-			// bait's place says nothing about the bait.)
-			if id, ok := safefile.ID(f.Path); ok {
+			// (Its identity through links to other local folders on the way
+			// (a profile moved by a junction), never through one in the
+			// bait's place: it says nothing about the bait.)
+			if id, ok := safefile.BaitID(f.Path); ok {
 				ids[id] = f.Path
 			}
 		}
@@ -519,7 +520,7 @@ func (s *server) indexBaitFiles(st *config.State) {
 // indexBaitFiles): every identity on record for path that isn't the file
 // there now.
 func (s *server) formerCopies(path string) []formerCopy {
-	cur, _ := safefile.ID(path) // (no link followed: see indexBaitFiles)
+	cur, _ := safefile.BaitID(path) // (see indexBaitFiles)
 	s.mu.Lock()
 	var ids []string
 	for id, p := range s.baitIDs {

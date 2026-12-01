@@ -21,6 +21,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/origin"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
+	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
 	"github.com/vulnix0x4/a-better-antivirus/internal/safefile"
 )
 
@@ -94,6 +95,9 @@ type found struct {
 	// (see procinfo.Modules).
 	incomplete bool
 	sha256     string // the program's own fingerprint
+	// signature: the program's signature, checked again after the alert
+	// with more time, when it couldn't be before (nil: not, or still not).
+	signature *provenance.Result
 }
 
 // afterAlert looks at what a's program ran and (while it's frozen) had
@@ -134,7 +138,7 @@ func (e *Engine) afterAlert(a *alerts.Alert, c autopsy.Case, full bool) bool {
 		e.Ops.Logf("alert %s: looking at what it ran and loaded took too long; left out", a.ID)
 		return false
 	}
-	if f.hosted == nil && f.parents == nil && !f.listed && f.origin == nil && f.sha256 == "" {
+	if f.hosted == nil && f.parents == nil && !f.listed && f.origin == nil && f.sha256 == "" && f.signature == nil {
 		return false
 	}
 	// A new copy of the program's details, not a change to the one others
@@ -156,6 +160,12 @@ func (e *Engine) afterAlert(a *alerts.Alert, c autopsy.Case, full bool) bool {
 	if f.sha256 != "" {
 		np.SHA256 = f.sha256
 	}
+	if f.signature != nil && np.Signature.Unknown {
+		// (The verdict stays: it was judged on what could be known then.
+		// This is for you, and for trusting a signed program by its
+		// publisher.)
+		np.Signature = *f.signature
+	}
 	a.Process = &np
 	e.mu.Unlock()
 	return true
@@ -166,7 +176,7 @@ func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Cas
 	var f found
 	baits := e.baitIDs()
 	bait := func(id string) string { return baits[id] }
-	examineUpTo := func(path string, max int64, step time.Duration) (safefile.Facts, bool) {
+	examineWith := func(path string, o safefile.Options, step time.Duration) (safefile.Facts, bool) {
 		d := step
 		if left := time.Until(deadline); left < d {
 			d = left
@@ -174,22 +184,25 @@ func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Cas
 		if d <= 0 {
 			return safefile.Facts{}, false
 		}
-		return withinValue(d, func() safefile.Facts {
-			return e.Ops.Examine(path, safefile.Options{MaxHash: max, Deadline: time.Now().Add(d), Bait: bait})
-		})
+		o.Deadline, o.Bait = time.Now().Add(d), bait
+		return withinValue(d, func() safefile.Facts { return e.Ops.Examine(path, o) })
+	}
+	examineUpTo := func(path string, max int64, step time.Duration) (safefile.Facts, bool) {
+		return examineWith(path, safefile.Options{MaxHash: max}, step)
 	}
 	examine := func(path string) (safefile.Facts, bool) { return examineUpTo(path, maxPayload, e.stepWait) }
 
-	// The program's own file: its fingerprint and download mark (both read
-	// before the alert once; see ProcessDetails). A bigger file than a
-	// payload is fingerprinted, with more time, within the overall limit.
+	// The program's own file: its fingerprint and download mark (its
+	// signature was checked before the alert). A bigger file than a
+	// payload is fingerprinted, with a little more time, leaving the rest
+	// for what it ran and loaded.
 	var marks []*origin.Origin // download marks, in the order they count
 	if p.Image != "" {
-		max, step := int64(maxProgram), 3*e.stepWait
+		max, step := int64(maxProgram), e.stepWait+e.stepWait/3
 		if !full {
 			max, step = cheapProgram, e.stepWait
 		}
-		if facts, ok := examineUpTo(p.Image, max, step); ok {
+		if facts, ok := examineWith(p.Image, safefile.Options{MaxHash: max, NoSignature: true}, step); ok {
 			f.sha256 = facts.SHA256
 			marks = append(marks, origin.FromZone(p.Image, facts.Zone))
 		}
@@ -327,6 +340,15 @@ func (e *Engine) look(cls *classify.Classifier, p *alerts.Process, c autopsy.Cas
 		}
 		f.listed, f.incomplete = true, !complete
 	}
+
+	// A signature that couldn't be checked before the alert (too big, too
+	// slow), checked with what time is left: a signed program is then
+	// shown as signed, and can be trusted by its publisher.
+	if full && p.Image != "" && p.Signature.Unknown {
+		if facts, ok := examineWith(p.Image, safefile.Options{NoHash: true}, time.Until(deadline)); ok && facts.Signature != nil && !facts.Signature.Unknown {
+			f.signature = facts.Signature
+		}
+	}
 	return f
 }
 
@@ -392,7 +414,7 @@ func (e *Engine) baitIDs() map[string]string {
 	e.mu.Unlock()
 	out := map[string]string{}
 	for p, id := range byPath {
-		if fid, ok := e.Ops.FileID(p); ok { // (no link followed: safefile.ID)
+		if fid, ok := e.Ops.FileID(p); ok { // (safefile.BaitID: no link in the bait's place)
 			out[fid] = id
 		}
 	}

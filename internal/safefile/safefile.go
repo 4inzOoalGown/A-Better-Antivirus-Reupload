@@ -107,6 +107,7 @@ const (
 	SkipFailed  = "ABA couldn't open it"
 	SkipGone    = "it isn't there"
 	SkipBusy    = "ABA had too many other files to look at just then"
+	SkipCrashed = "ABA's own look at it failed"
 )
 
 // Unchecked is the signature result for a file whose look was skipped
@@ -122,6 +123,8 @@ func Unchecked(skip string) provenance.Result {
 		why, skip = provenance.UncheckedSlow, "checking it took too long"
 	case SkipBusy:
 		why = provenance.UncheckedBusy
+	case SkipCrashed:
+		why = provenance.UncheckedError
 	case SkipCloud:
 		why = provenance.UncheckedCloud
 	case SkipOldWin:
@@ -223,7 +226,7 @@ func SetLog(f func(format string, a ...any)) { logf.Store(&f) }
 
 // Go runs fn on its own, counted against MaxInFlight until it returns;
 // false (fn not run) when that many are under way already. A panic in fn
-// ends it quietly.
+// ends it (logged: see SetLog).
 func Go(fn func()) bool {
 	if n := inFlight.Add(1); n > MaxInFlight {
 		inFlight.Add(-1)
@@ -237,7 +240,13 @@ func Go(fn func()) bool {
 	}
 	go func() {
 		defer inFlight.Add(-1)
-		defer func() { recover() }()
+		defer func() {
+			if r := recover(); r != nil {
+				if f := logf.Load(); f != nil && *f != nil {
+					(*f)("PANIC in a file look: %v", r)
+				}
+			}
+		}()
 		fn()
 	}()
 	return true

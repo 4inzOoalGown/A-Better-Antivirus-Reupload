@@ -13,10 +13,18 @@
 - Sideloading is judged from the DLLs Windows says are loaded, not the program's own list, and every DLL from its
   folder is checked: one that isn't signed, or that the program kept ABA from checking (holding it, a link, padded
   past 512 MB), counts against it; one that was merely slow to check is mentioned, not held against a genuine app.
+  DLLs with no signature of their own are checked first, so big signed ones loaded before can't use up the time.
+- Baits in a profile or app folder moved by a junction to another local folder keep their identity; ABA's own
+  program installed through one is still known as ABA's.
 - What a program causes itself never earns it a pass: only a slow signature check lets an administrator's program
   in an admin-only folder wait for the event log, and the Windows folders standard users can write to (Tasks,
   tracing, spool\drivers\color…) count as user folders. ABA being too busy to look is never a pass either.
-- Trusting a program from the popup or the app never reads its file (it uses the fingerprint read after the alert).
+- Trusting a program from the popup or the app never reads its file (it uses the fingerprint read after the alert,
+  or reads it the safe way). "It's mine" says "from now on" exactly when it will be: when it says "this once", it
+  trusts nothing, whatever ABA learns about the program meanwhile.
+- A signature check that's merely slow (right after an update or sign-in) no longer makes a Windows program, the
+  search indexer or the genuine app reading its own decoy critical. A program too big to check before its alert
+  is checked afterwards, so a signed one can be trusted by its publisher.
 - A file that never answers can't use up ABA's looks: one look per file at a time; isolation no longer needs a look
   at ABA's own file at that moment (and cuts the PC off even without ABA's exception).
 - OneDrive files that are on the PC (in sync) are fingerprinted and checked like any file again; `attrib +O` no

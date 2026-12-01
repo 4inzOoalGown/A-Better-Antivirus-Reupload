@@ -112,7 +112,7 @@ func (c *Classifier) SweepExempt(image string, pid uint32, sig *provenance.Resul
 		return true
 	}
 	for _, p := range builtinIgnore {
-		if Glob(c.Env.expand(p), image) && (sig == nil || sig.Unchecked == provenance.UncheckedBusy || (sig.Valid && osVendor(signer))) {
+		if Glob(c.Env.expand(p), image) && (sig == nil || sig.NotItsDoing() || (sig.Valid && osVendor(signer))) {
 			return true
 		}
 	}
@@ -253,8 +253,9 @@ func (c *Classifier) decide(image string, pid uint32, bait Bait, sig *provenance
 	}
 	for _, p := range builtinIgnore {
 		// (Matched by its admin-only path; then by Microsoft's signature,
-		// unless ABA was too busy to check it.)
-		if Glob(c.Env.expand(p), image) && (sig == nil || sig.Unchecked == provenance.UncheckedBusy || (valid && osVendor(signer))) {
+		// unless that couldn't be checked for reasons that say nothing about
+		// the file: a slow disk after an update, ABA too busy.)
+		if Glob(c.Env.expand(p), image) && (sig == nil || sig.NotItsDoing() || (valid && osVendor(signer))) {
 			return Verdict{Tier: config.TierInfo, Ignored: true, Builtin: true, Reasons: []string{"built-in: antivirus / search indexer"}}
 		}
 	}
@@ -264,13 +265,14 @@ func (c *Classifier) decide(image string, pid uint32, bait Bait, sig *provenance
 		return Verdict{Tier: config.TierWarn, Reasons: []string{"read by the kernel: usually a remote read over a network share (SMB)"}}
 	}
 
-	if sig != nil && sig.Unchecked == provenance.UncheckedBusy && bait.OwnerSigner != "" && contains(bait.OwnerExes, name) && c.installedAt(image, bait.OwnerDirs) {
-		// It may well be the genuine app reading its own decoy, but ABA had
-		// too many other files under way to check its signature (some
-		// stuck): not frozen for that, and the decoy is kept (it's retired
-		// only for an app ABA has checked).
+	if sig != nil && sig.NotItsDoing() && bait.OwnerSigner != "" && contains(bait.OwnerExes, name) && c.installedAt(image, bait.OwnerDirs) {
+		// It may well be the genuine app reading its own decoy (right after
+		// you sign in, on a slow disk), but its signature couldn't be
+		// checked just then: not frozen for that, and the decoy is kept
+		// (it's retired only for an app ABA has checked). A padded fake is
+		// "too big", not slow: that isn't excused.
 		return Verdict{Tier: config.TierWarn, Reasons: []string{
-			name + " is where the genuine app installs and read that app's (decoy) data, but ABA was too busy to check its signature just then: not frozen for that, and the decoy stays", sig.String()}}
+			name + " is where the genuine app installs and read that app's (decoy) data, but ABA couldn't check its signature just then: not frozen for that, and the decoy stays", sig.String()}}
 	}
 	if sig != nil && valid && bait.OwnerSigner != "" && contains(bait.OwnerExes, name) &&
 		strings.Contains(strings.ToLower(signer), strings.ToLower(bait.OwnerSigner)) && c.installedAt(image, bait.OwnerDirs) {

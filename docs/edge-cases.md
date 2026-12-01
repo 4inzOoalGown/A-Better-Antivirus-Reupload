@@ -848,18 +848,22 @@ trusted, and two kinds of "couldn't" are kept apart (safefile.Unchecked):
   a program earns no pass anywhere. A file bigger than 512 MB isn't checked before the alert (that means reading
   all of it): a DLL that big next to a signed program is held against it; a program that big is "Unknown" but
   never earns a pass or counts as the genuine app.
-- **What it didn't** (the check was slow, ABA had too many looks under way, the contents are in the cloud) is
-  "Unknown": a slow check of an administrator's program in a folder only administrators can write to isn't frozen
-  on the spot (the event log judges its read); a slow or busy check of a DLL next to a signed program is said in the
-  alert, not held against it (a genuine app on a slow PC reading its own decoy). ABA being busy is never a pass: it
-  only keeps the genuine app at home from being frozen over its own decoy (the decoy is kept), and a Windows-folder
-  program at warning.
+- **What it didn't** (the check was slow, ABA had too many looks under way, ABA's own look failed) is "Unknown":
+  never held against the genuine app at home reading its own decoy (warning, the decoy kept), a program in a folder
+  only administrators can write to (warning) or the search indexer; a slow check of an administrator's program
+  there isn't frozen on the spot either (the event log judges its read; ABA being busy is no such pass). A program
+  in your own folders is still taken as unsigned (a stealer could otherwise make ABA slow or busy and walk past).
+  A slow or busy check of a DLL next to a signed program is said in the alert, not held against it; DLLs with no
+  signature of their own are checked first, and running out of time before one of them is held against it.
+  A loaded DLL whose contents aren't on the PC is held against it too.
 
 The folders inside Windows that standard users can write to (Tasks, Temp, tracing, spool\drivers\color and the
-like) count as user folders. One look runs per file at a time (a file that never answers takes one of the 32 look
+like) count as user folders: a fixed list of Windows' defaults (classify.userWritableWinDirs), not a look at each
+folder's permissions; it only changes anything when a signature couldn't be checked. One look runs per file at a time (a file that never answers takes one of the 32 look
 slots, not all of them); ABA's own firewall name is learnt when the service starts, and isolation cuts the PC off
-even if it couldn't be. What's found about a file is kept only by its change journal number (USN): its owner can
-put its times back, not that. A OneDrive file that's on the PC (in sync) is read like any; `attrib +O` is just a
+even if it couldn't be. What's found about a file is kept (a day) only by its change journal number (USN): its owner
+can put its times back, not that. A drive without a change journal (FAT, exFAT: most USB sticks) keeps nothing:
+each look reads the file again. A OneDrive file that's on the PC (in sync) is read like any; `attrib +O` is just a
 mark. A trust rule pinned to a fingerprint never matches a program on another computer, or one bigger than 512 MB.
 Its fingerprint and full download mark are added a moment after the alert; the popup and the phone alert carry
 "Downloaded from" when the mark alone can be read within 0.2 s.

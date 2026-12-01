@@ -12,8 +12,11 @@ const (
 	// fingerprintWait: how long trusting an unsigned program waits for the
 	// service to save its fingerprint (it reads it a moment after the alert).
 	fingerprintWait = 4 * time.Second
-	// fingerprintRead and fingerprintMax bound reading it here instead.
-	fingerprintRead = 5 * time.Second
+	// fingerprintRead and fingerprintMax bound reading it here instead: no
+	// more than the service allows itself to match a rule pinned to it
+	// (hashWait, maxHash in service/filesafety_windows.go), or a rule made
+	// here might never match there.
+	fingerprintRead = 4 * time.Second
 	fingerprintMax  = 512 << 20
 )
 

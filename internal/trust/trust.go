@@ -27,21 +27,45 @@ import (
 // Rule returns the ignore rule for trusting the program in alert a. When the
 // program can't be trusted permanently, why says so (and rule is empty).
 func Rule(a *alerts.Alert) (rule config.IgnoreRule, why string) {
+	rule, why, _ = rules(a)
+	return rule, why
+}
+
+// ForGood reports whether "It's mine" on a trusts its program from now on:
+// a rule can be made now, or only its fingerprint is missing and it can be
+// expected (FingerprintExpected). The popup and the app word "It's mine" by
+// it, and `aba trust` (which they run) does what it says: see Once.
+func ForGood(a *alerts.Alert) bool {
+	_, why, needs := rules(a)
+	return why == "" || (needs && FingerprintExpected(a.Process))
+}
+
+// FingerprintExpected reports whether the service will have p's
+// fingerprint a moment after the alert: its file was read before the
+// alert (its signature was checked, not skipped: not held, not behind a
+// link, not on another computer, not too big).
+func FingerprintExpected(p *alerts.Process) bool {
+	return p != nil && p.SHA256 == "" && !p.Signature.Unknown && !strings.HasPrefix(p.Signature.Error, "not checked")
+}
+
+// rules is Rule; needsFingerprint: the only thing missing is the program's
+// fingerprint.
+func rules(a *alerts.Alert) (rule config.IgnoreRule, why string, needsFingerprint bool) {
 	p := a.Process
 	if p == nil || p.Image == "" {
-		return rule, "ABA doesn't know which program it was"
+		return rule, "ABA doesn't know which program it was", false
 	}
 	exe := filepath.Base(p.Image)
 	swept := len(a.Verdict.Swept) > 0
 	system := (&classify.Classifier{Env: classify.DefaultEnv()}).SystemBinary(p.Image)
 
 	if a.Verdict.Evasion {
-		return rule, exe + " used a trick meant to dodge detection; that's never trusted from an alert (for a backup or security tool that really works that way: `aba ignore add --allow-tricks`)"
+		return rule, exe + " used a trick meant to dodge detection; that's never trusted from an alert (for a backup or security tool that really works that way: `aba ignore add --allow-tricks`)", false
 	}
 	if a.Verdict.Host {
 		// Trusting the browser for its fake profile would let every later
 		// stealer that runs its code inside the same browser through.
-		return rule, "a browser going through a fake profile it doesn't know means code is running inside it; that's never trusted from an alert, or the next stealer to run its code inside " + exe + " would be let through too"
+		return rule, "a browser going through a fake profile it doesn't know means code is running inside it; that's never trusted from an alert, or the next stealer to run its code inside " + exe + " would be let through too", false
 	}
 	rule.Note = "trusted " + time.Now().Format("2006-01-02") + " from alert " + a.ID
 	if swept {
@@ -51,11 +75,11 @@ func Rule(a *alerts.Alert) (rule config.IgnoreRule, why string) {
 		// scheduled tar or rsync of your home folder on Linux), in the folder
 		// it ran in.
 		if (system || classify.ScriptHost(exe)) && !classify.SweepTrustable(p.Image) {
-			return config.IgnoreRule{}, exe + " went through several apps' data; that's never trusted for a " + platform.OSName() + " program or script host"
+			return config.IgnoreRule{}, exe + " went through several apps' data; that's never trusted for a " + platform.OSName() + " program or script host", false
 		}
 		if classify.SweepTrustable(p.Image) {
 			if strings.TrimSpace(p.CommandLine) == "" || p.Dir == "" {
-				return config.IgnoreRule{}, exe + " went through several apps' data, and ABA couldn't see the exact command and the folder it ran in, so trusting it would trust it with anything"
+				return config.IgnoreRule{}, exe + " went through several apps' data, and ABA couldn't see the exact command and the folder it ran in, so trusting it would trust it with anything", false
 			}
 			rule.Dir = p.Dir
 		}
@@ -70,7 +94,7 @@ func Rule(a *alerts.Alert) (rule config.IgnoreRule, why string) {
 	switch {
 	case classify.ScriptHost(exe):
 		if strings.TrimSpace(p.CommandLine) == "" {
-			return config.IgnoreRule{}, exe + " runs scripts and ABA couldn't see which one, so trusting it would trust every script"
+			return config.IgnoreRule{}, exe + " runs scripts and ABA couldn't see which one, so trusting it would trust every script", false
 		}
 		rule.Path, rule.CommandLine = p.Image, p.CommandLine
 		if p.Signature.Valid {
@@ -85,12 +109,17 @@ func Rule(a *alerts.Alert) (rule config.IgnoreRule, why string) {
 		// it, or pad it to gigabytes). None yet (or none at all): it can
 		// be let go once, not trusted for good.
 		hash := p.SHA256
-		if hash == "" {
-			return config.IgnoreRule{}, "ABA couldn't fingerprint " + exe + " (" + fingerprintWhy + ")"
+		switch {
+		case hash == "" && p.Signature.Unknown:
+			// (Too big, or too slow, to check before the alert: its
+			// signature is checked again after it, with more time.)
+			return config.IgnoreRule{}, "ABA couldn't check " + exe + "'s signature or fingerprint it (" + strings.TrimPrefix(p.Signature.Error, "not checked: ") + ")", true
+		case hash == "":
+			return config.IgnoreRule{}, "ABA couldn't fingerprint " + exe + " (" + fingerprintWhy + ")", true
 		}
 		rule.Path, rule.SHA256 = p.Image, strings.ToLower(hash)
 	}
-	return rule, ""
+	return rule, "", false
 }
 
 // OneClick reports whether the frozen-alert popup may trust the program
