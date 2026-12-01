@@ -18,6 +18,8 @@ export const SCREENS = {
   'caught-killed': ['home=protected&alert=frozen-sent&screen=caught', 'kill'],
   'caught-browser-kept': ['home=protected&alert=browser-kept&screen=caught'],
   'caught-browser-onscreen': ['home=protected&alert=browser-onscreen&screen=caught'],
+  // a notice: no program caught (ransomware undo turned off)
+  'caught-notice': ['home=protected&alert=notice&screen=caught'],
   report: ['home=frozen&screen=report&stageh=900', 'tall'],
   history: ['home=frozen&screen=history'],
   baits: ['home=protected&screen=baits'],
@@ -40,6 +42,7 @@ export const SCREENS = {
   'welcome-shield': ['home=protected&welcome=1', 'tour:3'],
   whatsnew: ['home=protected&whatsnew=1', 'news'],
   locked: ['mode=locked&home=frozen'],
+  'locked-notice': ['mode=locked&home=protected&alert=notice&open=1'],
   dialog: ['home=protected&screen=settings', 'tab:upkeep,remove'],
 };
 

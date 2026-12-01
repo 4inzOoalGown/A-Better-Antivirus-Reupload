@@ -159,7 +159,7 @@ days, 5 % is a click away.
   they're older than "keep"** (and Windows' shadow storage limit stays where ABA set it until the last is gone),
   when the service lets them go: whatever turns undo off (a program clicking in the
   app) can't take the copies with it. The service says once that undo went off, as a warning on the desktop and
-  the phone. Only `aba uninstall`, or `aba undo off --delete-copies` typed at a terminal (it asks first), deletes them
+  the phone; the app opens on it as a notice ("Heads up.": no program was caught). Only `aba uninstall`, or `aba undo off --delete-copies` typed at a terminal (it asks first), deletes them
   at once.
 - One job on the copies at a time: taking one, letting them go, turning undo off, and a preview with its restore
   hold a lock shared by the service and the CLI (`undo/.lock`), so nothing is let go of between a preview and its

@@ -369,6 +369,8 @@
 - **It opens by itself when ABA catches something**, on the alert, with a small notification that names no files.
   You no longer need to find the popup or the browser page. If the app can't open (say a WebView2 update broke it),
   you get the popup instead, with its answer buttons.
+- When ABA tells you something about itself (ransomware undo or file auditing switched off, a bait put back,
+  restore copies gone), the app shows it as a notice, "Heads up.", not as a catch: no program was caught.
 - **In the Start menu it's called "ABA"**, and it's the only ABA entry there: it replaces "A Better Antivirus" (the
   terminal dashboard) and "ABA reports". `aba` in a terminal works as before.
 - **Opening it asks for the Windows admin approval**, every time, because it shows what only administrators may see
