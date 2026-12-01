@@ -833,3 +833,7 @@ var systemFileManagers = []string{"/System/Library/CoreServices/Finder.app/Conte
 // SystemModule reports whether a library loaded in a program is the
 // system's own from where it is alone. Only Windows lists them for now.
 func (c *Classifier) SystemModule(path string) bool { return false }
+
+// toolName is the name a program goes by for what kind of program it is
+// (see rules_linux.go): its file's own here.
+func toolName(name string) string { return name }

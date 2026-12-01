@@ -317,8 +317,21 @@ func (l *link) actsAs() string {
 	return ""
 }
 
+// toolName is the name a program goes by for what kind of program it is.
+// Ubuntu 26.04 has the Rust coreutils for most tools and GNU's for a few (rm,
+// mv, cp), installed as /usr/bin/gnurm and so on, with /usr/bin/rm a link to
+// it: the file that runs is called gnurm. It's still rm.
+func toolName(name string) string {
+	if _, ok := kinds[name]; !ok && strings.HasPrefix(name, "gnu") {
+		if _, ok := kinds[name[3:]]; ok {
+			return name[3:]
+		}
+	}
+	return name
+}
+
 func inspect(pid uint32, image string) link {
-	l := link{pid: pid, image: image, name: filepath.Base(image)}
+	l := link{pid: pid, image: image, name: toolName(filepath.Base(image))}
 	l.kind = kinds[l.name]
 	l.sig = view.Verify(image)
 	l.rootOnly = l.sig.Valid || view.RootOnly(image)
