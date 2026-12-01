@@ -50,6 +50,7 @@ diagnose() {
   alerts 2>/dev/null | jq -c '.[] | {id, kind, tier, instant, status, title, image: .process.image, pid: .process.pid, reasons: .verdict.reasons, actions: [.actions[]? | {action, ok, detail}]}' 2>/dev/null || true
   printf '\n---- frozen group ----\n'
   cat "/sys/fs/cgroup/$FROZEN/cgroup.procs" 2>/dev/null || true
+  if guard_stepped_in; then printf '\n---- the runner guard stepped in ----\n'; sudo cat "$GUARD_LOG"; fi
 }
 fail() { { printf '\n\033[31mFAILED: %s\033[0m\n' "$*"; diagnose; } >&2; cleanup_units; exit 1; }
 # has PATTERN CMD...: CMD's output contains PATTERN. (Not "CMD | grep -q": with
@@ -123,10 +124,70 @@ expect_frozen() {
   echo "$id"
 }
 
-trap 'cleanup_units' EXIT
+# ---- the runner's guard ----
+# ABA freezes a stealer together with whatever started it that nobody vouches
+# for, and cuts that off from the network. Here that would be this script, and
+# above it the CI runner: unsigned programs in its home folder. A frozen runner
+# can't even send this log (GitHub then says only that the job ran out of
+# time, and the log is lost). So a guard runs beside this script, as root and
+# started by systemd, not from here (it must never be frozen with us). If this
+# script or anything above it lands in ABA's frozen or cut-off group, it writes
+# down what and why, and lets them go; an isolation of the machine that
+# outlasts its test by far is lifted too, so the runner can report. A guard
+# that had to step in fails the run. (CI prints its log after this step, too.)
+GUARD_LOG=/var/tmp/aba-e2e-guard.log
+GUARD='
+log=$1; shift; data=/var/lib/file-access-monitor; iso=0; n=0
+say() { echo "$(date -u +%T.%N | cut -c1-12) $*" >> "$log"; }
+report() {
+  say "$1"
+  for g in frozen blocked; do
+    for x in $(cat /sys/fs/cgroup/file-access-monitor.$g/cgroup.procs 2>/dev/null); do
+      say "  in the $g group: $x $(tr "\0" " " < /proc/$x/cmdline 2>/dev/null | cut -c1-200)"
+    done
+  done
+  for a in $(ls -t $data/alerts/*.json 2>/dev/null | head -3); do
+    jq -c "{id, kind, tier, image: .process.image, pid: .process.pid, reasons: .verdict.reasons, actions: [.actions[]? | {action, ok, detail}]}" "$a" >> "$log" 2>&1
+  done
+  tail -n 40 $data/service.log >> "$log" 2>/dev/null
+}
+release() {
+  /usr/local/bin/aba release >> "$log" 2>&1
+  for p in "$@"; do grep -q file-access-monitor "/proc/$p/cgroup" 2>/dev/null && echo "$p" > /sys/fs/cgroup/cgroup.procs; done
+}
+while :; do
+  hit=""
+  for p in "$@"; do
+    case $(cat "/proc/$p/cgroup" 2>/dev/null) in *file-access-monitor.frozen*|*file-access-monitor.blocked*) hit="$hit $p" ;; esac
+  done
+  if [ -n "$hit" ]; then
+    n=$((n+1))
+    report "STEPPED IN ($n): ABA froze or cut off this run or the runner above it (pids$hit); letting them go"
+    release $hit; sleep 2
+  fi
+  if jq -e .isolation "$data/state.json" >/dev/null 2>&1; then iso=$((iso+1)); else iso=0; fi
+  if [ "$iso" -ge 240 ]; then
+    report "STEPPED IN: the machine has been isolated for 2 minutes; releasing it so the runner can report"
+    release; nft delete table inet file_access_monitor 2>/dev/null; iso=0
+  fi
+  sleep 0.5
+done'
+start_guard() {
+  local p=$$ up=()
+  while [ "${p:-0}" -gt 1 ]; do up+=("$p"); p=$(awk '/^PPid:/{print $2}' "/proc/$p/status" 2>/dev/null); done
+  sudo systemctl stop aba-e2e-guard 2>/dev/null; sudo rm -f "$GUARD_LOG"
+  sudo systemd-run --quiet --collect --unit aba-e2e-guard /bin/bash -c "$GUARD" aba-e2e-guard "$GUARD_LOG" "${up[@]}" \
+    || { echo "couldn't start the runner's guard" >&2; exit 1; }
+  note "the runner's guard watches pids ${up[*]}"
+}
+stop_guard() { sudo systemctl stop aba-e2e-guard 2>/dev/null; return 0; }
+guard_stepped_in() { sudo test -s "$GUARD_LOG"; }
+
+trap 'cleanup_units; stop_guard' EXIT
 
 # =====================================================================
 say "Before: nothing installed"
+start_guard
 [ -e "/etc/systemd/system/$UNIT" ] && fail "ABA is already installed on this machine: this test is for a throwaway one"
 command -v jq >/dev/null || fail "jq is needed"
 mkdir -p "$HOME/Documents" "$HOME/Downloads" "$HOME/Desktop"
@@ -530,6 +591,27 @@ id=$(expect_frozen "$pid" "$OUT/s5" "restored bait") || exit 1
 ok "the restored bait is watched"
 sudo aba kill "$id" >/dev/null || fail "aba kill"
 
+say "A script deleting one bait with rm: put back and told, not stopped with what started it"
+# rm is how a shell deletes a file (cmd and PowerShell do it themselves): one
+# bait deleted by a script is you, at a prompt or in a script of your own.
+# strace keeps rm alive a moment after its delete, so that ABA surely sees
+# it: taken for a wiper, a frozen rm took the script and whatever started it
+# with it (this script's own rm above froze the CI runner that way, now and
+# then). On Ubuntu 26.04 rm is GNU's, /usr/bin/gnurm.
+if command -v strace >/dev/null; then
+  printf '#!/bin/sh\nstrace -qq -o /dev/null -e trace=exit_group -e inject=exit_group:delay_enter=3000000 rm -f "$1"\nsleep 300\n' > "$HOME/e2e-tidy.sh"
+  chmod +x "$HOME/e2e-tidy.sh"
+  spid=$(launch tidy "$HOME/e2e-tidy.sh" "$PASSWORDS") || fail "couldn't start the script"
+  a=$(wait_alert '.kind == "delete" and ((.process.image // "") | test("/(gnu)?rm$"))') || fail "no alert naming rm"
+  wait_until 25 test -f "$PASSWORDS" || fail "the bait rm deleted wasn't put back"
+  [ "$(field "$a" '[.actions[]? | select(.action=="freeze")] | length')" = 0 ] || fail "a script's rm of one bait was stopped: $(field "$a" '.actions | tostring')"
+  frozen "$spid" && fail "the script that ran rm is frozen"
+  ok "put back, and told ($(field "$a" '.verdict.reasons[0]' | cut -c1-100)); nothing frozen"
+  sudo systemctl stop 'aba-e2e-tidy-*' 2>/dev/null; rm -f "$HOME/e2e-tidy.sh"
+else
+  note "no strace on this machine: skipped"
+fi
+
 # =====================================================================
 say "The autopsy: a stealer that read a real key before the bait"
 # The answer has to be "it read your real SSH keys", with the evidence saved,
@@ -605,7 +687,7 @@ a=$(alerts | jq -c "map(select(.id == \"$id\")) | last")
 ok "isolated by alert $id"
 # From here on new connections fail: release first if anything goes wrong.
 release_net() { sudo "$ABA_BIN" release >/dev/null 2>&1; sudo nft delete table inet file_access_monitor 2>/dev/null; return 0; }
-trap 'release_net; cleanup_units; sudo ip netns del aba-e2e-phone 2>/dev/null' EXIT
+trap 'release_net; cleanup_units; stop_guard; sudo ip netns del aba-e2e-phone 2>/dev/null' EXIT
 reach2 && { release_net; fail "a program of the user's reached the second phone while the machine is isolated"; }
 ok "a program of the user's can't open a connection out"
 wait_until 100 has_line "POST /aba-e2e | .*other-game" "$OUT/phone2" || { release_net; fail "the phone alert didn't get out of the isolated machine: $(cat "$OUT/phone2" 2>/dev/null)"; }
@@ -620,7 +702,7 @@ ok "still isolated after the service restarted"
 sudo aba release || { release_net; fail "aba release"; }
 wait_until 50 reach2 || fail "after aba release the second phone still can't be reached"
 ok "aba release: the network is back"
-trap 'cleanup_units' EXIT
+trap 'cleanup_units; stop_guard' EXIT
 sudo ip netns del "$NS" 2>/dev/null
 
 # =====================================================================
@@ -659,6 +741,8 @@ ok "nothing left behind"
 
 sudo rm -f /etc/polkit-1/rules.d/49-aba-e2e.rules
 check "the real-looking key was left as it was" grep -q "not a real key" "$REALKEY"
+guard_stepped_in && fail "ABA froze or cut off this run or the runner above it at some point (the guard let them go)"
+ok "ABA never froze or cut off this run or the runner above it"
 rm -f "$REALKEY"
 rm -rf "$OUT" "$HOME/Downloads/stealer-a" "$HOME/Downloads/stealer-b" "$HOME/Downloads/free-game" "$HOME/Downloads/other-game" "$HOME/Downloads/net-game" "$HOME/Downloads/desk-game" "$HOME/Downloads"/e2e-l1*
 printf '\n\033[32mAll end-to-end checks passed.\033[0m\n'
