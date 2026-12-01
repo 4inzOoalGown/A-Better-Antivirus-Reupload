@@ -73,6 +73,10 @@ func init() {
 		"vi", "vim", "vim.basic", "vim.tiny", "nvim", "view", "nano", "emacs", "ed", "micro", "pico", "bat", "batcat",
 		// copy, pack
 		"cp", "mv", "dd", "install", "rsync", "tar", "bsdtar", "cpio", "pax", "zip", "7z", "7za", "7zr", "gzip", "bzip2", "xz", "zstd", "lz4", "ar", "gio", "rclone",
+		// remove: how a shell or a script deletes a file (cmd and PowerShell
+		// do it themselves on Windows). A script deleting one bait is you,
+		// put back and told; one deleting folder after folder is a wiper.
+		"rm", "unlink", "rmdir", "shred", "srm", "wipe", "trash", "trash-put",
 		// send
 		"curl", "wget", "nc", "ncat", "netcat", "nc.openbsd", "nc.traditional", "socat", "scp", "sftp", "ssh", "ftp", "lftp", "telnet", "xclip", "xsel", "wl-copy",
 		// start something else
