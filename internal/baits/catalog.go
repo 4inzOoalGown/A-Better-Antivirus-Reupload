@@ -422,6 +422,20 @@ func Adopted(s Spec, u config.UserInfo) bool {
 // keeps its update snapshots (chrome/browser/downgrade: kSnapshotsDir).
 const SnapshotsFolder = "Snapshots"
 
+// SnapshotCopy is where a Chromium browser's update snapshot would put its
+// copy of a fake profile's file (see SnapshotCopies).
+type SnapshotCopy struct {
+	Version string // <data>\Snapshots\<version>
+	Folder  string // that, \<the fake profile's folder>
+	Path    string // that, \<the file>
+}
+
+// MaxSnapshotFolders is how many entries a browser's Snapshots folder may
+// hold before ABA stops looking in it: the browser keeps 3 snapshots (pref
+// UserDataSnapshotRetentionLimit) and a few being deleted. More is someone
+// filling it to slow ABA down.
+const MaxSnapshotFolders = 64
+
 // SnapshotCopies lists where a Chromium browser's update snapshot puts its
 // copy of path, a file of the embedded fake profile s: <data>\Snapshots\
 // <version>\<the same folder and name>, one per snapshot folder there is.
@@ -434,8 +448,11 @@ const SnapshotsFolder = "Snapshots"
 // one's Login Data, Web Data, Preferences, History… into Snapshots\<the
 // version it was>. That copy opens the fake profile's files like a stealer
 // does. Nil for a bait that isn't a fake profile inside a Chromium browser
-// (Firefox keeps no such snapshots), or a path outside the fake profile.
-func SnapshotCopies(s Spec, u config.UserInfo, path string) []string {
+// (Firefox keeps no such snapshots), a path outside the fake profile, a
+// Snapshots folder that is a link or holds more than MaxSnapshotFolders
+// entries. It only lists names: whether each is a plain folder or file is
+// for the caller to check, one step at a time.
+func SnapshotCopies(s Spec, u config.UserInfo, path string) []SnapshotCopy {
 	if s.Inside == nil || s.profilesFile() == firefoxIndex {
 		return nil
 	}
@@ -449,17 +466,23 @@ func SnapshotCopies(s Spec, u config.UserInfo, path string) []string {
 		return nil
 	}
 	snaps := j(ud, SnapshotsFolder)
-	if fi, err := os.Lstat(snaps); err != nil || !fi.IsDir() {
+	if fi, err := os.Lstat(snaps); err != nil || !PlainDir(fi) {
 		return nil // (a link there isn't the browser's own folder)
 	}
-	entries, err := os.ReadDir(snaps)
+	d, err := os.Open(snaps)
 	if err != nil {
 		return nil
 	}
-	var out []string
+	defer d.Close()
+	entries, err := d.ReadDir(MaxSnapshotFolders + 1)
+	if (err != nil && len(entries) == 0) || len(entries) > MaxSnapshotFolders {
+		return nil
+	}
+	var out []SnapshotCopy
 	for _, e := range entries {
-		if e.IsDir() && e.Type()&os.ModeSymlink == 0 && versionName(e.Name()) {
-			out = append(out, j(snaps, e.Name(), rel))
+		if e.Type() == os.ModeDir && versionName(e.Name()) {
+			v := j(snaps, e.Name())
+			out = append(out, SnapshotCopy{Version: v, Folder: j(v, parts[0]), Path: j(v, parts[0], parts[1])})
 		}
 	}
 	return out

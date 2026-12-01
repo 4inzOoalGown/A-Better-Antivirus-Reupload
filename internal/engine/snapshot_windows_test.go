@@ -3,7 +3,9 @@ package engine
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -80,16 +82,31 @@ func logged(f *fakeOps) func() string {
 	}
 }
 
+// updatedChrome is the Chrome you're using, started by Explorer two seconds
+// ago: its first start after an update. mods change the instance.
+func updatedChrome(t *testing.T, mods ...func(b *procinfo.BrowserInstance)) (*Engine, *fakeOps, string) {
+	t.Helper()
+	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, func(b *procinfo.BrowserInstance) {
+		b.MainCreate = filetimeOf(time.Now().Add(-2 * time.Second))
+		for _, m := range mods {
+			m(b)
+		}
+	})
+	f.visible[1000] = true
+	e.snapWait = 0
+	plantBait(t, bait)
+	return e, f, bait
+}
+
+func filetimeOf(t time.Time) int64 { return t.UnixNano()/100 + 116444736000000000 }
+
 // The case in the issue: the Chrome you're using, started by Explorer, reads
 // the fake profile's Login Data and Web Data on its first start after an
 // update, copying them into its snapshot. No alert, no internet cut.
 func TestChromesUpdateSnapshotIsNoAlert(t *testing.T) {
-	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, nil)
-	f.visible[1000] = true
-	e.snapWait = 0
+	e, f, bait := updatedChrome(t)
 	log := logged(f)
 	web := filepath.Join(filepath.Dir(bait), "Web Data")
-	plantBait(t, bait)
 	plantBait(t, web)
 	snapshotOf(t, bait, "158.0.8127.89")
 	snapshotOf(t, web, "158.0.8127.89")
@@ -107,12 +124,10 @@ func TestChromesUpdateSnapshotIsNoAlert(t *testing.T) {
 // snapshot, and the same answer. (Without it, that Chrome would be frozen
 // whole: a browser with no window going through a fake profile.)
 func TestSnapshotByABackgroundChrome(t *testing.T) {
-	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, func(b *procinfo.BrowserInstance) {
-		b.Flags = []string{"--no-startup-window"}
+	e, f, bait := updatedChrome(t, func(b *procinfo.BrowserInstance) {
+		b.Flags = []string{"--no-startup-window (started without a window)"}
 	})
 	f.visible[1000] = false
-	e.snapWait = 0
-	plantBait(t, bait)
 	snapshotOf(t, bait, "158.0.8127.89")
 	e.HandleAccess(ev(1000, chromeExe, bait, 1))
 	if len(f.saved) != 0 || len(f.suspended) != 0 {
@@ -123,10 +138,7 @@ func TestSnapshotByABackgroundChrome(t *testing.T) {
 // One copy explains one read: code inside Chrome reading the fake profile
 // while Chrome takes its snapshot is a second read, and that's the alert.
 func TestSnapshotCopyExplainsOneRead(t *testing.T) {
-	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, nil)
-	f.visible[1000] = true
-	e.snapWait = 0
-	plantBait(t, bait)
+	e, f, bait := updatedChrome(t)
 	snapshotOf(t, bait, "158.0.8127.89")
 	e.HandleAccess(ev(1000, chromeExe, bait, 1))
 	if len(f.saved) != 0 {
@@ -139,68 +151,108 @@ func TestSnapshotCopyExplainsOneRead(t *testing.T) {
 	}
 }
 
-// What doesn't look like the browser's snapshot is an alert as before.
+// What doesn't look like the browser's snapshot is an alert as before. Each
+// case changes one thing about the issue's case (a fresh Chrome started by
+// Explorer, its main process reading, a matching fresh copy).
 func TestNotASnapshotStillAlerts(t *testing.T) {
+	withCopy := func(t *testing.T, bait string) string { snapshotOf(t, bait, "158.0.8127.89"); return bait }
 	cases := []struct {
 		name string
 		mod  func(t *testing.T, bait string) string // returns the path to read
 		inst func(b *procinfo.BrowserInstance)
+		pid  uint32
 	}{
-		{"no snapshot", func(t *testing.T, bait string) string { return bait }, nil},
-		{"a file the snapshot never copies", func(t *testing.T, bait string) string {
+		{name: "no snapshot", mod: func(t *testing.T, bait string) string { return bait }},
+		{name: "a file the snapshot never copies", mod: func(t *testing.T, bait string) string {
 			c := cookiesOf(bait)
 			plantBait(t, c)
 			snapshotOf(t, c, "158.0.8127.89") // even if something put one there
 			return c
-		}, nil},
-		{"an old copy", func(t *testing.T, bait string) string {
+		}},
+		{name: "an old copy", mod: func(t *testing.T, bait string) string {
 			setCreated(t, snapshotOf(t, bait, "158.0.8127.89"), time.Now().Add(-time.Hour))
 			return bait
-		}, nil},
-		{"another size", func(t *testing.T, bait string) string {
+		}},
+		{name: "another size", mod: func(t *testing.T, bait string) string {
 			c := snapshotOf(t, bait, "158.0.8127.89")
 			os.WriteFile(c, []byte("other"), 0o644)
 			os.Chtimes(c, baitWritten, baitWritten)
 			return bait
-		}, nil},
-		{"another time of last write", func(t *testing.T, bait string) string {
+		}},
+		{name: "another time of last write", mod: func(t *testing.T, bait string) string {
 			c := snapshotOf(t, bait, "158.0.8127.89")
 			os.Chtimes(c, time.Now(), time.Now())
 			return bait
-		}, nil},
-		{"not a version's folder", func(t *testing.T, bait string) string {
+		}},
+		{name: "not a version's folder", mod: func(t *testing.T, bait string) string {
 			snapshotOf(t, bait, "loot")
 			return bait
-		}, nil},
-		{"a hard link to the bait", func(t *testing.T, bait string) string {
+		}},
+		{name: "an old snapshot folder", mod: func(t *testing.T, bait string) string {
+			c := snapshotOf(t, bait, "158.0.8127.89")
+			setCreated(t, filepath.Dir(filepath.Dir(c)), time.Now().Add(-time.Hour))
+			return bait
+		}},
+		{name: "a hard link to the bait", mod: func(t *testing.T, bait string) string {
 			c := snapshotOf(t, bait, "158.0.8127.89")
 			os.Remove(c)
 			if err := os.Link(bait, c); err != nil {
 				t.Skip(err)
 			}
 			return bait
-		}, nil},
-		{"Chrome created suspended", func(t *testing.T, bait string) string {
-			snapshotOf(t, bait, "158.0.8127.89")
+		}},
+		{name: "the fake folder in the snapshot is a junction", mod: func(t *testing.T, bait string) string {
+			c := snapshotOf(t, bait, "158.0.8127.89")
+			elsewhere := filepath.Join(t.TempDir(), "x")
+			if err := os.Rename(filepath.Dir(c), elsewhere); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := exec.Command("cmd", "/c", "mklink", "/J", filepath.Dir(c), elsewhere).CombinedOutput(); err != nil {
+				t.Fatalf("mklink: %v %s", err, out)
+			}
 			return bait
-		}, suspended},
-		{"Chrome started hidden", func(t *testing.T, bait string) string {
-			snapshotOf(t, bait, "158.0.8127.89")
+		}},
+		{name: "the version folder is a junction", mod: func(t *testing.T, bait string) string {
+			c := snapshotOf(t, bait, "158.0.8127.89")
+			v := filepath.Dir(filepath.Dir(c))
+			elsewhere := filepath.Join(t.TempDir(), "v")
+			if err := os.Rename(v, elsewhere); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := exec.Command("cmd", "/c", "mklink", "/J", v, elsewhere).CombinedOutput(); err != nil {
+				t.Fatalf("mklink: %v %s", err, out)
+			}
 			return bait
-		}, func(b *procinfo.BrowserInstance) { b.Hidden = []string{"it was told to keep its window hidden"} }},
+		}},
+		// M1: only the browser's main process takes the snapshot, at its start.
+		{name: "read by one of Chrome's other processes", mod: withCopy, pid: 1001},
+		{name: "a Chrome that has been open for an hour", mod: withCopy, inst: func(b *procinfo.BrowserInstance) {
+			b.MainCreate = filetimeOf(time.Now().Add(-time.Hour))
+		}},
+		// M2: driven by another program.
+		{name: "--headless", mod: withCopy, inst: func(b *procinfo.BrowserInstance) { b.Flags = []string{"--headless (no window at all)"} }},
+		{name: "--remote-debugging-port", mod: withCopy, inst: func(b *procinfo.BrowserInstance) {
+			b.Flags = []string{"--remote-debugging-port=9222 (lets another program drive it and read its data)"}
+		}},
+		{name: "--no-startup-window with remote debugging", mod: withCopy, inst: func(b *procinfo.BrowserInstance) {
+			b.Flags = []string{"--no-startup-window (started without a window)", "--remote-debugging-pipe (lets another program drive it and read its data)"}
+		}},
+		{name: "Chrome created suspended", mod: withCopy, inst: suspended},
+		{name: "Chrome started hidden", mod: withCopy, inst: func(b *procinfo.BrowserInstance) { b.Hidden = []string{"it was told to keep its window hidden"} }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			starter, img := uint32(4410), explorerExe
+			var mods []func(b *procinfo.BrowserInstance)
 			if c.inst != nil {
-				starter, img = 900, ghostExe
+				mods = append(mods, c.inst)
 			}
-			e, f, bait, _ := browserUser(t, "balanced", starter, img, c.inst)
-			f.visible[1000] = true
-			e.snapWait = 0
-			plantBait(t, bait)
+			e, f, bait := updatedChrome(t, mods...)
 			path := c.mod(t, bait)
-			e.HandleAccess(ev(1000, chromeExe, path, 1))
+			pid := uint32(1000)
+			if c.pid != 0 {
+				pid = c.pid
+			}
+			e.HandleAccess(ev(pid, chromeExe, path, 1))
 			if a := only(f); a == nil || a.Tier != config.TierCritical || !a.Verdict.Host {
 				t.Fatalf("%s: %+v", c.name, a)
 			}
@@ -209,13 +261,11 @@ func TestNotASnapshotStillAlerts(t *testing.T) {
 }
 
 // The copy may only be made a moment after word of the read comes (macOS
-// and Linux tell ABA of the open itself): while a snapshot is being taken
-// (its folder is there, new), ABA waits for it a little.
+// tells ABA of the open itself): while a snapshot is being taken (its folder
+// is there, new), ABA waits for it a little.
 func TestSnapshotCopyMadeJustAfter(t *testing.T) {
-	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, nil)
-	f.visible[1000] = true
-	e.snapWait = 3 * time.Second
-	plantBait(t, bait)
+	e, f, bait := updatedChrome(t)
+	e.snapWait = snapshotWait
 	os.MkdirAll(filepath.Join(filepath.Dir(filepath.Dir(bait)), "Snapshots", "158.0.8127.89", "Profile 23"), 0o755)
 	go func() {
 		time.Sleep(400 * time.Millisecond)
@@ -227,13 +277,55 @@ func TestSnapshotCopyMadeJustAfter(t *testing.T) {
 	}
 }
 
+// A fresh snapshot folder whose copy never comes (made by whoever, to slow
+// ABA down): ABA waits snapshotWait at most, then alerts.
+func TestSnapshotThatNeverComes(t *testing.T) {
+	e, f, bait := updatedChrome(t)
+	e.snapWait = snapshotWait
+	os.MkdirAll(filepath.Join(filepath.Dir(filepath.Dir(bait)), "Snapshots", "158.0.8127.89", "Profile 23"), 0o755)
+	t0 := time.Now()
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	if a := only(f); a == nil || a.Tier != config.TierCritical {
+		t.Fatalf("alert: %+v", a)
+	}
+	if d := time.Since(t0); d > snapshotWait+time.Second {
+		t.Fatalf("took %v (most it may wait: %v)", d, snapshotWait)
+	}
+}
+
+// Code inside a long-open Chrome, with a fresh snapshot folder planted to
+// buy time: no waiting at all (the reader is ruled out first).
+func TestNoWaitForAReaderThatCantBeTheSnapshot(t *testing.T) {
+	for name, mod := range map[string]func(b *procinfo.BrowserInstance){
+		"open for an hour":      func(b *procinfo.BrowserInstance) { b.MainCreate = filetimeOf(time.Now().Add(-time.Hour)) },
+		"a child process reads": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var mods []func(b *procinfo.BrowserInstance)
+			pid := uint32(1001)
+			if mod != nil {
+				mods, pid = append(mods, mod), 1000
+			}
+			e, f, bait := updatedChrome(t, mods...)
+			e.snapWait = snapshotWait
+			os.MkdirAll(filepath.Join(filepath.Dir(filepath.Dir(bait)), "Snapshots", "1.0.0.0", "Profile 23"), 0o755)
+			t0 := time.Now()
+			e.HandleAccess(ev(pid, chromeExe, bait, 1))
+			if a := only(f); a == nil || a.Tier != config.TierCritical {
+				t.Fatalf("alert: %+v", a)
+			}
+			if d := time.Since(t0); d > time.Second {
+				t.Fatalf("waited %v", d)
+			}
+		})
+	}
+}
+
 // With no snapshot being taken, nothing is waited for: the alert about
 // code inside the browser comes as soon as it did before.
 func TestNoSnapshotNoWait(t *testing.T) {
-	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, nil)
-	f.visible[1000] = true
-	e.snapWait = 3 * time.Second
-	plantBait(t, bait)
+	e, f, bait := updatedChrome(t)
+	e.snapWait = snapshotWait
 	old := filepath.Join(filepath.Dir(filepath.Dir(bait)), "Snapshots", "157.0.8103.81")
 	os.MkdirAll(old, 0o755)
 	setCreated(t, old, time.Now().Add(-24*time.Hour)) // last month's snapshot
@@ -242,7 +334,47 @@ func TestNoSnapshotNoWait(t *testing.T) {
 	if a := only(f); a == nil || a.Tier != config.TierCritical {
 		t.Fatalf("alert: %+v", a)
 	}
-	if d := time.Since(t0); d > 2*time.Second {
+	if d := time.Since(t0); d > time.Second {
 		t.Fatalf("waited %v for a snapshot nobody is taking", d)
+	}
+}
+
+// M3: a Snapshots folder filled with fresh "version" folders (a few thousand
+// here; past baits.MaxSnapshotFolders ABA doesn't look at all) costs no time,
+// and the read is an alert.
+func TestSnapshotsFolderFilledUp(t *testing.T) {
+	e, f, bait := updatedChrome(t)
+	e.snapWait = snapshotWait
+	snaps := filepath.Join(filepath.Dir(filepath.Dir(bait)), "Snapshots")
+	for i := 0; i < 3000; i++ {
+		os.MkdirAll(filepath.Join(snaps, "1.0.0."+strconv.Itoa(i), "Profile 23"), 0o755)
+	}
+	snapshotOf(t, bait, "158.0.8127.89") // even with a real copy among them
+	t0 := time.Now()
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	if a := only(f); a == nil || a.Tier != config.TierCritical {
+		t.Fatalf("alert: %+v", a)
+	}
+	if d := time.Since(t0); d > time.Second {
+		t.Fatalf("took %v", d)
+	}
+}
+
+// Marks of used copies are let go by age, not all at once at a count.
+func TestUsedSnapshotMarksAge(t *testing.T) {
+	e, _ := setup("balanced")
+	for i := 0; i < 3000; i++ {
+		if !e.useSnapshot(strconv.Itoa(i)) {
+			t.Fatal("a new copy")
+		}
+	}
+	if e.useSnapshot("7") {
+		t.Fatal("a copy used again after many others")
+	}
+	e.mu.Lock()
+	e.snapUsed["7"] = time.Now().Add(-time.Hour)
+	e.mu.Unlock()
+	if !e.useSnapshot("7") || e.useSnapshot("8") {
+		t.Fatal("an hour-old mark should be let go, a fresh one kept")
 	}
 }

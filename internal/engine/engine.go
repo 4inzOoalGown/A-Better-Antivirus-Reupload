@@ -147,7 +147,7 @@ type Engine struct {
 	adoptWait time.Duration        // how long to give a browser that may be taking a fake profile as its own (see host.go)
 	takeWait  time.Duration        // the same, when it went to delete or overwrite the fake's files
 	snapWait  time.Duration        // how long to wait for a browser's update-snapshot copy (see snapshot.go)
-	snapUsed  map[string]bool      // update-snapshot copies that have explained a read (under mu)
+	snapUsed  map[string]time.Time // update-snapshot copies that have explained a read, and when (under mu)
 }
 
 // mark notes that a process did something only evasion explains.
@@ -1077,7 +1077,7 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		}
 		// The browser backing up its profile folders after an update (see
 		// snapshot.go): a copy of the bait, nothing running inside it.
-		if access == "read" && !instant && snapshotPlan(host) {
+		if access == "read" && !instant && e.snapshotReader(oa, host) {
 			if c := e.snapshotCopy(baitID, oa.Path, oa.Time); c != "" {
 				e.Ops.Resume(frozen)
 				e.Ops.Logf("%s (pid %d): %s", image, oa.PID, snapshotWhy(image, oa.Path, c))

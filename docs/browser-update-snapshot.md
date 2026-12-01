@@ -44,6 +44,16 @@ The only other Chromium code that names `Profile N` folders (`ProfileManager::Ge
 | ChromElevator v0.20 against Chrome, `Last Version` old | this fix | **caught**, instant freeze 521 ms, Chrome + ChromElevator frozen |
 | profile picker, adding a profile | this fix | no alert |
 
+After the review of PR #88 (rebuilt lab, fake "Profile 14", ABA main via the real Setup with the branch swapped in):
+
+| run | result |
+|---|---|
+| managed PC, `Last Version` 157, start from Explorer | copies made, **no alert** |
+| the same through `chrome://restart` | copies made, **no alert** |
+| code injected into that Chrome 8 s after its snapshot | **critical alert** |
+| a forged fresh "snapshot copy" (same size and time) in `Snapshots\1.0.0.0`, then code injected into a Chrome open for 5 minutes | **critical alert**, no wait |
+| ChromElevator v0.20 against Chrome | **caught**, instant freeze 150 ms |
+
 Procmon (stack of the read): the browser process's main thread, `chrome.exe` start → `chrome.dll` → `KernelBase`
 (CopyFile), first `Snapshots\157…` made, then each profile folder in turn. A real 158 → 159 update through Google
 Updater couldn't be done: Omaha answered "no update" for this Arm64 lab (159 still rolling out), even with a
@@ -52,24 +62,52 @@ the same start.
 
 ## What ABA does now (`internal/engine/snapshot.go`, `baits.SnapshotCopies`)
 
-A genuine browser's read of its fake profile is let go, with a log line and no alert, when **all** of these hold:
+A genuine browser's read of its fake profile is let go, with a log line and no alert, when **all** of these hold.
+
+The reader (checked first; nothing is waited for otherwise):
+
+- **Windows:** it's the browser's **main process** (TakeSnapshot runs on its main thread), which **started at most 2
+  minutes before the read** (the read's own time, from the event log, which can bring word of it minutes late); the
+  browser ran as a browser (not created suspended, not started hidden, not started by a program ABA would stop, still
+  running) and **isn't driven by another program**: no `--headless`, no remote debugging, no window placed off
+  screen. Only `--no-startup-window` (Chrome started in the background at sign-in) is allowed.
+- **macOS:** the same, asked of the reader itself: its command line has no `--type=` (the browser process, not a
+  helper), none of those switches, and it started at most 2 minutes before the read. ABA's browser facts (starter,
+  windows) are Windows-only, so this is the Mac's whole check.
+- **Linux:** never. Chromium only takes snapshots there under Chrome's cloud management, and ABA can't turn Linux
+  process start times into clock times to check the start.
+
+The copy:
 
 - the read is a file the snapshot copies, directly in the fake profile folder (Login Data, Web Data…; never
   `Network\Cookies`);
-- `User Data\Snapshots\<a version number>\<the fake folder>\<that file>` is a regular file (no link, not the bait
-  itself through a hard link), the bait's size, on Windows with the bait's time of last write, and **made within 10 s
-  of the read**;
-- that copy hasn't explained a read already (one copy, one read);
-- the browser ran as a browser: not created suspended, not started hidden, not started by a program ABA would stop,
-  still running. (A browser in the background with no window, started at sign-in, may.)
+- the `Snapshots` folder has at most 64 entries (Chrome keeps 3 snapshots); with more, ABA doesn't look at all;
+- `Snapshots\<a version number>` was made at most 2 minutes before the read;
+- `Snapshots\<version>`, and `<the fake folder>` in it, are plain folders (no link, junction or other reparse point),
+  each looked at by itself; the copy is a plain file, opened once for its attributes only (no oplock is waited on or
+  broken) without following a link, and is not the bait itself under another name (file ID);
+- it's the bait's size, on Windows with the bait's time of last write (`CopyFile` keeps it; on a Mac
+  `copyfile(COPYFILE_DATA)` doesn't), and **made within 10 s of the read**;
+- that copy hasn't explained a read already (one copy, one read; marks are let go after 30 minutes).
 
-ABA waits for the copy (up to 3 s) only while a snapshot folder made in the last 2 minutes is there; otherwise nothing
-changes in how fast the alert comes.
+ABA spends at most 2 s on one read (looking included), waiting only while a snapshot folder made in the last 2 minutes
+is there. TODO: the looks should move to `internal/safefile` (#84) once it's merged.
+
+macOS: `base::CopyFile` is `copyfile(from, to, NULL, COPYFILE_DATA)` (base/files/file_util_apple.mm). Checked on a
+Mac: the copy is a new file, with its own birth time and time of last write (now), and the same size, so the 10 s
+birth-time check works. Not checked end to end in a macOS VM with an MDM-enrolled Chrome.
 
 ## What a stealer could do with this
 
-Code inside the browser that reads the fake profile is still one read more than the copies the browser made, so it is
-caught, snapshot or not. To get through it would have to make a fresh, matching copy in the browser's snapshot folder
-for each file before reading it: a stealer that knows ABA that well can already skip the fake profile, which the
-browser's `Local State` doesn't list. So this adds no way around the trap that wasn't there. The copies themselves
-(`Snapshots\<version>\Profile N`) are fake data and aren't baits; a stealer reading only those isn't seen by this trap.
+Code inside the browser that reads the fake profile is one read more than the copies the browser made, so it is
+caught, snapshot or not. Code in a browser that has been open more than 2 minutes, in one of its other processes, or
+in one driven by another program gets no pass at all, however good a copy it plants (lab: forged copy, alert). What's
+left: code inside the browser's main process within its first 2 minutes after an update, on a managed PC, that plants
+a fresh matching copy for each file before reading it. A stealer that knows ABA that well can already skip the fake
+profile, which the browser's `Local State` doesn't list. So this adds no way around the trap that wasn't there.
+
+## Follow-up
+
+The copies (`Snapshots\<version>\Profile N`) are fake data and aren't baits: a stealer that reads only those isn't
+seen by this trap. Watching them as baits of the same fake profile (preferred over deleting them as SYSTEM, which a
+planted link could turn against another folder) is more than this fix and is left for later.

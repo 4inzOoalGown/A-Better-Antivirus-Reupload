@@ -10,12 +10,14 @@
   new version, so they could go back to it. They find the folders by listing `User Data`, so ABA's fake profile was
   copied too, by the genuine browser you started: its Login Data and Web Data read, the alert, and every Chrome
   window's internet cut. Nothing was running inside Chrome and nothing was taken.
-- **ABA now recognises that copy and stays quiet** (a line in ABA's log, no alert): the read is matched to a fresh
-  copy of the same file, the same size (on Windows the same time too), in the browser's snapshot folder, made within
-  seconds of the read. Each copy explains one read, so code inside the browser reading the fake profile at the same
-  moment is still caught; a browser created suspended, started hidden or by a suspect program never gets this pass,
-  and the fake profile's cookies (which the backup never copies) still alert. ChromElevator is still caught. Details:
-  docs/browser-update-snapshot.md.
+- **ABA now recognises that copy and stays quiet** (a line in ABA's log, no alert): the read must come from the
+  browser's main process within 2 minutes of its start, in a browser nobody else drives (no `--headless`, no remote
+  debugging), and match a fresh copy of the same file, the same size (on Windows the same time too), in the browser's
+  own snapshot folder, made within seconds of the read, with no link anywhere on the way. Each copy explains one read,
+  so code inside the browser reading the fake profile at the same moment is still caught; a browser created
+  suspended, started hidden or by a suspect program never gets this pass, and the fake profile's cookies (which the
+  backup never copies) still alert. ChromElevator is still caught. Windows and macOS; on Linux the alert stays.
+  Details: docs/browser-update-snapshot.md.
 
 **Ransomware undo (Windows, macOS)**
 
