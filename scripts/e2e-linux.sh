@@ -591,6 +591,27 @@ id=$(expect_frozen "$pid" "$OUT/s5" "restored bait") || exit 1
 ok "the restored bait is watched"
 sudo aba kill "$id" >/dev/null || fail "aba kill"
 
+say "A script deleting one bait with rm: put back and told, not stopped with what started it"
+# rm is how a shell deletes a file (cmd and PowerShell do it themselves): one
+# bait deleted by a script is you, at a prompt or in a script of your own.
+# strace keeps rm alive a moment after its delete, so that ABA surely sees
+# it: taken for a wiper, a frozen rm took the script and whatever started it
+# with it (this script's own rm above froze the CI runner that way, now and
+# then). On Ubuntu 26.04 rm is GNU's, /usr/bin/gnurm.
+if command -v strace >/dev/null; then
+  printf '#!/bin/sh\nstrace -qq -o /dev/null -e trace=exit_group -e inject=exit_group:delay_enter=3000000 rm -f "$1"\nsleep 300\n' > "$HOME/e2e-tidy.sh"
+  chmod +x "$HOME/e2e-tidy.sh"
+  spid=$(launch tidy "$HOME/e2e-tidy.sh" "$PASSWORDS") || fail "couldn't start the script"
+  a=$(wait_alert '.kind == "delete" and ((.process.image // "") | test("/(gnu)?rm$"))') || fail "no alert naming rm"
+  wait_until 25 test -f "$PASSWORDS" || fail "the bait rm deleted wasn't put back"
+  [ "$(field "$a" '[.actions[]? | select(.action=="freeze")] | length')" = 0 ] || fail "a script's rm of one bait was stopped: $(field "$a" '.actions | tostring')"
+  frozen "$spid" && fail "the script that ran rm is frozen"
+  ok "put back, and told ($(field "$a" '.verdict.reasons[0]' | cut -c1-100)); nothing frozen"
+  sudo systemctl stop 'aba-e2e-tidy-*' 2>/dev/null; rm -f "$HOME/e2e-tidy.sh"
+else
+  note "no strace on this machine: skipped"
+fi
+
 # =====================================================================
 say "The autopsy: a stealer that read a real key before the bait"
 # The answer has to be "it read your real SSH keys", with the evidence saved,
