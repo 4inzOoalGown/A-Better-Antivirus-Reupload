@@ -112,6 +112,7 @@ func frontLD(page []byte) ([]byte, error) {
 		"url":                 p.canonical,
 		"applicationCategory": "SecurityApplication",
 		"operatingSystem":     "Windows 10, Windows 11, macOS 14 or newer, Linux",
+		"inLanguage":          []string{"en", "es", "pt-BR", "fr", "de"}, // the app and Setup
 		"offers":              obj{"@type": "Offer", "price": "0", "priceCurrency": "USD"},
 		"isAccessibleForFree": true,
 		"license":             "https://opensource.org/license/mit",
