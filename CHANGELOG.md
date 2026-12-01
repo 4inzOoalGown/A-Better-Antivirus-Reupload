@@ -13,7 +13,10 @@
 - Sideloading is judged from the DLLs Windows says are loaded, not the program's own list, and every DLL from its
   folder is checked: one that isn't signed, or that the program kept ABA from checking (holding it, a link, padded
   past 512 MB), counts against it; one that was merely slow to check is mentioned, not held against a genuine app.
-  DLLs with no signature of their own are checked first, so big signed ones loaded before can't use up the time.
+  DLLs with no signature of their own are checked first, so big signed ones loaded before can't use up the time; one
+  with none of its own that can't be checked (out of time, a slow disk) counts against the program; a "signature of
+  its own" must look like one, not just a number in the file's header. While the program is held frozen, ABA takes
+  up to 30 s for all of this when checks are slow.
 - Baits in a profile or app folder moved by a junction to another local folder keep their identity; ABA's own
   program installed through one is still known as ABA's.
 - What a program causes itself never earns it a pass: only a slow signature check lets an administrator's program
@@ -21,7 +24,12 @@
   tracing, spool\drivers\color…) count as user folders. ABA being too busy to look is never a pass either.
 - Trusting a program from the popup or the app never reads its file (it uses the fingerprint read after the alert,
   or reads it the safe way). "It's mine" says "from now on" exactly when it will be: when it says "this once", it
-  trusts nothing, whatever ABA learns about the program meanwhile.
+  trusts nothing, whatever ABA learns about the program meanwhile. `aba trust` typed by hand works the same way:
+  on a program ABA couldn't fingerprint (one holding its own file, or over 512 MB) it now lets it run once and
+  trusts nothing.
+- Where the genuine app a decoy imitates installs (Discord in your own folders), a signature check that's merely
+  slow no longer lets the program go on its place alone: it's held frozen while ABA checks it for up to 30 s, then
+  let go (the genuine app) or kept (critical).
 - A signature check that's merely slow (right after an update or sign-in) no longer makes a Windows program, the
   search indexer or the genuine app reading its own decoy critical. A program too big to check before its alert
   is checked afterwards, so a signed one can be trusted by its publisher.

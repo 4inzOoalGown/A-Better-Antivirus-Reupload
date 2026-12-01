@@ -46,7 +46,9 @@ func DirCreated(path string) (time.Time, bool) { return time.Time{}, false }
 func BaitID(path string) (string, bool) { return "", false }
 
 // EmbeddedSignature is Windows only.
-func EmbeddedSignature(path string) (signed bool, skip string) { return false, SkipFailed }
+func EmbeddedSignature(path string) (signed bool, size int64, skip string) {
+	return false, 0, SkipFailed
+}
 
 // Fingerprint is path's SHA-256, read by name here (no safe open yet),
 // within d, if it's at most max bytes; skip says why not.

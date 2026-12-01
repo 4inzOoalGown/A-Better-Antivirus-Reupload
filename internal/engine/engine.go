@@ -67,6 +67,8 @@ type Ops interface {
 	// file on disk (a stealer injected into a legitimate program). detail
 	// with found false is only a note (the look ran out of time).
 	InjectedCode(pid uint32) (string, bool)
+	// VerifyWithin is Verify with up to d for the check (see ownerCheck).
+	VerifyWithin(image string, d time.Duration) provenance.Result
 	// SideLoaded looks for a DLL loaded from the program's own folder that
 	// nothing vouches for (a stealer riding inside a signed program): dll is
 	// its path, why says why (not signed, or the program kept ABA from
@@ -449,6 +451,17 @@ func (e *Engine) DecideInstantOpWhy(pid uint32, path string, op detect.Op) (bool
 		// read here. The event log sees what it actually did, a moment later.
 		done(false)
 		return false, image + " is part of " + platform.OSName() + asAdmin + ": left to the event log"
+	}
+	if ownerSlow(cls, image, e.baitRef(baitID), sig) {
+		// Where the genuine app installs, its signature not checked in time:
+		// held while it's checked, with more time (handle). A fake padded
+		// to be slow there gets no pass for it.
+		if !config.Has(cfg.ActionsFor(config.TierCritical, time.Now()), config.ActionFreeze) {
+			done(false)
+			return false, image + " is where the genuine app installs, its signature not checked yet; critical readers aren't frozen right now"
+		}
+		done(true)
+		return true, image + " is where the genuine app installs, but its signature couldn't be checked in time: held while ABA checks it"
 	}
 	v := cls.Final(image, pid, e.baitRef(baitID), sig)
 	exempt := cls.SweepExempt(image, pid, &sig)
@@ -1012,7 +1025,24 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	if image != "" {
 		sig = e.Ops.Verify(image)
 	}
+	ownerHeld := false
+	if ownerSlow(cls, image, ref, sig) {
+		// Where the genuine app installs (its decoy's owner), but its
+		// signature couldn't be checked in time (right after you sign in, on
+		// a slow disk; or a fake there padded to be slow): held frozen while
+		// it's checked with up to ownerCheck, then judged on what that finds.
+		if len(frozen) == 0 && canTouch && (instant || tryFreeze()) {
+			frozen, _ = e.Ops.SuspendTree(oa.PID)
+			latency = time.Since(oa.Time)
+		}
+		sig = e.Ops.VerifyWithin(image, ownerCheck)
+		ownerHeld = sig.Unknown
+	}
 	v := cls.Final(image, oa.PID, ref, sig)
+	if ownerHeld {
+		v = classify.Verdict{Tier: config.TierCritical, Reasons: []string{
+			filepath.Base(image) + " is where the genuine app installs, but ABA couldn't check its signature even in " + ownerCheck.String() + ": it isn't let go on its place alone", sig.String()}}
+	}
 	if isSweep && !cls.SweepExempt(image, oa.PID, &sig) {
 		v = e.sweepVerdict(v, swept)
 	}
@@ -1250,7 +1280,9 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 				if hasPID(frozen, s.PID) || !cls.SystemBinary(s.Image) || !e.touchable(s.PID, s.Image) || e.isFrozen(s.PID, s.CreateTime) {
 					continue
 				}
-				if _, found := e.Ops.InjectedCode(s.PID); found {
+				// (Memory in too many pieces is a sign for the reader, not
+				// for the programs around it.)
+				if d, found := e.Ops.InjectedCode(s.PID); found && !strings.HasPrefix(d, procinfo.ManyPieces) {
 					grow(s.PID, s.Image)
 				}
 			}
@@ -1838,6 +1870,19 @@ func hasPID(pids []uint32, pid uint32) bool {
 		}
 	}
 	return false
+}
+
+// ownerCheck is how long the signature of what may be the genuine app at
+// home (its decoy's owner) is checked, while it's held frozen, when the
+// usual check was too slow.
+const ownerCheck = 30 * time.Second
+
+// ownerSlow: image is where the genuine app the bait imitates installs, in
+// a folder anyone can write to, and its signature couldn't be checked for
+// reasons that say nothing about it (slow, busy): its place alone doesn't
+// make it genuine.
+func ownerSlow(cls *classify.Classifier, image string, ref classify.Bait, sig provenance.Result) bool {
+	return image != "" && sig.NotItsDoing() && cls.UserWritable(image) && cls.OwnerCandidate(image, ref)
 }
 
 // partOfIt reports whether a process related to a critical reader (the

@@ -434,11 +434,14 @@ func (s *server) reconcileHolds() {
 
 // ---- engine.Ops ----
 
-func (s *server) ImagePath(pid uint32) (string, error)     { return procinfo.ImagePath(pid) }
-func (s *server) UserSession(pid uint32) bool              { return procinfo.UserSession(pid) }
-func (s *server) Elevated(pid uint32) bool                 { return procinfo.Elevated(pid) }
-func (s *server) CreateTime(pid uint32) int64              { t, _ := procinfo.CreateTime(pid); return t }
-func (s *server) Verify(p string) provenance.Result        { return s.verifyFile(p) }
+func (s *server) ImagePath(pid uint32) (string, error) { return procinfo.ImagePath(pid) }
+func (s *server) UserSession(pid uint32) bool          { return procinfo.UserSession(pid) }
+func (s *server) Elevated(pid uint32) bool             { return procinfo.Elevated(pid) }
+func (s *server) CreateTime(pid uint32) int64          { t, _ := procinfo.CreateTime(pid); return t }
+func (s *server) Verify(p string) provenance.Result    { return s.verifyFile(p) }
+func (s *server) VerifyWithin(p string, d time.Duration) provenance.Result {
+	return s.verifyLong(p, d)
+}
 func (s *server) SuspendTree(pid uint32) ([]uint32, error) { return s.suspendTree(pid) }
 func (s *server) KillTree(pid uint32) error                { return procinfo.KillTree(pid) }
 func (s *server) Forensics(pid uint32, p *alerts.Process)  { engine.ProcessDetails(pid, p) }
@@ -884,4 +887,4 @@ func (s *server) Examine(p string, o safefile.Options) safefile.Facts {
 
 func (s *server) Modules(pid uint32) ([]string, bool) { return procinfo.Modules(pid) }
 
-func (s *server) FileID(p string) (string, bool) { return safefile.BaitID(p) }
+func (s *server) FileID(p string) (string, bool) { return s.baitPathID(p) }

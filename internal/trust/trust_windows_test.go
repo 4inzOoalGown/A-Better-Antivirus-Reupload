@@ -110,7 +110,19 @@ func TestForGood(t *testing.T) {
 		}
 	}
 	big := &alerts.Alert{ID: "b", Process: &alerts.Process{Image: img, Signature: provenance.Result{Unknown: true, Unchecked: provenance.UncheckedBig, Error: "not checked: too big to check before the alert"}}}
-	if _, why := Rule(big); !strings.Contains(why, "couldn't check tool.exe's signature or fingerprint it (too big") {
+	if _, why := Rule(big); !strings.Contains(why, "too big for ABA to check before it runs") {
 		t.Errorf("too big: %q", why)
+	}
+	// Checked after the alert and signed (shown so), or fingerprinted: still
+	// let go once only (every run is judged unchecked).
+	for _, p := range []alerts.Process{
+		{Image: img, TooBig: true, Signature: provenance.Result{Signed: true, Valid: true, Signer: "Big Games Ltd"}},
+		{Image: img, TooBig: true, SHA256: "ab"},
+		{Image: img, TooBig: true},
+	} {
+		a := &alerts.Alert{ID: "b2", Process: &p}
+		if r, why := Rule(a); why == "" || ForGood(a) {
+			t.Errorf("too big, %+v: rule %+v, for good %v", p.Signature, r, ForGood(a))
+		}
 	}
 }

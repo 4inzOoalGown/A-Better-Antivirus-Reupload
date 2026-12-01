@@ -22,6 +22,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/classify"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
+	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
 )
 
 // Rule returns the ignore rule for trusting the program in alert a. When the
@@ -45,7 +46,7 @@ func ForGood(a *alerts.Alert) bool {
 // alert (its signature was checked, not skipped: not held, not behind a
 // link, not on another computer, not too big).
 func FingerprintExpected(p *alerts.Process) bool {
-	return p != nil && p.SHA256 == "" && !p.Signature.Unknown && !strings.HasPrefix(p.Signature.Error, "not checked")
+	return p != nil && p.SHA256 == "" && !p.TooBig && !p.Signature.Unknown && !strings.HasPrefix(p.Signature.Error, "not checked")
 }
 
 // rules is Rule; needsFingerprint: the only thing missing is the program's
@@ -91,6 +92,11 @@ func rules(a *alerts.Alert) (rule config.IgnoreRule, why string, needsFingerprin
 		}
 	}
 
+	if p.TooBig || p.Signature.Unchecked == provenance.UncheckedBig {
+		// (Every run of it is judged without its signature: a rule by its
+		// publisher or its fingerprint would never be checked against it.)
+		return config.IgnoreRule{}, exe + " is too big for ABA to check before it runs (over 512 MB), so it can only be let go once", false
+	}
 	switch {
 	case classify.ScriptHost(exe):
 		if strings.TrimSpace(p.CommandLine) == "" {
@@ -111,8 +117,7 @@ func rules(a *alerts.Alert) (rule config.IgnoreRule, why string, needsFingerprin
 		hash := p.SHA256
 		switch {
 		case hash == "" && p.Signature.Unknown:
-			// (Too big, or too slow, to check before the alert: its
-			// signature is checked again after it, with more time.)
+			// (Too slow to check before the alert.)
 			return config.IgnoreRule{}, "ABA couldn't check " + exe + "'s signature or fingerprint it (" + strings.TrimPrefix(p.Signature.Error, "not checked: ") + ")", true
 		case hash == "":
 			return config.IgnoreRule{}, "ABA couldn't fingerprint " + exe + " (" + fingerprintWhy + ")", true

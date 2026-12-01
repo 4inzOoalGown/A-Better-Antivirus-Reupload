@@ -260,7 +260,50 @@ func TestSignatureCheckedAfterTheAlert(t *testing.T) {
 	a := savedWhere(t, f, func(a *alerts.Alert) bool { return a.Process.Signature.Valid })
 	mu.Lock()
 	defer mu.Unlock()
-	if a.Tier != config.TierCritical || a.Process.Signature.Signer != "Big Games Ltd" || resigned {
+	if a.Tier != config.TierCritical || a.Process.Signature.Signer != "Big Games Ltd" || !a.Process.TooBig || resigned {
 		t.Fatalf("tier %s signature %+v, signature checked again with the fingerprint: %v", a.Tier, a.Process.Signature, resigned)
+	}
+}
+
+// Where the genuine app installs (the decoy's owner, in your own folders)
+// but its signature check was too slow: held frozen while it's checked with
+// ownerCheck, then judged on what that finds. Its place alone never lets it
+// go (a fake padded to be slow there).
+func TestOwnerSlowHeldWhileChecked(t *testing.T) {
+	installed := `C:\Users\bob\AppData\Local\Discord\app-1.0.9172\Discord.exe`
+	slow := provenance.Result{Unknown: true, Unchecked: provenance.UncheckedSlow, Error: "not checked: checking it took too long"}
+	for _, c := range []struct {
+		name    string
+		long    provenance.Result
+		tier    config.Tier
+		resumed bool
+		retired bool
+	}{
+		{"genuine", provenance.Result{Signed: true, Valid: true, Signer: "Discord Inc."}, config.TierWarn, true, true},
+		{"a fake there", provenance.Result{}, config.TierCritical, false, false},
+		{"still not checked", slow, config.TierCritical, false, false},
+	} {
+		e, f := setup("balanced")
+		f.images[300] = installed
+		f.sigs[installed] = slow
+		f.longSigs[installed] = c.long
+		e.HandleAccess(ev(300, installed, discordBait, 1))
+		a := only(f)
+		f.mu.Lock()
+		long := append([]time.Duration(nil), f.longChecks...)
+		f.mu.Unlock()
+		if a == nil || a.Tier != c.tier || (len(f.resumed) > 0) != c.resumed || (len(f.retired) > 0) != c.retired || len(f.suspended) == 0 {
+			t.Errorf("%s: %+v resumed %v retired %v suspended %v", c.name, a, f.resumed, f.retired, f.suspended)
+		}
+		if len(long) != 1 || long[0] != ownerCheck {
+			t.Errorf("%s: long checks %v", c.name, long)
+		}
+	}
+	// The instant path holds it too (no pass for its place).
+	e, f := setup("balanced")
+	f.images[300] = installed
+	f.sigs[installed] = slow
+	if ok, why := e.DecideInstantOpWhy(300, "discord", detect.OpRead); !ok || !strings.Contains(why, "held while ABA checks it") {
+		t.Errorf("instant: %v %q", ok, why)
 	}
 }

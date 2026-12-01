@@ -474,3 +474,6 @@ const holdOtherOpens = 0
 func (s *server) openHeld(holdKey) bool { return false }
 
 func (s *server) isolate() error { return netguard.Isolate(s.selfExe) }
+
+// baitPathID: safefile has no safe open here yet.
+func (s *server) baitPathID(path string) (string, bool) { return "", false }

@@ -695,29 +695,42 @@ func Own(path string) Facts {
 }
 
 // EmbeddedSignature reports whether the program or DLL at path carries a
-// signature of its own (its PE security directory isn't empty), from its
-// headers alone, read the safe way; skip says why it couldn't be read.
-// Without one, only a Windows catalog can vouch for it.
-func EmbeddedSignature(path string) (signed bool, skip string) {
+// signature of its own, from its headers alone, read the safe way: a
+// certificate table that's plausible (inside the file and ending where it
+// ends, a WIN_CERTIFICATE of revision 2 holding PKCS#7 signed data), not
+// just a number in its security directory, which anyone can write. Whether
+// that signature checks out is for its check. size is the file's size;
+// skip says why it couldn't be read. Without one, only a Windows catalog
+// can vouch for it.
+func EmbeddedSignature(path string) (signed bool, size int64, skip string) {
+	signed, size, skip = embeddedSignature(path)
+	return
+}
+
+func embeddedSignature(path string) (signed bool, size int64, skip string) {
 	h, fi, skip, missing, filtered := openF(path)
 	if h == 0 {
 		if missing {
-			return false, SkipGone
+			return false, 0, SkipGone
 		}
-		return false, skip
+		return false, 0, skip
 	}
 	defer windows.CloseHandle(h)
+	size = int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow)
 	rh, err := readHandle(h, fi, filtered)
 	switch {
 	case errors.Is(err, errNotSame):
-		return false, SkipLink
+		return false, size, SkipLink
 	case errors.Is(err, errHeld):
-		return false, SkipHeld
+		return false, size, SkipHeld
 	case err != nil:
-		return false, SkipFailed
+		return false, size, SkipFailed
 	}
 	defer windows.CloseHandle(rh)
 	read := func(off int64, n int) []byte {
+		if off < 0 || off >= size {
+			return nil
+		}
 		if _, err := windows.Seek(rh, off, 0); err != nil {
 			return nil
 		}
@@ -730,19 +743,31 @@ func EmbeddedSignature(path string) (signed bool, skip string) {
 	}
 	dos := read(0, 64)
 	if len(dos) < 64 || dos[0] != 'M' || dos[1] != 'Z' {
-		return false, "" // not a program: nothing of its own
+		return false, size, "" // not a program: nothing of its own
 	}
 	pe := int64(binary.LittleEndian.Uint32(dos[0x3c:]))
 	hdr := read(pe, 24+2)
 	if len(hdr) < 26 || string(hdr[:4]) != "PE\x00\x00" {
-		return false, ""
+		return false, size, ""
 	}
 	dirs := pe + 24 + 96 // PE32
 	if binary.LittleEndian.Uint16(hdr[24:]) == 0x20b {
 		dirs = pe + 24 + 112 // PE32+
 	}
-	sec := read(dirs+4*8, 8) // IMAGE_DIRECTORY_ENTRY_SECURITY
-	return len(sec) == 8 && binary.LittleEndian.Uint32(sec[4:]) != 0, ""
+	sec := read(dirs+4*8, 8) // IMAGE_DIRECTORY_ENTRY_SECURITY: file offset, size
+	if len(sec) < 8 {
+		return false, size, ""
+	}
+	off, n := int64(binary.LittleEndian.Uint32(sec)), int64(binary.LittleEndian.Uint32(sec[4:]))
+	if off <= 0 || n < 8 || off+n != size {
+		return false, size, ""
+	}
+	cert := read(off, 8) // WIN_CERTIFICATE: dwLength, wRevision, wCertificateType
+	if len(cert) < 8 {
+		return false, size, ""
+	}
+	length := int64(binary.LittleEndian.Uint32(cert))
+	return length > 8 && length <= n && binary.LittleEndian.Uint16(cert[4:]) == 0x0200 && binary.LittleEndian.Uint16(cert[6:]) == 0x0002, size, ""
 }
 
 // Fingerprint is path's SHA-256, read the safe way (Look) within d, if
