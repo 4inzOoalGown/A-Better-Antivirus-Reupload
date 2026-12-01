@@ -71,6 +71,7 @@ func fixtures() []fixture {
 		{"settings-custom", func() any { return customSettingsSource().Settings() }},
 		{"settings-undo", func() any { return undoSource().Settings() }},
 		{"alert-ransomware", func() any { return undoSource().Alert(ransomware()) }},
+		{"alert-notice", func() any { return prot.Alert(undoOff()) }},
 		{"catalog", func() any { return catalogSource().Catalog() }},
 		{"trusted", func() any { return trustedSource().Trusted() }},
 		{"locked", func() any { return LockedView(pub(baseState(), 0), "v0.10.2", "", now) }},

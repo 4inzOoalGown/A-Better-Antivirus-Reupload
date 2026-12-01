@@ -92,8 +92,8 @@ export default {
  "home.inPlace": "{healthy} von {total} Ködern an Ort und Stelle.",
  "home.quiet": "{n, plural, one {Seit {days} Tag ruhig.} other {Seit {days} Tagen ruhig.}}",
  "home.lastCatchToday": "Letzter Fang: heute.",
- "home.learning": "Lernmodus: Vorerst notiert ABA nur, was die Köder berührt.",
- "home.learningUntil": "Lernmodus: Vorerst notiert ABA nur, was die Köder berührt, bis {day}.",
+ "home.learning": "Lernmodus: Verdächtige Programme werden nur notiert, nicht gestoppt. Wahrscheinliche Datendiebe werden weiter eingefroren.",
+ "home.learningUntil": "Lernmodus bis {day}: Verdächtige Programme werden nur notiert, nicht gestoppt. Wahrscheinliche Datendiebe werden weiter eingefroren.",
  "home.versionReady": "Version {v} ist bereit",
  "home.heldWaiting": "Im Eis gefangen, wartet auf Ihre Antwort.",
  "home.decide": "Jetzt entscheiden",
@@ -1326,5 +1326,16 @@ export default {
  "go:stored in the cloud, not downloaded, so ABA didn't read it": "in der Cloud gespeichert, nicht heruntergeladen, daher hat ABA es nicht gelesen",
  "go:ABA can't look at it safely on this version of Windows": "ABA kann es unter dieser Windows-Version nicht sicher prüfen",
  "go:not a plain file": "keine normale Datei",
- "go:ABA couldn't open it": "ABA konnte es nicht öffnen"
+ "go:ABA couldn't open it": "ABA konnte es nicht öffnen",
+ "head.notice": "Hinweis.",
+ "screen.notice": "Hinweis",
+ "caught.notice": "Das ist ein Hinweis: Es wurde kein Programm erwischt.",
+ "caught.whatItMeans": "Was das bedeutet:",
+ "a11y.notice": "Ein Hinweis von ABA: {title}.",
+ "hist.legNotice": "Hinweis, nichts erwischt",
+ "report.backNotice": "Zurück zum Hinweis",
+ "locked.notice": "ABA hat Ihnen etwas mitzuteilen",
+ "locked.seeIt": "Ein Administrator kann ABA öffnen, um zu sehen, worum es geht.",
+ "go:Ransomware undo was turned off": "Die Ransomware-Wiederherstellung wurde ausgeschaltet",
+ "go:File auditing was switched off": "Die Dateiüberwachung wurde ausgeschaltet"
 };

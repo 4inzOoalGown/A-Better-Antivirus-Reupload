@@ -108,6 +108,11 @@ alert about ABA itself), `title` (ABA's full title), `line` (one short
 sentence: "Stealer. Opened the Discord login bait."), `bait` (first bait's
 label), `access` (what was done to it: `read|delete|write|swap|mine`; the
 page writes `line` in the app's language from it), `icon` (`stealer|miner|clipper|trusted|quiet|test|system`), `test`.
+`notice` (true, else absent): no program was caught; ABA tells you
+something about itself (ransomware undo or file auditing switched off, a
+bait put back or retired, restore copies gone). The page calls it a notice
+("Heads up."), never a catch; it's no ice cube in History. A miner or
+clipper the trap saw without telling which program is still a catch.
 
 `outcome`: `frozen` (frozen now, waiting), `cut-off` (internet cut, not
 frozen, waiting), `killed`, `trusted` ("It's mine"), `resumed` (let run once,
@@ -124,7 +129,7 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
 ## Alert (`alert-*.json`)
 
 - Same as AlertRow: `id`, `shortId`, `time`, `category`, `tier`, `outcome`,
-  `title`, `test`; plus `status` (`open|resolved|noted`), `note` (how it was
+  `title`, `test`, `notice`; plus `status` (`open|resolved|noted`), `note` (how it was
   answered), `summary`, `learning`.
 - `frozenNow`, `frozenSince` ("Held in ice for 0:50" counts from here),
   `cutOff` (its internet is cut now), `isolated` (the PC is offline for this
