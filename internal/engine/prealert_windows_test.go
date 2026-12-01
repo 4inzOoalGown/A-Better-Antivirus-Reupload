@@ -251,7 +251,7 @@ func TestSignatureCheckedAfterTheAlert(t *testing.T) {
 		if o.NoHash {
 			return safefile.Facts{Signature: &provenance.Result{Signed: true, Valid: true, Signer: "Big Games Ltd"}}
 		}
-		if !o.NoSignature {
+		if !o.NoSignature && !o.ZoneOnly { // (the popup's download mark: nothing else read)
 			resigned = true
 		}
 		return safefile.Facts{SHA256: "bb"}

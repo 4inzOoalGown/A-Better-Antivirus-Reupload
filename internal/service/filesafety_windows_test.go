@@ -226,7 +226,7 @@ func TestJudgeDLLs(t *testing.T) {
 		{[]string{in("ok.dll"), `C:\Windows\System32\x.dll`}, "", "", nil},
 		{[]string{in("slow.dll"), in("ok.dll")}, "", "", []string{"slow.dll", "took too long"}},
 		{[]string{in("busy.dll")}, "", "", []string{"busy.dll", "too many"}},
-		{[]string{in("cloud.dll")}, "", "", []string{"cloud.dll", "cloud"}},
+		{[]string{in("cloud.dll")}, in("cloud.dll"), "aren't on this PC", nil}, // (a loaded DLL can't really be a cloud file)
 		{[]string{in("slow.dll"), in("held.dll")}, in("held.dll"), "holding it", nil},
 		{[]string{in("busy.dll"), in("link.dll")}, in("link.dll"), "link", nil},
 		{[]string{in("stream.dll")}, in("stream.dll"), "stream", nil},
@@ -419,7 +419,11 @@ func TestOwnFilesThroughAJunction(t *testing.T) {
 func TestVerifySlow(t *testing.T) {
 	beforeSignature = func(string) { time.Sleep(700 * time.Millisecond) }
 	defer func() { beforeSignature = nil }()
-	r, _ := (&server{}).verifyWithin(`C:\Windows\System32\kernel32.dll`, 200*time.Millisecond)
+	// (A copy nobody has checked yet: what's found is kept per file.)
+	p := filepath.Join(t.TempDir(), "k.dll")
+	b, _ := os.ReadFile(`C:\Windows\System32\kernel32.dll`)
+	os.WriteFile(p, b, 0o644)
+	r, _ := (&server{}).verifyWithin(p, 200*time.Millisecond)
 	if !r.Unknown || r.Unchecked != provenance.UncheckedSlow {
 		t.Fatalf("slow: %+v", r)
 	}
