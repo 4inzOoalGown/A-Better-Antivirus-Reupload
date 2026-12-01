@@ -492,10 +492,13 @@ func (s *server) indexBaitFiles(st *config.State) {
 				continue
 			}
 			live[strings.ToLower(f.Path)] = true
-			// (Its identity through links to other local folders on the way
-			// (a profile moved by a junction), never through one in the
-			// bait's place: it says nothing about the bait.)
-			if id, ok := safefile.BaitID(f.Path); ok {
+			// (Its identity through no link; else through links to other
+			// local folders on the way (a profile moved by a junction), and
+			// then only if the file there is the one ABA wrote, as far as its
+			// size and backdated time say: a folder linked to one holding a
+			// hard link to something else mustn't make that a bait. Never
+			// through a link in the bait's own place.)
+			if id, ok := baitFileID(f); ok {
 				ids[id] = f.Path
 			}
 		}
@@ -516,11 +519,26 @@ func (s *server) indexBaitFiles(st *config.State) {
 	s.mu.Unlock()
 }
 
+// baitFileID is the identity of the bait file f (see indexBaitFiles).
+func baitFileID(f config.BaitFile) (string, bool) {
+	if id, ok := safefile.ID(f.Path); ok {
+		return id, true
+	}
+	a, ok := safefile.FileAttrs(f.Path)
+	if !ok || a.Size != f.Size || f.ModTime.IsZero() || a.Written.Unix() != f.ModTime.Unix() {
+		return "", false
+	}
+	return a.ID, true
+}
+
 // formerCopies are where the files that were bait path before went (see
 // indexBaitFiles): every identity on record for path that isn't the file
 // there now.
 func (s *server) formerCopies(path string) []formerCopy {
-	cur, _ := safefile.BaitID(path) // (see indexBaitFiles)
+	cur, ok := safefile.ID(path) // (see indexBaitFiles)
+	if !ok {
+		cur, _ = safefile.BaitID(path)
+	}
 	s.mu.Lock()
 	var ids []string
 	for id, p := range s.baitIDs {
@@ -808,4 +826,20 @@ func (s *server) isolate() error {
 		s.log.Printf("isolated, but without ABA's own exception (%v): its phone alerts can't get out until the network is back", e)
 	}
 	return err
+}
+
+// baitPathID is the identity of the bait at path: through no link, else
+// the one indexBaitFiles recorded for it (checked against what ABA wrote).
+func (s *server) baitPathID(path string) (string, bool) {
+	if id, ok := safefile.ID(path); ok {
+		return id, true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, p := range s.baitIDs {
+		if strings.EqualFold(p, path) {
+			return id, true
+		}
+	}
+	return "", false
 }

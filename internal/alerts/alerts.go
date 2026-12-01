@@ -82,6 +82,10 @@ type Process struct {
 	User        string            `json:"user,omitempty"`
 	SHA256      string            `json:"sha256,omitempty"`
 	Signature   provenance.Result `json:"signature"`
+	// TooBig: its file was too big for its signature to be checked before
+	// the alert (Signature may show it checked afterwards). Every run is
+	// judged that way, so it can't be trusted for good: only let go once.
+	TooBig      bool              `json:"tooBig,omitempty"`
 	Parents     []procinfo.Parent `json:"parents,omitempty"`
 	Connections []procinfo.Conn   `json:"connections,omitempty"`
 	TreePIDs    []uint32          `json:"treePids,omitempty"`

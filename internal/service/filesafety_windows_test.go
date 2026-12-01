@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/binary"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -201,23 +202,32 @@ func TestJudgeDLLs(t *testing.T) {
 		r    provenance.Result
 		size int64
 	}{
-		in("ok.dll"):     {provenance.Result{Signed: true, Valid: true, Signer: "App Inc"}, 1 << 20},
-		in("slow.dll"):   {safefile.Unchecked(safefile.SkipSlow), 2 << 20},
-		in("busy.dll"):   {safefile.Unchecked(safefile.SkipBusy), 2 << 20},
-		in("held.dll"):   {safefile.Unchecked(safefile.SkipHeld), 2 << 20},
-		in("link.dll"):   {safefile.Unchecked(safefile.SkipLink), 2 << 20},
-		in("stream.dll"): {safefile.Unchecked(safefile.SkipStream), 2 << 20},
-		in("big.dll"):    {provenance.Result{Unknown: true, Unchecked: provenance.UncheckedBig, Error: "not checked: too big"}, 600 << 20},
-		in("bad.dll"):    {provenance.Result{Signed: true, Error: "hash mismatch"}, 1 << 20},
-		in("plain.dll"):  {provenance.Result{}, 1 << 20},
-		in("cloud.dll"):  {safefile.Unchecked(safefile.SkipCloud), 1 << 20},
+		in("ok.dll"):       {provenance.Result{Signed: true, Valid: true, Signer: "App Inc"}, 1 << 20},
+		in("slow.dll"):     {safefile.Unchecked(safefile.SkipSlow), 2 << 20},
+		in("busy.dll"):     {safefile.Unchecked(safefile.SkipBusy), 2 << 20},
+		in("held.dll"):     {safefile.Unchecked(safefile.SkipHeld), 2 << 20},
+		in("link.dll"):     {safefile.Unchecked(safefile.SkipLink), 2 << 20},
+		in("stream.dll"):   {safefile.Unchecked(safefile.SkipStream), 2 << 20},
+		in("big.dll"):      {provenance.Result{Unknown: true, Unchecked: provenance.UncheckedBig, Error: "not checked: too big"}, 600 << 20},
+		in("bad.dll"):      {provenance.Result{Signed: true, Error: "hash mismatch"}, 1 << 20},
+		in("plain.dll"):    {provenance.Result{}, 1 << 20},
+		in("cloud.dll"):    {safefile.Unchecked(safefile.SkipCloud), 1 << 20},
+		in("bareslow.dll"): {safefile.Unchecked(safefile.SkipSlow), 500 << 20},
+		in("barebusy.dll"): {safefile.Unchecked(safefile.SkipBusy), 1 << 20},
 	}
 	verify := func(p string, d time.Duration) (provenance.Result, safefile.Stamp) {
 		r := results[p]
 		return r.r, safefile.Stamp{ID: p, Size: r.size}
 	}
 	later := time.Now().Add(time.Minute)
-	noneOwn := func(string, time.Duration) (bool, string) { return false, "" }
+	// (ok, slow, busy and big carry a signature of their own; the rest none.)
+	noneOwn := func(p string, _ time.Duration) (bool, int64, string) {
+		switch filepath.Base(p) {
+		case "ok.dll", "slow.dll", "busy.dll", "big.dll":
+			return true, 1 << 20, ""
+		}
+		return false, 1 << 20, ""
+	}
 	for _, c := range []struct {
 		files       []string
 		dll, why    string
@@ -233,6 +243,10 @@ func TestJudgeDLLs(t *testing.T) {
 		{[]string{in("big.dll")}, in("big.dll"), "padded to 600 MB", nil},
 		{[]string{in("ok.dll"), in("bad.dll")}, in("bad.dll"), "doesn't check out", nil},
 		{[]string{in("slow.dll"), in("plain.dll")}, in("plain.dll"), "isn't signed", nil},
+		// No signature of its own and a slow or busy check (an unsigned DLL
+		// padded to 500 MB on a slow disk): held against it.
+		{[]string{in("ok.dll"), in("bareslow.dll")}, in("bareslow.dll"), "no signature of its own", nil},
+		{[]string{in("barebusy.dll")}, in("barebusy.dll"), "no signature of its own", nil},
 	} {
 		dll, why, unsure := judgeDLLs(c.files, true, img, later, noneOwn, verify)
 		if dll != c.dll || !strings.Contains(why, c.why) {
@@ -328,14 +342,17 @@ func TestIsSelfStreamsAndRetry(t *testing.T) {
 func TestJudgeDLLsOrder(t *testing.T) {
 	img := `C:\Users\bob\AppData\Local\App\app.exe`
 	in := func(n string) string { return `C:\Users\bob\AppData\Local\App\` + n }
-	embedded := func(p string, d time.Duration) (bool, string) {
+	embedded := func(p string, d time.Duration) (bool, int64, string) {
 		switch filepath.Base(p) {
 		case "held.dll":
-			return false, safefile.SkipHeld
+			return false, 0, safefile.SkipHeld
 		case "away.dll":
-			return false, safefile.SkipCloud
+			return false, 0, safefile.SkipCloud
 		}
-		return strings.HasPrefix(filepath.Base(p), "big"), ""
+		if strings.HasPrefix(filepath.Base(p), "big") {
+			return true, 400 << 20, ""
+		}
+		return false, 1 << 20, ""
 	}
 	var asked []string
 	verify := func(p string, d time.Duration) (provenance.Result, safefile.Stamp) {
@@ -344,9 +361,9 @@ func TestJudgeDLLsOrder(t *testing.T) {
 		case strings.HasPrefix(filepath.Base(p), "big"):
 			time.Sleep(min(d, 400*time.Millisecond))
 			return provenance.Result{Signed: true, Valid: true, Signer: "NVIDIA"}, safefile.Stamp{Size: 400 << 20}
-		case filepath.Base(p) == "slow.dll":
+		case filepath.Base(p) == "catalog.dll": // (none of its own, a catalog vouches: slow to find)
 			time.Sleep(d)
-			return safefile.Unchecked(safefile.SkipSlow), safefile.Stamp{}
+			return provenance.Result{Signed: true, Valid: true, Signer: "Microsoft Windows", Catalog: true}, safefile.Stamp{}
 		}
 		return provenance.Result{}, safefile.Stamp{Size: 1 << 20}
 	}
@@ -356,7 +373,7 @@ func TestJudgeDLLsOrder(t *testing.T) {
 		t.Fatalf("behind big signed DLLs: %q (%q), checked %v", dll, why, asked)
 	}
 	asked = nil
-	dll, why, _ = judgeDLLs(append(bigs, in("slow.dll"), in("evil.dll")), true, img, time.Now().Add(500*time.Millisecond), embedded, verify)
+	dll, why, _ = judgeDLLs(append(bigs, in("catalog.dll"), in("evil.dll")), true, img, time.Now().Add(500*time.Millisecond), embedded, verify)
 	if dll != in("evil.dll") || !strings.Contains(why, "ran out of time") {
 		t.Fatalf("time run out on an unchecked DLL with no signature: %q (%q), checked %v", dll, why, asked)
 	}
@@ -375,20 +392,41 @@ func TestJudgeDLLsOrder(t *testing.T) {
 // or none (catalog-signed), a copy with one, a file that isn't a program.
 func TestEmbeddedSignatureHeaders(t *testing.T) {
 	exe, _ := os.Executable()
-	if signed, skip := safefile.EmbeddedSignature(exe); signed || skip != "" {
+	if signed, _, skip := safefile.EmbeddedSignature(exe); signed || skip != "" {
 		t.Errorf("the test program: %v %q", signed, skip)
 	}
 	dir := t.TempDir()
 	txt := filepath.Join(dir, "x.dll")
 	os.WriteFile(txt, []byte("not a program"), 0o644)
-	if signed, skip := safefile.EmbeddedSignature(txt); signed || skip != "" {
+	if signed, _, skip := safefile.EmbeddedSignature(txt); signed || skip != "" {
 		t.Errorf("not a program: %v %q", signed, skip)
 	}
 	for _, f := range []string{`C:\Windows\System32\dwmapi.dll`, `C:\Windows\System32\ntdll.dll`, `C:\Windows\System32\kernel32.dll`} {
-		signed, skip := safefile.EmbeddedSignature(f)
+		signed, _, skip := safefile.EmbeddedSignature(f)
 		t.Logf("%s: own signature %v %q", f, signed, skip)
 		if skip != "" {
 			t.Errorf("%s: %q", f, skip)
+		}
+	}
+	// A security directory filled in by hand (pointing into the middle of
+	// the file, or at a table that isn't a signature) isn't one.
+	b, _ := os.ReadFile(exe)
+	pe := int(binary.LittleEndian.Uint32(b[0x3c:]))
+	dirs := pe + 24 + 96
+	if binary.LittleEndian.Uint16(b[pe+24:]) == 0x20b {
+		dirs = pe + 24 + 112
+	}
+	for name, c := range map[string]struct{ off, n uint32 }{
+		"inside":           {uint32(len(b) / 2), 4096},
+		"at the end, junk": {uint32(len(b) - 64), 64},
+	} {
+		f := append([]byte(nil), b...)
+		binary.LittleEndian.PutUint32(f[dirs+32:], c.off)
+		binary.LittleEndian.PutUint32(f[dirs+36:], c.n)
+		p := filepath.Join(dir, "fake-"+strings.ReplaceAll(name, " ", "")+".dll")
+		os.WriteFile(p, f, 0o644)
+		if signed, _, skip := safefile.EmbeddedSignature(p); signed || skip != "" {
+			t.Errorf("%s: taken for a signature of its own (%q)", name, skip)
 		}
 	}
 }
@@ -417,8 +455,9 @@ func TestOwnFilesThroughAJunction(t *testing.T) {
 // A signature check slower than its time is Unknown as slow (never
 // unsigned): see classify for what that excuses.
 func TestVerifySlow(t *testing.T) {
-	beforeSignature = func(string) { time.Sleep(700 * time.Millisecond) }
-	defer func() { beforeSignature = nil }()
+	slow := func(string) { time.Sleep(700 * time.Millisecond) }
+	beforeSignature.Store(&slow)
+	defer beforeSignature.Store(nil)
 	// (A copy nobody has checked yet: what's found is kept per file.)
 	p := filepath.Join(t.TempDir(), "k.dll")
 	b, _ := os.ReadFile(`C:\Windows\System32\kernel32.dll`)

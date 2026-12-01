@@ -37,8 +37,10 @@ type fakeOps struct {
 	isolated          int
 	saved             map[string]*alerts.Alert
 	desktop           []string
-	shownOrigin       []*origin.Origin // the program's download mark, as the popup had it
-	autopsyGate       chan struct{}    // Autopsy waits for it (nil: it doesn't)
+	shownOrigin       []*origin.Origin             // the program's download mark, as the popup had it
+	autopsyGate       chan struct{}                // Autopsy waits for it (nil: it doesn't)
+	longSigs          map[string]provenance.Result // VerifyWithin's answers (else sigs)
+	longChecks        []time.Duration
 	phone             []string
 	retired           []string
 	state             *config.State
@@ -79,7 +81,7 @@ type fakeOps struct {
 func newFake() *fakeOps {
 	return &fakeOps{images: map[uint32]string{}, sigs: map[string]provenance.Result{}, saved: map[string]*alerts.Alert{}, state: config.NewState(),
 		hashes: map[string]string{}, cmdlines: map[uint32]string{}, injected: map[uint32]string{}, injectNote: map[uint32]string{}, elevated: map[uint32]bool{}, gone: map[uint32]bool{},
-		parents: map[uint32][]procinfo.Ancestor{}, running: map[string][]uint32{}, sideDLL: map[uint32]string{}, sideUnsure: map[uint32]string{}, sideWhy: map[uint32]string{},
+		parents: map[uint32][]procinfo.Ancestor{}, running: map[string][]uint32{}, sideDLL: map[uint32]string{}, sideUnsure: map[uint32]string{}, sideWhy: map[uint32]string{}, longSigs: map[string]provenance.Result{},
 		browsers: map[uint32]*procinfo.BrowserInstance{}, visible: map[uint32]bool{}}
 }
 
@@ -98,6 +100,16 @@ func (f *fakeOps) CreateTime(pid uint32) int64 {
 func (f *fakeOps) Verify(p string) provenance.Result {
 	time.Sleep(f.slowSig)
 	return f.sigs[p]
+}
+func (f *fakeOps) VerifyWithin(p string, d time.Duration) provenance.Result {
+	f.mu.Lock()
+	f.longChecks = append(f.longChecks, d)
+	r, ok := f.longSigs[p]
+	f.mu.Unlock()
+	if !ok {
+		return f.sigs[p]
+	}
+	return r
 }
 func (f *fakeOps) SuspendTree(pid uint32) ([]uint32, error) {
 	f.suspended = append(f.suspended, pid)

@@ -160,6 +160,9 @@ func (e *Engine) afterAlert(a *alerts.Alert, c autopsy.Case, full bool) bool {
 	if f.sha256 != "" {
 		np.SHA256 = f.sha256
 	}
+	if np.Signature.Unchecked == provenance.UncheckedBig {
+		np.TooBig = true // (kept whatever the check below finds: see trust.ForGood)
+	}
 	if f.signature != nil && np.Signature.Unknown {
 		// (The verdict stays: it was judged on what could be known then.
 		// This is for you, and for trusting a signed program by its

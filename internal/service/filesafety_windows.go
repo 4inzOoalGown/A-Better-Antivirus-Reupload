@@ -17,8 +17,10 @@ package service
 import (
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
@@ -47,14 +49,18 @@ const (
 	// factsFor: what's found is kept that long, per file state (its change
 	// journal number moves with any change: safefile.Stamp.Key).
 	factsFor = 24 * time.Hour
-	// sideLoadCheck: listing a program's DLLs and checking the ones from its
-	// own folder, all of it, before its verdict (it's frozen by then).
-	sideLoadCheck = 3 * time.Second
+	// sideLoadList bounds listing a program's DLLs; sideLoadCheck checking
+	// the ones from its own folder, all of them. That's normally a fraction
+	// of a second; only checks that are slow (a busy disk, big DLLs) take
+	// longer, and the program is held frozen meanwhile: a verdict on a DLL
+	// left unchecked would be a guess.
+	sideLoadList  = 2 * time.Second
+	sideLoadCheck = 30 * time.Second
 )
 
 // beforeSignature, when set, runs before each signature check (tests:
 // a slow disk).
-var beforeSignature func(path string)
+var beforeSignature atomic.Pointer[func(path string)]
 
 type fileFacts struct {
 	sig  *provenance.Result
@@ -116,6 +122,12 @@ func (s *server) verifyFile(p string) provenance.Result {
 	return r
 }
 
+// verifyLong is verifyFile with up to d.
+func (s *server) verifyLong(p string, d time.Duration) provenance.Result {
+	r, _ := s.verifyWithin(p, d)
+	return r
+}
+
 // verifyWithin is verifyFile within d, with the state of the file it's
 // about (empty if that couldn't be had).
 func (s *server) verifyWithin(p string, d time.Duration) (provenance.Result, safefile.Stamp) {
@@ -137,8 +149,8 @@ func (s *server) verifyWithin(p string, d time.Duration) (provenance.Result, saf
 		factsMu.Unlock()
 	}
 	lf, skip := once("sig|"+st.Ident()+"|"+strings.ToLower(p), d, func() safefile.Facts {
-		if beforeSignature != nil {
-			beforeSignature(p)
+		if f := beforeSignature.Load(); f != nil && *f != nil {
+			(*f)(p)
 		}
 		return safefile.Look(p, safefile.Options{NoHash: true})
 	})
@@ -287,21 +299,22 @@ func (s *server) sideLoaded(pid uint32, image string) (dll, why, unsure string) 
 	if len(dir) < 4 {
 		return "", "", ""
 	}
+	files, complete := procinfo.ModulesWithin(pid, sideLoadList)
 	until := time.Now().Add(sideLoadCheck)
-	files, complete := procinfo.ModulesWithin(pid, sideLoadCheck*2/3)
-	embedded := func(p string, d time.Duration) (bool, string) {
+	embedded := func(p string, d time.Duration) (bool, int64, string) {
 		type res struct {
 			signed bool
+			size   int64
 			skip   string
 		}
 		r, skip := once("pe|"+strings.ToLower(p), d, func() res {
-			signed, skip := safefile.EmbeddedSignature(p)
-			return res{signed, skip}
+			signed, size, skip := safefile.EmbeddedSignature(p)
+			return res{signed, size, skip}
 		})
 		if skip != "" {
-			return false, skip
+			return false, 0, skip
 		}
-		return r.signed, r.skip
+		return r.signed, r.size, r.skip
 	}
 	return judgeDLLs(files, complete, image, until, embedded, s.verifyWithin)
 }
@@ -310,10 +323,12 @@ func (s *server) sideLoaded(pid uint32, image string) (dll, why, unsure string) 
 // loaded; complete: all of it): the ones from image's folder, first a look
 // at their headers (which have a signature of their own), then their
 // signatures, those without one first (checking those is quick: a Windows
-// catalog, or nothing), all until then. A stealer can't hide its small
-// unsigned DLL behind big signed ones that take the time.
+// catalog, or nothing), then the signed ones smallest first, all until
+// then. A stealer can't hide its small unsigned DLL behind big signed ones
+// that take the time: one with no signature of its own that couldn't be
+// checked (out of time, slow, busy) counts against the program.
 func judgeDLLs(files []string, complete bool, image string, until time.Time,
-	embedded func(p string, d time.Duration) (bool, string),
+	embedded func(p string, d time.Duration) (bool, int64, string),
 	verify func(p string, d time.Duration) (provenance.Result, safefile.Stamp)) (dll, why, unsure string) {
 	dir := strings.ToLower(filepath.Dir(image)) + `\`
 	var bare, own []string     // no signature of their own (or not known yet); their own
@@ -325,6 +340,7 @@ func judgeDLLs(files []string, complete bool, image string, until time.Time,
 		}
 	}
 	outOfTime := false
+	sizes := map[string]int64{}
 	for _, f := range files {
 		if !strings.HasPrefix(strings.ToLower(f), dir) || paths.Same(f, image) {
 			continue
@@ -335,7 +351,8 @@ func judgeDLLs(files []string, complete bool, image string, until time.Time,
 			bare = append(bare, f) // (not looked at: checked below if there's time, which there isn't)
 			continue
 		}
-		signed, skip := embedded(f, min(left, time.Second))
+		signed, size, skip := embedded(f, min(left, time.Second))
+		sizes[f] = size
 		switch r := safefile.Unchecked(skip); {
 		case skip == "" && signed:
 			own = append(own, f)
@@ -350,6 +367,7 @@ func judgeDLLs(files []string, complete bool, image string, until time.Time,
 			bare = append(bare, f) // (slow or busy: its signature is asked next)
 		}
 	}
+	sort.SliceStable(own, func(i, j int) bool { return sizes[own[i]] < sizes[own[j]] })
 	for i, f := range append(append([]string(nil), bare...), own...) {
 		left := time.Until(until)
 		if left <= 0 {
@@ -370,6 +388,8 @@ func judgeDLLs(files []string, complete bool, image string, until time.Time,
 			return f, fmt.Sprintf("it's padded to %d MB, too big to check before the alert", st.Size>>20), ""
 		case r.Unchecked == provenance.UncheckedCloud:
 			return f, dllWhy(r), ""
+		case known[f]:
+			return f, "it carries no signature of its own, and ABA couldn't check it any further (" + strings.TrimPrefix(r.Error, "not checked: ") + ")", ""
 		default:
 			note(f, strings.TrimPrefix(r.Error, "not checked: "))
 		}

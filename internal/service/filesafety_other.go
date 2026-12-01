@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
@@ -69,6 +70,10 @@ func (s *server) hashFile(image string) string {
 }
 
 func (s *server) verifyFile(p string) provenance.Result { return provenance.Verify(p) }
+
+func (s *server) verifyLong(p string, d time.Duration) provenance.Result {
+	return safefile.Signature(p, d) // (by name here: see safefile_other.go)
+}
 
 func rememberHash(safefile.Facts) {}
 
