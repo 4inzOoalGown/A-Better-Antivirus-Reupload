@@ -14,3 +14,8 @@ func born(fi os.FileInfo) time.Time {
 	}
 	return time.Time{}
 }
+
+// procStart: Linux's create times aren't a time ABA can compare (see
+// procinfo.CreateTime), so the update snapshot is never let go there (see
+// snapshotReader; Chromium only takes one there under cloud management).
+func procStart(int64) time.Time { return time.Time{} }

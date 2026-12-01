@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 )
@@ -23,7 +25,13 @@ func TestSnapshotCopies(t *testing.T) {
 		os.MkdirAll(filepath.Join(ud, SnapshotsFolder, d), 0o755)
 	}
 	os.WriteFile(filepath.Join(ud, SnapshotsFolder, "1.2.3.4"), nil, 0o644) // a file, not a folder
-	got := SnapshotCopies(s, u, login)
+	var got []string
+	for _, c := range SnapshotCopies(s, u, login) {
+		got = append(got, c.Path)
+		if c.Folder != filepath.Dir(c.Path) || c.Version != filepath.Dir(c.Folder) {
+			t.Errorf("%+v", c)
+		}
+	}
 	sort.Strings(got)
 	want := []string{
 		filepath.Join(ud, SnapshotsFolder, "157.0.8103.81", "Profile 23", "Login Data"),
@@ -58,5 +66,30 @@ func TestVersionName(t *testing.T) {
 		if versionName(n) != want {
 			t.Errorf("%q: want %v", n, want)
 		}
+	}
+}
+
+// Someone filling the Snapshots folder to make ABA look through it at
+// length: past MaxSnapshotFolders entries ABA doesn't look at all.
+func TestSnapshotCopiesBounded(t *testing.T) {
+	ud := t.TempDir()
+	s := embeddedProfile("t-profile", "Chrome", "chrome", "Google", func(config.UserInfo) string { return ud }, func(config.UserInfo) []string { return nil })
+	u := config.UserInfo{Embedded: map[string]string{"t-profile": "Profile 23"}}
+	login := filepath.Join(ud, "Profile 23", "Login Data")
+	for i := 0; i < MaxSnapshotFolders; i++ {
+		os.MkdirAll(filepath.Join(ud, SnapshotsFolder, "1.0.0."+strconv.Itoa(i)), 0o755)
+	}
+	if got := SnapshotCopies(s, u, login); len(got) != MaxSnapshotFolders {
+		t.Fatalf("%d snapshot folders: %d copies", MaxSnapshotFolders, len(got))
+	}
+	for i := MaxSnapshotFolders; i < 2000; i++ {
+		os.MkdirAll(filepath.Join(ud, SnapshotsFolder, "1.0.0."+strconv.Itoa(i)), 0o755)
+	}
+	t0 := time.Now()
+	if got := SnapshotCopies(s, u, login); got != nil {
+		t.Fatalf("2000 snapshot folders: %d copies, want none", len(got))
+	}
+	if d := time.Since(t0); d > 200*time.Millisecond {
+		t.Errorf("took %v", d)
 	}
 }
