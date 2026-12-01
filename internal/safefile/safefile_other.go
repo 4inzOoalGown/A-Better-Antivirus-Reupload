@@ -29,6 +29,12 @@ func Stat(path string) (st Stamp, skip string) { return Stamp{}, SkipFailed }
 // FinalPath is Windows only.
 func FinalPath(path string) (string, error) { return "", errors.New("not on this system") }
 
+// BaitID is Windows only for now.
+func BaitID(path string) (string, bool) { return "", false }
+
+// EmbeddedSignature is Windows only.
+func EmbeddedSignature(path string) (signed bool, skip string) { return false, SkipFailed }
+
 // Fingerprint is path's SHA-256, read by name here (no safe open yet),
 // within d, if it's at most max bytes; skip says why not.
 func Fingerprint(path string, d time.Duration, max int64) (sum, skip string) {

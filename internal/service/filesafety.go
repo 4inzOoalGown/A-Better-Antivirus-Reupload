@@ -74,7 +74,7 @@ func once[T any](key string, d time.Duration, look func() T) (v T, skip string) 
 	}
 	r, ok := f.v.(T)
 	if !ok {
-		return v, safefile.SkipFailed // (it panicked)
+		return v, safefile.SkipCrashed // (it panicked: logged; no evidence either way)
 	}
 	return r, ""
 }

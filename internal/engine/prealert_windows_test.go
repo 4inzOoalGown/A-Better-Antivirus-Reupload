@@ -230,3 +230,37 @@ func TestFingerprintSavedBeforeTheAutopsy(t *testing.T) {
 		t.Fatalf("fingerprint %q, autopsies done %d", a.Process.SHA256, cases)
 	}
 }
+
+// The program's own file is fingerprinted after the alert without checking
+// its signature again; one that couldn't be checked before (too big) is
+// checked then, and a signed one is shown signed (and trusted by its
+// publisher), its verdict kept.
+func TestSignatureCheckedAfterTheAlert(t *testing.T) {
+	e, f := setup("balanced")
+	img := `C:\Users\bob\AppData\Local\Programs\Big\big.exe`
+	f.images[100] = img
+	f.sigs[img] = provenance.Result{Unknown: true, Unchecked: provenance.UncheckedBig, Error: "not checked: too big to check before the alert"}
+	var mu sync.Mutex
+	var resigned bool
+	f.examine = func(p string, o safefile.Options) safefile.Facts {
+		if p != img {
+			return safefile.Facts{}
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if o.NoHash {
+			return safefile.Facts{Signature: &provenance.Result{Signed: true, Valid: true, Signer: "Big Games Ltd"}}
+		}
+		if !o.NoSignature {
+			resigned = true
+		}
+		return safefile.Facts{SHA256: "bb"}
+	}
+	e.HandleAccess(ev(100, img, desktopBait, 1))
+	a := savedWhere(t, f, func(a *alerts.Alert) bool { return a.Process.Signature.Valid })
+	mu.Lock()
+	defer mu.Unlock()
+	if a.Tier != config.TierCritical || a.Process.Signature.Signer != "Big Games Ltd" || resigned {
+		t.Fatalf("tier %s signature %+v, signature checked again with the fingerprint: %v", a.Tier, a.Process.Signature, resigned)
+	}
+}

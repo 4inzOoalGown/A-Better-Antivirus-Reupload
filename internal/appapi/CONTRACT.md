@@ -177,7 +177,11 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
   recommended), `resume` ("Unfreeze once"), `trust` ("It's mine"), `release`
   ("Reconnect this PC"). Empty: nothing to answer (show what happened).
 - `trustForGood`: "It's mine" trusts it from now on (for the baits it
-  read); false: it lets it run this once and trusts nothing (say so).
+  read); false: it lets it run this once and trusts nothing (say so, and
+  act `trust` with the argument `once`, so it does exactly that). An
+  unsigned program whose fingerprint ABA reads a moment after the alert
+  counts as trusted for good from the start (`alert-test.json` changed to
+  true for that).
 - `checklist[]`: what to do after a critical catch (sentences; no ticks).
 - `todo` (absent: nothing to do): "Do these now" as the report shows it,
   with the ticks: `urgent` ("Do these now", else "To be safe"), `steps[]`
@@ -342,7 +346,7 @@ before anything runs.
 |---|---|---|---|---|
 | `kill` | alert | | "Kill it" (saves the evidence first; may take up to ~90 s) | |
 | `resume` | alert | | "Unfreeze once", trusts nothing | |
-| `trust` | alert | | "It's mine" | |
+| `trust` | alert | `once` or nothing | "It's mine" (`once`: let it run this once, trust nothing) | |
 | `release` | alert or "" | | reconnect / unfreeze / unblock everything (for that alert) | |
 | `instant` `clipboard` `miners` `recorder` | | `on`/`off` | switch a trap | |
 | `auto-update` | | `on`/`off` | updates install themselves | |

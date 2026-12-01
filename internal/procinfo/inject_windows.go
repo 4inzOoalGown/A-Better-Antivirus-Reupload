@@ -21,6 +21,10 @@ const (
 
 	// injectWalkFor and injectRegions bound the walk through its memory.
 	injectRegions = 1 << 20
+	// injectManyRegions: a walk that ran out of time after this many
+	// pieces of memory was made to (no program needs that many: a stealer
+	// can map half a million to time the walk out). Fewer: a busy PC.
+	injectManyRegions = 100_000
 )
 
 var injectWalkFor = time.Second
@@ -39,7 +43,8 @@ var jitModules = map[string]bool{
 // description when it finds some. Processes that host a JIT compiler are
 // skipped (ok=false), since generating code is their normal behaviour. A
 // walk that runs out of time (a busy PC) says so in detail with found
-// false: that's a note, not evidence.
+// false: that's a note, not evidence; unless it was already past
+// injectManyRegions pieces.
 func InjectedCode(pid uint32) (detail string, found bool) {
 	h, err := open(pid, windows.PROCESS_QUERY_INFORMATION|windows.PROCESS_VM_READ)
 	if err != nil {
@@ -70,6 +75,9 @@ func InjectedCode(pid uint32) (detail string, found bool) {
 			return "it has its memory mapped in so many pieces that ABA couldn't look through it all: code could be hiding in it", true
 		}
 		if i&1023 == 0 && time.Now().After(until) {
+			if i >= injectManyRegions {
+				return fmt.Sprintf("it has its memory mapped in so many pieces (over %d) that ABA couldn't look through it all in time: code could be hiding in it", i/1000*1000), true
+			}
 			return "ABA ran out of time looking through its memory for code that isn't from a file", false
 		}
 		if err := windows.VirtualQueryEx(h, addr, &mbi, unsafe.Sizeof(mbi)); err != nil {

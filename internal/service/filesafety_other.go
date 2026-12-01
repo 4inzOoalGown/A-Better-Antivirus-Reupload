@@ -11,6 +11,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
+	"github.com/vulnix0x4/a-better-antivirus/internal/safefile"
 )
 
 var (
@@ -68,6 +69,8 @@ func (s *server) hashFile(image string) string {
 }
 
 func (s *server) verifyFile(p string) provenance.Result { return provenance.Verify(p) }
+
+func rememberHash(safefile.Facts) {}
 
 func (s *server) sideLoaded(pid uint32, image string) (dll, why, unsure string) {
 	d, _ := procinfo.SideLoaded(pid, image, func(p string) bool { return provenance.Verify(p).Valid })

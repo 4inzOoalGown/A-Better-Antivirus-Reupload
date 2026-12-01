@@ -336,8 +336,26 @@ func TestBusySignature(t *testing.T) {
 	if v := c.Final(home, 1, discordBait, busy); v.Tier != config.TierWarn || v.DecoyOwner || v.Ignored {
 		t.Errorf("the app at home, busy: %+v", v)
 	}
-	if v := c.Final(home, 1, discordBait, slow); v.Tier != config.TierCritical {
-		t.Errorf("the app at home, slow (a padded fake could be slow): %+v", v)
+	if v := c.Final(home, 1, discordBait, slow); v.Tier != config.TierWarn || v.DecoyOwner {
+		t.Errorf("the app at home, slow (after sign-in, a slow disk): %+v", v)
+	}
+	big := provenance.Result{Unknown: true, Unchecked: provenance.UncheckedBig, Error: "not checked: too big"}
+	if v := c.Final(home, 1, discordBait, big); v.Tier != config.TierCritical {
+		t.Errorf("the app at home, too big (padded): %+v", v)
+	}
+	for _, s := range []provenance.Result{slow, big} {
+		if v := c.Final(`C:\Users\bob\Downloads\x.exe`, 1, Bait{}, s); v.Tier != config.TierCritical {
+			t.Errorf("your folders, %s: %+v", s.Unchecked, v)
+		}
+	}
+	if v := c.Final(`C:\Windows\System32\SearchProtocolHost.exe`, 1, Bait{}, slow); !v.Ignored {
+		t.Errorf("the search indexer, slow: %+v", v)
+	}
+	if v := c.Final(`C:\Windows\explorer.exe`, 1, Bait{}, slow); v.Tier != config.TierWarn {
+		t.Errorf("a Windows-folder program, slow: %+v", v)
+	}
+	if v := c.Final(`C:\Windows\explorer.exe`, 1, Bait{}, big); v.Tier != config.TierCritical {
+		t.Errorf("a Windows-folder program, too big: %+v", v)
 	}
 	if v := c.Final(`C:\Users\bob\Downloads\Discord.exe`, 1, discordBait, busy); v.Tier != config.TierCritical {
 		t.Errorf("a copy elsewhere, busy: %+v", v)

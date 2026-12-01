@@ -2,6 +2,7 @@ package service
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -216,6 +217,7 @@ func TestJudgeDLLs(t *testing.T) {
 		return r.r, safefile.Stamp{ID: p, Size: r.size}
 	}
 	later := time.Now().Add(time.Minute)
+	noneOwn := func(string, time.Duration) (bool, string) { return false, "" }
 	for _, c := range []struct {
 		files       []string
 		dll, why    string
@@ -232,7 +234,7 @@ func TestJudgeDLLs(t *testing.T) {
 		{[]string{in("ok.dll"), in("bad.dll")}, in("bad.dll"), "doesn't check out", nil},
 		{[]string{in("slow.dll"), in("plain.dll")}, in("plain.dll"), "isn't signed", nil},
 	} {
-		dll, why, unsure := judgeDLLs(c.files, true, img, later, verify)
+		dll, why, unsure := judgeDLLs(c.files, true, img, later, noneOwn, verify)
 		if dll != c.dll || !strings.Contains(why, c.why) {
 			t.Errorf("%v: %q (%q), want %q (%q)", c.files, dll, why, c.dll, c.why)
 		}
@@ -245,18 +247,18 @@ func TestJudgeDLLs(t *testing.T) {
 			t.Errorf("%v: unsure %q", c.files, unsure)
 		}
 	}
-	if _, _, unsure := judgeDLLs([]string{in("ok.dll")}, false, img, later, verify); !strings.Contains(unsure, "couldn't finish listing") {
+	if _, _, unsure := judgeDLLs([]string{in("ok.dll")}, false, img, later, noneOwn, verify); !strings.Contains(unsure, "couldn't finish listing") {
 		t.Errorf("an unfinished list: %q", unsure)
 	}
 	// Out of time: said, and the rest isn't checked.
 	asked := 0
 	count := func(p string, d time.Duration) (provenance.Result, safefile.Stamp) { asked++; return verify(p, d) }
-	if dll, _, unsure := judgeDLLs([]string{in("plain.dll")}, true, img, time.Now().Add(-time.Second), count); dll != "" || asked != 0 || !strings.Contains(unsure, "out of time") {
+	if dll, _, unsure := judgeDLLs([]string{in("plain.dll")}, true, img, time.Now().Add(-time.Second), noneOwn, count); dll != "" || asked != 0 || !strings.Contains(unsure, "out of time") {
 		t.Errorf("out of time: %q %q (asked %d)", dll, unsure, asked)
 	}
 	// Each check gets only the time that's left.
 	var gave time.Duration
-	judgeDLLs([]string{in("ok.dll")}, true, img, time.Now().Add(300*time.Millisecond), func(p string, d time.Duration) (provenance.Result, safefile.Stamp) {
+	judgeDLLs([]string{in("ok.dll")}, true, img, time.Now().Add(300*time.Millisecond), noneOwn, func(p string, d time.Duration) (provenance.Result, safefile.Stamp) {
 		gave = d
 		return verify(p, d)
 	})
@@ -316,5 +318,98 @@ func TestIsSelfStreamsAndRetry(t *testing.T) {
 	os.WriteFile(own+":x", []byte("MZ evil"), 0o644)
 	if s.IsSelf(own + ":x") {
 		t.Fatal("a stream of ABA's program was taken for it")
+	}
+}
+
+// Big DLLs with signatures of their own, loaded first, can't use up the
+// time before a small one with none is checked; one with none that time
+// runs out on counts against the program; what its header look says the
+// program caused (held) or a DLL whose contents aren't here count too.
+func TestJudgeDLLsOrder(t *testing.T) {
+	img := `C:\Users\bob\AppData\Local\App\app.exe`
+	in := func(n string) string { return `C:\Users\bob\AppData\Local\App\` + n }
+	embedded := func(p string, d time.Duration) (bool, string) {
+		switch filepath.Base(p) {
+		case "held.dll":
+			return false, safefile.SkipHeld
+		case "away.dll":
+			return false, safefile.SkipCloud
+		}
+		return strings.HasPrefix(filepath.Base(p), "big"), ""
+	}
+	var asked []string
+	verify := func(p string, d time.Duration) (provenance.Result, safefile.Stamp) {
+		asked = append(asked, filepath.Base(p))
+		switch {
+		case strings.HasPrefix(filepath.Base(p), "big"):
+			time.Sleep(min(d, 400*time.Millisecond))
+			return provenance.Result{Signed: true, Valid: true, Signer: "NVIDIA"}, safefile.Stamp{Size: 400 << 20}
+		case filepath.Base(p) == "slow.dll":
+			time.Sleep(d)
+			return safefile.Unchecked(safefile.SkipSlow), safefile.Stamp{}
+		}
+		return provenance.Result{}, safefile.Stamp{Size: 1 << 20}
+	}
+	bigs := []string{in("big1.dll"), in("big2.dll"), in("big3.dll"), in("big4.dll")}
+	dll, why, _ := judgeDLLs(append(bigs, in("evil.dll")), true, img, time.Now().Add(time.Second), embedded, verify)
+	if dll != in("evil.dll") || why != "it isn't signed" || asked[0] != "evil.dll" {
+		t.Fatalf("behind big signed DLLs: %q (%q), checked %v", dll, why, asked)
+	}
+	asked = nil
+	dll, why, _ = judgeDLLs(append(bigs, in("slow.dll"), in("evil.dll")), true, img, time.Now().Add(500*time.Millisecond), embedded, verify)
+	if dll != in("evil.dll") || !strings.Contains(why, "ran out of time") {
+		t.Fatalf("time run out on an unchecked DLL with no signature: %q (%q), checked %v", dll, why, asked)
+	}
+	for _, c := range []struct{ f, why string }{{"held.dll", "holding it"}, {"away.dll", "aren't on this PC"}} {
+		if dll, why, _ := judgeDLLs([]string{in(c.f)}, true, img, time.Now().Add(time.Second), embedded, verify); dll != in(c.f) || !strings.Contains(why, c.why) {
+			t.Errorf("%s: %q (%q)", c.f, dll, why)
+		}
+	}
+	// Only big signed ones, and the time runs out on them: said, not held.
+	if dll, _, unsure := judgeDLLs(bigs, true, img, time.Now().Add(500*time.Millisecond), embedded, verify); dll != "" || !strings.Contains(unsure, "out of time") {
+		t.Errorf("signed ones only: %q, %q", dll, unsure)
+	}
+}
+
+// A DLL's own signature, from its headers: a Windows DLL with one embedded
+// or none (catalog-signed), a copy with one, a file that isn't a program.
+func TestEmbeddedSignatureHeaders(t *testing.T) {
+	exe, _ := os.Executable()
+	if signed, skip := safefile.EmbeddedSignature(exe); signed || skip != "" {
+		t.Errorf("the test program: %v %q", signed, skip)
+	}
+	dir := t.TempDir()
+	txt := filepath.Join(dir, "x.dll")
+	os.WriteFile(txt, []byte("not a program"), 0o644)
+	if signed, skip := safefile.EmbeddedSignature(txt); signed || skip != "" {
+		t.Errorf("not a program: %v %q", signed, skip)
+	}
+	for _, f := range []string{`C:\Windows\System32\dwmapi.dll`, `C:\Windows\System32\ntdll.dll`, `C:\Windows\System32\kernel32.dll`} {
+		signed, skip := safefile.EmbeddedSignature(f)
+		t.Logf("%s: own signature %v %q", f, signed, skip)
+		if skip != "" {
+			t.Errorf("%s: %q", f, skip)
+		}
+	}
+}
+
+// ABA's own program is known through a junction in its install path
+// (Program Files moved to another drive): the running file's own path is
+// ABA's.
+func TestOwnFilesThroughAJunction(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real")
+	os.Mkdir(real, 0o755)
+	exe, _ := os.Executable()
+	b, _ := os.ReadFile(exe)
+	own := filepath.Join(real, "aba.exe")
+	os.WriteFile(own, b, 0o755)
+	link := filepath.Join(dir, "link")
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, real).CombinedOutput(); err != nil {
+		t.Skipf("mklink /J: %v %s", err, out)
+	}
+	s := &server{selfExe: filepath.Join(link, "aba.exe"), cliExe: filepath.Join(link, "aba.exe")}
+	if !s.IsSelf(own) {
+		t.Fatal("ABA's own program, installed through a junction, wasn't recognised")
 	}
 }

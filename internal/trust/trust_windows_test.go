@@ -84,3 +84,33 @@ func TestRuleNeverReadsTheFile(t *testing.T) {
 		t.Fatal("one-click trust without a fingerprint")
 	}
 }
+
+// "It's mine" is worded "for good" exactly when it will be: a rule now, or
+// an unsigned program whose fingerprint the service reads a moment after
+// the alert (its file was read before it). One ABA couldn't read (held,
+// too big) is let go once.
+func TestForGood(t *testing.T) {
+	img := `C:\Users\bob\AppData\Local\Temp\tool.exe`
+	for name, c := range map[string]struct {
+		p    alerts.Process
+		want bool
+	}{
+		"signed":                    {alerts.Process{Image: img, Signature: provenance.Result{Signed: true, Valid: true, Signer: "X"}}, true},
+		"unsigned, fingerprinted":   {alerts.Process{Image: img, SHA256: "ab"}, true},
+		"unsigned, fingerprint due": {alerts.Process{Image: img}, true},
+		"unsigned, held":            {alerts.Process{Image: img, Signature: provenance.Result{Error: "not checked: another program is holding it"}}, false},
+		"too big":                   {alerts.Process{Image: img, Signature: provenance.Result{Unknown: true, Unchecked: provenance.UncheckedBig, Error: "not checked: too big to check before the alert"}}, false},
+		"script host, no command":   {alerts.Process{Image: `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`}, false},
+	} {
+		p := c.p
+		a := &alerts.Alert{ID: "f", Process: &p}
+		if got := ForGood(a); got != c.want {
+			_, why := Rule(a)
+			t.Errorf("%s: ForGood %v (%s)", name, got, why)
+		}
+	}
+	big := &alerts.Alert{ID: "b", Process: &alerts.Process{Image: img, Signature: provenance.Result{Unknown: true, Unchecked: provenance.UncheckedBig, Error: "not checked: too big to check before the alert"}}}
+	if _, why := Rule(big); !strings.Contains(why, "couldn't check tool.exe's signature or fingerprint it (too big") {
+		t.Errorf("too big: %q", why)
+	}
+}

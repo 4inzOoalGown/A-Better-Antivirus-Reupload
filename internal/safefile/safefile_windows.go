@@ -5,7 +5,9 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unsafe"
@@ -326,6 +328,113 @@ func ID(path string) (string, bool) {
 	return idOfHandle(h, fi), true
 }
 
+// BaitID is the identity of one of ABA's baits at path (attributes only).
+// Unlike ID it goes through links in the folders on the way, as long as
+// they lead to another folder on a local drive (a profile or a Chrome
+// "User Data" folder moved by a junction), checking each such link's
+// target the same way; a link to anywhere else (another computer, a
+// device) or a link at the bait itself (it says nothing about the bait)
+// gives no identity.
+func BaitID(path string) (string, bool) { return baitID(path, 0) }
+
+func baitID(path string, depth int) (string, bool) {
+	root, rest, ok := split(path)
+	if !ok || depth > 8 {
+		return "", false
+	}
+	r, err := rootOf(root)
+	if err != nil {
+		return "", false
+	}
+	defer windows.CloseHandle(r)
+	parts := strings.Split(rest, `\`)
+	cur := r
+	closeCur := func() {
+		if cur != r {
+			windows.CloseHandle(cur)
+		}
+	}
+	for i, part := range parts {
+		last := i == len(parts)-1
+		opts := uint32(0)
+		if last {
+			opts = windows.FILE_NON_DIRECTORY_FILE
+		}
+		next, err := ntOpenOpts(cur, part, windows.FILE_READ_ATTRIBUTES, opts)
+		closeCur()
+		if err != nil {
+			return "", false
+		}
+		cur = next
+		tag := tagOf(cur)
+		if tag == 0 || placeholderTag(tag) || !linkTag(tag) {
+			continue
+		}
+		if last {
+			closeCur()
+			return "", false // (the bait itself is a link)
+		}
+		target, ok := localLinkTarget(cur, root+strings.Join(parts[:i], `\`))
+		closeCur()
+		if !ok {
+			return "", false
+		}
+		return baitID(target+`\`+strings.Join(parts[i+1:], `\`), depth+1)
+	}
+	defer closeCur()
+	var fi windows.ByHandleFileInformation
+	if t, _ := windows.GetFileType(cur); t != windows.FILE_TYPE_DISK || windows.GetFileInformationByHandle(cur, &fi) != nil ||
+		fi.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 {
+		return "", false
+	}
+	return idOfHandle(cur, fi), true
+}
+
+// localLinkTarget is where the junction or symbolic link open as h leads,
+// as a plain path on a drive letter (parent: the folder it's in, for a
+// relative symbolic link); ok false for anywhere else.
+func localLinkTarget(h windows.Handle, parent string) (string, bool) {
+	const fsctlGetReparsePoint = 0x000900A8
+	buf := make([]byte, 16*1024)
+	var n uint32
+	if windows.DeviceIoControl(h, fsctlGetReparsePoint, nil, 0, &buf[0], uint32(len(buf)), &n, nil) != nil || n < 20 {
+		return "", false
+	}
+	tag := binary.LittleEndian.Uint32(buf[0:])
+	subOff, subLen := int(binary.LittleEndian.Uint16(buf[8:])), int(binary.LittleEndian.Uint16(buf[10:]))
+	pathBuf := 16
+	relative := false
+	switch tag {
+	case 0xA0000003: // junction (mount point)
+	case 0xA000000C: // symbolic link: Flags first
+		pathBuf = 20
+		relative = binary.LittleEndian.Uint32(buf[16:])&1 != 0
+	default:
+		return "", false
+	}
+	if pathBuf+subOff+subLen > int(n) || subLen%2 != 0 {
+		return "", false
+	}
+	u := make([]uint16, subLen/2)
+	for i := range u {
+		u[i] = binary.LittleEndian.Uint16(buf[pathBuf+subOff+2*i:])
+	}
+	t := windows.UTF16ToString(u)
+	switch {
+	case relative:
+		t = filepath.Clean(parent + `\` + t)
+	case strings.HasPrefix(t, `\??\`) && len(t) >= 7 && t[5] == ':' && t[6] == '\\':
+		t = t[4:]
+	default:
+		return "", false // (a volume GUID, another computer, a device)
+	}
+	t = strings.TrimRight(t, `\`)
+	if _, _, ok := split(t + `\x`); !ok {
+		return "", false
+	}
+	return t, true
+}
+
 // Look fingerprints path and checks its signature, safely (see the package
 // comment).
 func Look(path string, o Options) Facts {
@@ -504,6 +613,82 @@ func FinalPath(path string) (string, error) {
 		}
 		buf = make([]uint16, n+1)
 	}
+}
+
+// Own is Look for one of ABA's own installed programs, by the plain route
+// (links followed: Program Files moved to another drive by a junction is
+// still where an administrator put ABA): its identity, size and
+// fingerprint. Never for a file a caught program could have chosen.
+func Own(path string) Facts {
+	f, err := os.Open(path)
+	if err != nil {
+		return Facts{Skip: SkipFailed, Missing: errors.Is(err, os.ErrNotExist)}
+	}
+	defer f.Close()
+	h := windows.Handle(f.Fd())
+	var fi windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(h, &fi) != nil {
+		return Facts{Skip: SkipFailed}
+	}
+	out := Facts{ID: idOfHandle(h, fi), Size: int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow), Changed: changeTime(h, fi), USN: usnOf(h)}
+	sum := sha256.New()
+	if _, err := io.Copy(sum, f); err != nil {
+		out.Skip = SkipFailed
+		return out
+	}
+	out.SHA256 = hex.EncodeToString(sum.Sum(nil))
+	return out
+}
+
+// EmbeddedSignature reports whether the program or DLL at path carries a
+// signature of its own (its PE security directory isn't empty), from its
+// headers alone, read the safe way; skip says why it couldn't be read.
+// Without one, only a Windows catalog can vouch for it.
+func EmbeddedSignature(path string) (signed bool, skip string) {
+	h, fi, skip, missing, filtered := openF(path)
+	if h == 0 {
+		if missing {
+			return false, SkipGone
+		}
+		return false, skip
+	}
+	defer windows.CloseHandle(h)
+	rh, err := readHandle(h, fi, filtered)
+	switch {
+	case errors.Is(err, errNotSame):
+		return false, SkipLink
+	case errors.Is(err, errHeld):
+		return false, SkipHeld
+	case err != nil:
+		return false, SkipFailed
+	}
+	defer windows.CloseHandle(rh)
+	read := func(off int64, n int) []byte {
+		if _, err := windows.Seek(rh, off, 0); err != nil {
+			return nil
+		}
+		b := make([]byte, n)
+		var got uint32
+		if windows.ReadFile(rh, b, &got, nil) != nil {
+			return nil
+		}
+		return b[:got]
+	}
+	dos := read(0, 64)
+	if len(dos) < 64 || dos[0] != 'M' || dos[1] != 'Z' {
+		return false, "" // not a program: nothing of its own
+	}
+	pe := int64(binary.LittleEndian.Uint32(dos[0x3c:]))
+	hdr := read(pe, 24+2)
+	if len(hdr) < 26 || string(hdr[:4]) != "PE\x00\x00" {
+		return false, ""
+	}
+	dirs := pe + 24 + 96 // PE32
+	if binary.LittleEndian.Uint16(hdr[24:]) == 0x20b {
+		dirs = pe + 24 + 112 // PE32+
+	}
+	sec := read(dirs+4*8, 8) // IMAGE_DIRECTORY_ENTRY_SECURITY
+	return len(sec) == 8 && binary.LittleEndian.Uint32(sec[4:]) != 0, ""
 }
 
 // Fingerprint is path's SHA-256, read the safe way (Look) within d, if

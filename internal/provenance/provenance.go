@@ -40,6 +40,8 @@ const (
 	// it (some of them stuck): no reason to let it go, nor to hold the
 	// lack of an answer against it.
 	UncheckedBusy = "busy"
+	// UncheckedError: ABA's own look failed (a bug, logged).
+	UncheckedError = "error"
 	// UncheckedBig: too big to check before the alert (checking means
 	// reading all of it: a program padded to gigabytes isn't given the
 	// seconds that takes). Never a pass, never the genuine app.
@@ -51,3 +53,15 @@ const (
 )
 
 func (r Result) String() string { return describe(r) }
+
+// NotItsDoing reports whether r is Unknown for a reason that says nothing
+// about the file (a slow or busy disk, ABA too busy, ABA's own error): no
+// reason to let it go, nor to hold it against a program where only an
+// administrator could have put it, or the genuine app at home.
+func (r Result) NotItsDoing() bool {
+	switch r.Unchecked {
+	case UncheckedSlow, UncheckedBusy, UncheckedError:
+		return true
+	}
+	return false
+}

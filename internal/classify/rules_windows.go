@@ -235,9 +235,11 @@ func (c *Classifier) byLocation(image, name string, pid uint32, loc location, si
 		if valid {
 			return Verdict{Tier: config.TierWarn, Reasons: []string{"program inside the Windows folder that isn't from Microsoft", sigNote}}
 		}
-		if sig == nil || sig.Unchecked == provenance.UncheckedBusy {
-			// (Not checked yet, or ABA was too busy to: where only
-			// administrators can put a program, that's not held against it.)
+		if sig == nil || sig.NotItsDoing() {
+			// (Not checked yet, or couldn't be for reasons that say nothing
+			// about the file: a slow disk after an update, ABA too busy.
+			// Where only administrators can put a program, that's not held
+			// against it.)
 			return Verdict{Tier: config.TierWarn, Reasons: []string{"program inside the Windows folder", sigNote}}
 		}
 		return Verdict{Tier: config.TierCritical, Reasons: []string{"unsigned program inside the Windows folder (" + shortDir(image) + "): everything Windows ships is signed", sigNote}}

@@ -70,8 +70,8 @@ func TestContents(t *testing.T) {
 func TestUnchecked(t *testing.T) {
 	for skip, why := range map[string]string{
 		SkipSlow: provenance.UncheckedSlow, SkipBusy: provenance.UncheckedBusy, SkipCloud: provenance.UncheckedCloud,
-		SkipOldWin: provenance.UncheckedUnsupported,
-		SkipHeld:   "", SkipLink: "", SkipStream: "", SkipGone: "", SkipFailed: "", SkipNotFile: "", SkipRemote: "", SkipNoDrive: "", "": "",
+		SkipOldWin: provenance.UncheckedUnsupported, SkipCrashed: provenance.UncheckedError,
+		SkipHeld: "", SkipLink: "", SkipStream: "", SkipGone: "", SkipFailed: "", SkipNotFile: "", SkipRemote: "", SkipNoDrive: "", "": "",
 	} {
 		r := Unchecked(skip)
 		if r.Valid || r.Signed || r.Unknown != (why != "") || r.Unchecked != why || !strings.HasPrefix(r.Error, "not checked: ") {

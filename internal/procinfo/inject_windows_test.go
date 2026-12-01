@@ -199,8 +199,9 @@ func TestInjectedCodeWalkIsBounded(t *testing.T) {
 	if d := time.Since(start); d > time.Second {
 		t.Fatalf("the walk took %v", d)
 	}
-	// (Running out of time is a note, never evidence: a busy PC.)
-	if found {
+	// (Running out of time is a note, not evidence (a busy PC), unless the
+	// walk was past injectManyRegions pieces by then.)
+	if found && !strings.Contains(detail, "so many pieces") {
 		t.Fatalf("found %q", detail)
 	}
 	if detail == "" {

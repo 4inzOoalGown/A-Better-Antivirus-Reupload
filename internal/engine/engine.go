@@ -79,8 +79,9 @@ type Ops interface {
 	// the system names them (nil where it doesn't say); complete is false
 	// when the list couldn't be finished (procinfo.Modules).
 	Modules(pid uint32) (files []string, complete bool)
-	// FileID is the file ID of path, reached without following a link
-	// (safefile.ID).
+	// FileID is the file ID of the bait at path: through links to other
+	// local folders on the way, never a link in the bait's place
+	// (safefile.BaitID).
 	FileID(path string) (string, bool)
 	// Resolve works out, now looking for files (safely: package safefile),
 	// what host program image was told to run (see hosted.Machine).
