@@ -142,14 +142,16 @@
         "offsetMs": 0,
         "kind": "bait",
         "label": "Opened the Passwords file bait",
-        "bad": false
+        "bad": false,
+        "bait": "Passwords file"
       },
       {
         "at": "2026-11-27T13:41:09Z",
         "offsetMs": 0,
         "kind": "frozen",
         "label": "Frozen",
-        "bad": false
+        "bad": false,
+        "what": "frozen"
       }
     ],
     "reads": [],

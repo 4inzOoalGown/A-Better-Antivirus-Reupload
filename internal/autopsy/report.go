@@ -339,9 +339,28 @@ func visible(p string) string {
 	return b.String()
 }
 
-// hiddenRune: a character that takes no room or looks like a plain space.
+// visibleText shows the characters of a text that don't show on screen as
+// ‹U+200B› (a command line: a right-to-left override in it would make it
+// read differently from what it is).
+func visibleText(s string) string {
+	if strings.IndexFunc(s, hiddenRune) < 0 {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if hiddenRune(r) && r != '\t' {
+			fmt.Fprintf(&b, "‹U+%04X›", r)
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// hiddenRune: a character that takes no room or looks like a plain space,
+// or that a terminal acts on (an escape sequence).
 func hiddenRune(r rune) bool {
-	return unicode.Is(unicode.Cf, r) || (unicode.IsSpace(r) && r != ' ') || r == 0x2800 || r == 0x3164 || r == 0x115F || r == 0x1160 || r == 0xFFA0
+	return unicode.Is(unicode.Cf, r) || unicode.IsControl(r) || (unicode.IsSpace(r) && r != ' ') || r == 0x2800 || r == 0x3164 || r == 0x115F || r == 0x1160 || r == 0xFFA0
 }
 
 // Section is one part of the report.
@@ -422,7 +441,19 @@ func programLines(a *alerts.Alert) []string {
 	if l := p.Origin.Line(p.Image); l != "" {
 		out = append(out, l)
 	}
-	if len(p.Parents) > 0 {
+	if h := p.Hosted; h != nil {
+		out = append(out, h.Line(visible))
+		if h.SHA256 != "" {
+			out = append(out, h.Noun()+" fingerprint (SHA-256): "+h.SHA256)
+		}
+		if l := h.Origin.Line(h.Path); l != "" {
+			out = append(out, h.Noun()+" "+strings.ToLower(l[:1])+l[1:])
+		}
+	}
+	switch {
+	case len(p.Parents) > 1:
+		out = append(out, "Started by: "+alerts.StartChain(p, a.ExeName()))
+	case len(p.Parents) == 1:
 		par := p.Parents[0]
 		if par.Exited || par.Image == "" {
 			out = append(out, fmt.Sprintf("Started by: a program that has ended since (pid %d)", par.PID))
@@ -430,8 +461,26 @@ func programLines(a *alerts.Alert) []string {
 			out = append(out, fmt.Sprintf("Started by: %s (pid %d)", baseName(par.Image), par.PID))
 		}
 	}
+	out = append(out, alerts.SecurityLines(p)...)
+	if len(p.Modules) > 0 {
+		out = append(out, "Other add-ons (DLLs) it had loaded, not Windows' own:")
+		for _, m := range p.Modules {
+			// (Two spaces between the parts: the report page shows them apart.)
+			l := "  " + visible(m.Path) + "  " + alerts.ModuleWord(m)
+			if !m.Signature.Valid && m.SHA256 != "" {
+				l += "  SHA-256 " + m.SHA256
+			}
+			out = append(out, l)
+		}
+		if p.ModulesMore > 0 {
+			out = append(out, fmt.Sprintf("  …and %d more not listed", p.ModulesMore))
+		}
+	}
+	if p.ModulesIncomplete {
+		out = append(out, alerts.ModulesIncompleteWord+".")
+	}
 	if p.CommandLine != "" {
-		out = append(out, "Command line: "+p.CommandLine)
+		out = append(out, "Command line: "+visibleText(p.CommandLine))
 	}
 	if p.User != "" {
 		out = append(out, "Ran as: "+p.User)

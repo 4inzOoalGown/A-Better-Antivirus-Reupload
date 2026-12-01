@@ -1,0 +1,332 @@
+{
+  "schema": 1,
+  "id": "20261127-101500-5b1d",
+  "shortId": "5b1d",
+  "time": "2026-11-27T10:15:00Z",
+  "category": "stealer",
+  "tier": "critical",
+  "outcome": "killed",
+  "status": "resolved",
+  "note": "killed",
+  "title": "Likely infostealer: rundll32.exe opened your bait",
+  "summary": "rundll32.exe is part of Windows, but it ran an unsigned DLL from your Temp folder",
+  "test": false,
+  "learning": false,
+  "frozenNow": false,
+  "cutOff": false,
+  "isolated": false,
+  "instant": true,
+  "latencyMs": 120,
+  "program": {
+    "name": "rundll32.exe",
+    "path": "C:\\Windows\\System32\\rundll32.exe",
+    "pid": 6120,
+    "signed": true,
+    "signer": "Microsoft Windows",
+    "signature": "Signed by Microsoft Windows.",
+    "sha256": "b7d2a3cbe6e2b6bd8d6fc1e5f1bd5a8b2d4e04ba1a02e7c5b0b7d22d6f3f3a10",
+    "folder": "Windows",
+    "startedBy": "ecmds.exe",
+    "commandLine": "rundll32.exe \"C:\\Users\\sam\\AppData\\Local\\Temp\\scan 2\\helper.dll\",ScanFile C:\\Users\\sam\\Desktop\\passwords.txt",
+    "user": "DESKTOP-7Q2\\sam",
+    "exited": false,
+    "startChain": "explorer.exe → ecmds.exe (pid 4410) → rundll32.exe",
+    "startSteps": [
+      {
+        "name": "explorer.exe"
+      },
+      {
+        "name": "ecmds.exe",
+        "pid": 4410
+      },
+      {
+        "name": "rundll32.exe"
+      }
+    ],
+    "payload": {
+      "kind": "dll",
+      "label": "Ran this DLL",
+      "line": "Ran this DLL: C:\\Users\\sam\\AppData\\Local\\Temp\\scan 2\\helper.dll, function ScanFile (not signed)",
+      "path": "C:\\Users\\sam\\AppData\\Local\\Temp\\scan 2\\helper.dll",
+      "entry": "ScanFile",
+      "signed": false,
+      "signature": "not signed",
+      "sha256": "4f1c0e5b2a9d8c7b6a5f4e3d2c1b0a99887766554433221100ffeeddccbbaa99"
+    },
+    "modules": [
+      {
+        "path": "C:\\Users\\sam\\AppData\\Local\\Temp\\scan 2\\zlib1.dll",
+        "signed": false,
+        "signature": "not signed",
+        "sha256": "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9"
+      },
+      {
+        "path": "C:\\Program Files\\ESET\\ESET Security\\eamsi.dll",
+        "signed": true,
+        "signer": "ESET, spol. s r.o.",
+        "signature": "signed by ESET, spol. s r.o."
+      }
+    ],
+    "modulesMore": 1,
+    "modulesIncomplete": "ABA couldn't finish listing what it had loaded (it took too long, or there was too much): this list may not be all of it.",
+    "security": [
+      "Started by ecmds.exe, which is signed by ESET, spol. s r.o. (ESET, a security company). Security programs sometimes open files like this while they scan them. But a signed program can also be made to run someone else's code, so ABA didn't let it go for that: you decide."
+    ],
+    "securityNotes": [
+      {
+        "of": "parent",
+        "name": "ecmds.exe",
+        "signer": "ESET, spol. s r.o.",
+        "vendor": "ESET"
+      }
+    ]
+  },
+  "baits": [
+    {
+      "id": "discord",
+      "label": "Discord login",
+      "icon": "discord",
+      "name": "Discord token store",
+      "path": "C:\\Users\\sam\\AppData\\Roaming\\discord\\Local Storage\\leveldb\\000005.ldb",
+      "access": "read",
+      "time": "2026-11-27T10:14:59.88Z"
+    }
+  ],
+  "reasons": [
+    "unsigned program running from your Downloads folder",
+    "it opened a bait no program of its kind has any reason to read"
+  ],
+  "did": [
+    {
+      "action": "freeze",
+      "ok": true,
+      "words": "Froze it",
+      "time": "2026-11-27T10:15:00Z"
+    },
+    {
+      "action": "kill",
+      "ok": true,
+      "words": "Killed it",
+      "time": "2026-11-27T10:17:00Z"
+    }
+  ],
+  "buttons": [],
+  "trustForGood": true,
+  "checklist": [
+    "Keep this PC offline. Don't log in to anything from it until it's cleaned.",
+    "From another device (your phone), change your passwords: email first (it resets everything else), then banking, then anything saved in this PC's browsers.",
+    "Log out everywhere: stolen browser cookies keep sessions alive after a password change. Use 'Sign out of all devices' for Google, Microsoft, Discord, Steam, Telegram (Settings \u003e Devices \u003e Terminate all), social media.",
+    "Crypto: move funds to a NEW wallet created on a clean device. Treat every seed phrase this PC has ever seen as burned.",
+    "Turn on 2FA with an authenticator app (not SMS) for important accounts.",
+    "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.",
+    "Look the DLL it ran up on VirusTotal from another device: https://www.virustotal.com/gui/file/4f1c0e5b2a9d8c7b6a5f4e3d2c1b0a99887766554433221100ffeeddccbbaa99"
+  ],
+  "todo": {
+    "urgent": true,
+    "steps": [
+      {
+        "id": "c40987a191e4",
+        "text": "Keep this PC offline. Don't log in to anything from it until it's cleaned.",
+        "done": false
+      },
+      {
+        "id": "08316fe31a8b",
+        "text": "From another device (your phone), change your passwords: email first (it resets everything else), then banking, then anything saved in this PC's browsers.",
+        "done": false
+      },
+      {
+        "id": "adc21ecf90a4",
+        "text": "Log out everywhere: stolen browser cookies keep sessions alive after a password change. Use 'Sign out of all devices' for Google, Microsoft, Discord, Steam, Telegram (Settings \u003e Devices \u003e Terminate all), social media.",
+        "done": false
+      },
+      {
+        "id": "3a9780dba099",
+        "text": "Crypto: move funds to a NEW wallet created on a clean device. Treat every seed phrase this PC has ever seen as burned.",
+        "done": false
+      },
+      {
+        "id": "87fb67fcb463",
+        "text": "Turn on 2FA with an authenticator app (not SMS) for important accounts.",
+        "done": false
+      },
+      {
+        "id": "86b40bf45f38",
+        "text": "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.",
+        "done": false
+      },
+      {
+        "id": "1237b4532691",
+        "text": "Look the DLL it ran up on VirusTotal from another device: https://www.virustotal.com/gui/file/4f1c0e5b2a9d8c7b6a5f4e3d2c1b0a99887766554433221100ffeeddccbbaa99",
+        "done": false
+      }
+    ],
+    "done": 0
+  },
+  "report": {
+    "pending": false,
+    "started": "2026-11-27T10:15:00.2Z",
+    "finished": "2026-11-27T10:15:09Z",
+    "answer": "no-sign",
+    "tone": "good",
+    "headline": "No sign it took anything of yours.",
+    "summary": [
+      "It opened only the bait it was caught on."
+    ],
+    "steps": [],
+    "stepsUrgent": false,
+    "unsure": [],
+    "leads": [],
+    "dataLeft": "nothing",
+    "dataLeftWhy": [],
+    "baitAt": "2026-11-27T10:14:59.88Z",
+    "processStart": "2026-11-27T10:14:57.98Z",
+    "frozenAt": "2026-11-27T10:15:00Z",
+    "timeline": [
+      {
+        "at": "2026-11-27T10:14:57.98Z",
+        "offsetMs": -1900,
+        "kind": "start",
+        "label": "It started",
+        "detail": "rundll32.exe",
+        "bad": false
+      },
+      {
+        "at": "2026-11-27T10:14:59.88Z",
+        "offsetMs": 0,
+        "kind": "bait",
+        "label": "Opened the Discord login bait",
+        "bad": false,
+        "bait": "Discord login"
+      },
+      {
+        "at": "2026-11-27T10:15:00Z",
+        "offsetMs": 120,
+        "kind": "frozen",
+        "label": "Frozen",
+        "bad": false,
+        "what": "frozen"
+      }
+    ],
+    "reads": [],
+    "sends": [],
+    "addresses": [],
+    "staged": [],
+    "unpacked": [],
+    "watched": [
+      {
+        "name": "your Chrome",
+        "state": "watched",
+        "since": "2026-11-27T08:01:00Z"
+      },
+      {
+        "name": "your Firefox",
+        "state": "absent"
+      },
+      {
+        "name": "Telegram Desktop",
+        "state": "not-seen",
+        "why": "it was installed after the flight recorder started"
+      }
+    ],
+    "openFiles": [],
+    "left": [],
+    "evidence": {
+      "saved": true,
+      "folder": "C:\\ProgramData\\FileAccessMonitor\\evidence\\20261127-140207-7f3a",
+      "memoryImage": true,
+      "memoryScanned": 50331648
+    },
+    "notes": [],
+    "sections": [
+      {
+        "key": "answer",
+        "title": "Answer",
+        "lines": [
+          "No sign it took anything of yours.",
+          "It opened only the bait it was caught on."
+        ]
+      },
+      {
+        "key": "sent",
+        "title": "What it sent over the network",
+        "lines": [
+          "Nothing left this PC once it could have had your data: ABA's network record ran the whole time and saw no send by it or anything it started."
+        ]
+      },
+      {
+        "key": "watched",
+        "title": "What ABA was watching while it ran",
+        "lines": [
+          "It started at 10:14:57; it opened the bait at 10:14:59.",
+          "watched   your Chrome (since Nov 27 08:01)",
+          "not here  your Firefox",
+          "NOT SEEN  Telegram Desktop: it was installed after the flight recorder started"
+        ]
+      },
+      {
+        "key": "staged",
+        "title": "Files that appeared while it ran",
+        "lines": [
+          "Nothing new in the places stealers usually put what they collect."
+        ]
+      },
+      {
+        "key": "addresses",
+        "title": "Where it was sending",
+        "lines": [
+          "(48.0 MB of its memory looked through.)"
+        ]
+      },
+      {
+        "key": "program",
+        "title": "The program",
+        "lines": [
+          "Name: rundll32.exe (pid 6120)",
+          "File: C:\\Windows\\System32\\rundll32.exe",
+          "Signature: signed by Microsoft Windows (catalog)",
+          "Fingerprint (SHA-256): b7d2a3cbe6e2b6bd8d6fc1e5f1bd5a8b2d4e04ba1a02e7c5b0b7d22d6f3f3a10",
+          "Ran this DLL: C:\\Users\\sam\\AppData\\Local\\Temp\\scan 2\\helper.dll, function ScanFile (not signed)",
+          "DLL fingerprint (SHA-256): 4f1c0e5b2a9d8c7b6a5f4e3d2c1b0a99887766554433221100ffeeddccbbaa99",
+          "Started by: explorer.exe → ecmds.exe (pid 4410) → rundll32.exe",
+          "Started by ecmds.exe, which is signed by ESET, spol. s r.o. (ESET, a security company). Security programs sometimes open files like this while they scan them. But a signed program can also be made to run someone else's code, so ABA didn't let it go for that: you decide.",
+          "Other add-ons (DLLs) it had loaded, not Windows' own:",
+          "  C:\\Users\\sam\\AppData\\Local\\Temp\\scan 2\\zlib1.dll  not signed  SHA-256 0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
+          "  C:\\Program Files\\ESET\\ESET Security\\eamsi.dll  signed by ESET, spol. s r.o.",
+          "  …and 1 more not listed",
+          "ABA couldn't finish listing what it had loaded (it took too long, or there was too much): this list may not be all of it.",
+          "Command line: rundll32.exe \"C:\\Users\\sam\\AppData\\Local\\Temp\\scan 2\\helper.dll\",ScanFile C:\\Users\\sam\\Desktop\\passwords.txt",
+          "Ran as: DESKTOP-7Q2\\sam"
+        ]
+      },
+      {
+        "key": "did",
+        "title": "What ABA did",
+        "lines": [
+          "Caught on Fri Nov 27 2026 at 10:15:00, the moment it opened the bait (stopped 120 ms after).",
+          "Done: Froze it",
+          "Done: Killed it",
+          "Answered: killed."
+        ]
+      },
+      {
+        "key": "evidence",
+        "title": "Evidence",
+        "lines": [
+          "Saved to C:\\ProgramData\\FileAccessMonitor\\evidence\\20261127-140207-7f3a (administrators only).",
+          "It includes a copy of the program's memory, which holds whatever it collected: maybe your own passwords and cookies. Keep it to yourself.",
+          "To share what's safe to share: aba export-ioc 20261127-101500-5b1d"
+        ]
+      }
+    ]
+  },
+  "undo": {
+    "ransomware": false,
+    "supported": true,
+    "on": false,
+    "copies": 0
+  },
+  "absent": [
+    "blockedSends",
+    "programSize"
+  ]
+}

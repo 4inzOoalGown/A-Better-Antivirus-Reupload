@@ -49,18 +49,18 @@ type Store struct {
 	Skip []string
 }
 
-// chromiumSecrets are the files of a Chromium-family browser (Chrome, Edge,
-// Brave…) that hold what stealers take, in every profile.
-var chromiumSecrets = []string{
-	"Local State", // the key that unlocks the passwords and cookies
-	"*/Login Data", "*/Login Data For Account", "*/Ya Passman Data",
-	"*/Cookies", "*/Network/Cookies",
-	"*/Web Data", // saved cards and autofill
-	"*/Local Extension Settings/" + metamaskID + "/*",
-}
-
-// firefoxSecrets are the same for Firefox, in every profile folder.
-var firefoxSecrets = []string{"*/logins.json", "*/key4.db", "*/cookies.sqlite"}
+// chromiumSecrets and firefoxSecrets are the files of a Chromium-family
+// browser (Chrome, Edge, Brave…) and of Firefox that hold what stealers
+// take, in every profile: the key that unlocks the passwords and cookies,
+// the passwords, cookies, saved cards, MetaMask's vault. extraStores are the
+// real stores no bait stands in for. They are written out in stores_plain.go
+// and stores_<os>.go on Windows and Linux, and read from storelist.txt on
+// macOS (storelist.go says why). The same lists either way: storelist.txt
+// holds every system's, and a test checks each build's against it.
+//
+// (This comment takes the place the lists had, line for line, so that
+// Windows and Linux builds stay byte for byte what they were: see
+// storelist.go.)
 
 // RealStores lists the real stores this person may have. planted lists the
 // bait IDs that are planted now (not retired): a decoy that's planted means

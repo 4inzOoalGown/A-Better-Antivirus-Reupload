@@ -5,7 +5,11 @@
 // the Balanced response and automatic updates, and leaves the optional
 // extras (phone alerts, the clipboard bait, the miner trap, ransomware undo,
 // NetShield) off.
-// The app asks about them the first time it opens. What an administrator
+// The app asks about them the first time it opens, all but ransomware undo:
+// it uses disk space, so it's something each person turns on themselves in
+// Settings › Undo, never offered (owner decision 2026-12-01). An install
+// from before that whose file still lists "undo" has it dropped (Clean):
+// never asked, never owed. What an administrator
 // already decided on Setup's command line (/NTFYTOPIC, /CLIPPERS, ...) isn't
 // asked again.
 //
@@ -32,13 +36,12 @@ const (
 	Phone     = "phone"     // phone alerts (optional: nothing is pre-selected)
 	Clipboard = "clipboard" // the clipboard bait (recommended: on)
 	Miners    = "miners"    // the miner trap (recommended: on, unless you mine)
-	Undo      = "undo"      // ransomware undo (recommended: on; it uses disk space)
 	NetShield = "netshield" // NetShield (recommended: malware and ads)
 	Updates   = "updates"   // automatic updates (on from the install)
 )
 
 // Items is every item, in the tour's order.
-var Items = []string{Phone, Clipboard, Miners, Undo, NetShield, Updates}
+var Items = []string{Phone, Clipboard, Miners, NetShield, Updates}
 
 type file struct {
 	Left []string  `json:"left"`
