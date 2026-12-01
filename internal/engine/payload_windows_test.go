@@ -163,7 +163,9 @@ func TestStuckLookCantBlockAlertHoldOrKill(t *testing.T) {
 	}
 	start := time.Now()
 	e.HandleAccess(ev(100, rundll32, desktopBait, 1))
-	if d := time.Since(start); d > 200*time.Millisecond {
+	// (The popup waits at most originWait for the program's download mark
+	// alone: nothing longer, nothing else.)
+	if d := time.Since(start); d > originWait+200*time.Millisecond {
 		t.Fatalf("handling the catch took %v: something looked at a file before the alert", d)
 	}
 	if a := only(f); a == nil || len(f.desktop) != 1 || len(f.held) == 0 {

@@ -164,7 +164,20 @@ func Prepare(kind, id, arg string, ex Exists) (Invocation, error) {
 		return Invocation{}, fmt.Errorf("%s: too long", kind)
 	}
 	switch kind {
-	case ActKill, ActResume, ActTrust:
+	case ActTrust:
+		// arg "once": the app said "It's mine" lets it run this once
+		// (trustForGood false): `aba trust --once`, whatever ABA has
+		// learnt about the program since.
+		switch err = alert(); {
+		case err != nil:
+		case arg == "once":
+			args = []string{kind, "--once", "--", id}
+		case arg != "":
+			err = fmt.Errorf("%s takes once or nothing, not %q", kind, arg)
+		default:
+			args = []string{kind, "--", id}
+		}
+	case ActKill, ActResume:
 		if err = alert(); err == nil && arg != "" {
 			err = fmt.Errorf("%s takes no argument", kind)
 		}

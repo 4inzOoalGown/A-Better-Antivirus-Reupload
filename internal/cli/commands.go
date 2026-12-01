@@ -185,6 +185,9 @@ func resumeCmd() *cobra.Command {
 			if a.Process == nil || a.Process.Image == "" {
 				return nil
 			}
+			if ignore || (!yesMode && ui.IsTTY()) {
+				a = withFingerprint(a)
+			}
 			rule, why := trust.Rule(a)
 			if why != "" {
 				if ignore {
@@ -212,7 +215,8 @@ func resumeCmd() *cobra.Command {
 // package trust): only the baits it read, pinned to its publisher, its exact
 // file if unsigned, or its exact command line if it's a script host.
 func trustCmd() *cobra.Command {
-	return &cobra.Command{
+	var once bool
+	c := &cobra.Command{
 		Use:   "trust <alert-id>",
 		Short: "It's yours: undo everything, stop alerting about it",
 		Args:  cobra.ExactArgs(1),
@@ -232,7 +236,15 @@ func trustCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// (The popup and the app said "for good" by trust.ForGood, and pass
+			// --once when they said "this once": the same answer here.)
+			if trust.ForGood(a) {
+				a = withFingerprint(a)
+			}
 			rule, why := trust.Rule(a)
+			if once && why == "" {
+				why = "you said to let it run this once"
+			}
 			if why != "" {
 				// Like `aba resume`: what ABA did is undone this once, and
 				// nothing is trusted.
@@ -254,6 +266,8 @@ func trustCmd() *cobra.Command {
 			return addIgnore(rule)
 		},
 	}
+	c.Flags().BoolVar(&once, "once", false, "undo what ABA did this once, and trust nothing")
+	return c
 }
 
 // baitNames maps bait IDs to their display names (best effort).

@@ -82,6 +82,10 @@ type Process struct {
 	User        string            `json:"user,omitempty"`
 	SHA256      string            `json:"sha256,omitempty"`
 	Signature   provenance.Result `json:"signature"`
+	// TooBig: its file was too big for its signature to be checked before
+	// the alert (Signature may show it checked afterwards). Every run is
+	// judged that way, so it can't be trusted for good: only let go once.
+	TooBig      bool              `json:"tooBig,omitempty"`
 	Parents     []procinfo.Parent `json:"parents,omitempty"`
 	Connections []procinfo.Conn   `json:"connections,omitempty"`
 	TreePIDs    []uint32          `json:"treePids,omitempty"`
@@ -127,6 +131,10 @@ type Hosted struct {
 	// this computer ("it's reached through a link", "another program is
 	// holding it"); "" when it did, or hasn't yet.
 	Skip string `json:"skip,omitempty"`
+	// LinkedBefore is a folder Windows searches before the one the file
+	// was found in, that's a link ABA didn't follow: the file Windows ran
+	// may be one there instead (LinkedBeforeWord).
+	LinkedBefore string `json:"linkedBefore,omitempty"`
 	// Unchecked: worked out from the command line only (the alert went out
 	// before ABA looked for the file; it fills the rest in afterwards).
 	Unchecked bool               `json:"unchecked,omitempty"`

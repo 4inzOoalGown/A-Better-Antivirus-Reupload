@@ -446,6 +446,10 @@ type Payload struct {
 	// "it's reached through a link…"), or that it's one of ABA's baits; ""
 	// when it did.
 	Note string `json:"note,omitempty"`
+	// LinkedBefore is a folder Windows searches before the one it was found
+	// in that's a link ABA didn't follow: the DLL Windows ran may be one
+	// there instead (the app says so in its own words).
+	LinkedBefore string `json:"linkedBefore,omitempty"`
 	// Unchecked: from the command line alone so far (ABA looks for the file
 	// a moment after the alert; the alert is read again then).
 	Unchecked bool   `json:"unchecked,omitempty"`

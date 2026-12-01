@@ -344,6 +344,7 @@ export default {
  "sig.signed": "signiert",
  "pl.label": "{kind, select, dll {Hat diese DLL ausgeführt} cpl {Hat dieses Modul der Systemsteuerung ausgeführt} script {Hat dieses Skript ausgeführt} file {Sollte öffnen} code {Hat Code aus seiner Befehlszeile ausgeführt} url {Sollte ausführen, was hier liegt} com {Hat das COM-Objekt {clsid} ausgeführt} other {Hat ausgeführt}}",
  "pl.function": "Funktion {name}.",
+ "pl.linkedBefore": "Windows sucht zuerst in {dir}, einer Verknüpfung, der ABA nicht gefolgt ist: Die ausgeführte DLL könnte auch eine von dort sein.",
  "pl.fingerprint": "Fingerabdruck der Datei",
  "pl.copySha": "Fingerabdruck der Datei kopieren",
  "pl.cameFrom": "Herkunft der Datei",

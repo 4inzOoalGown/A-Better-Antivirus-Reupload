@@ -430,7 +430,7 @@ func programLines(a *alerts.Alert) []string {
 	if p == nil {
 		return nil
 	}
-	out := []string{fmt.Sprintf("Name: %s (pid %d)", a.ExeName(), p.PID)}
+	out := []string{fmt.Sprintf("Name: %s (pid %d)", visible(a.ExeName()), p.PID)}
 	if p.Image != "" {
 		out = append(out, "File: "+visible(p.Image))
 	}
@@ -458,7 +458,7 @@ func programLines(a *alerts.Alert) []string {
 		if par.Exited || par.Image == "" {
 			out = append(out, fmt.Sprintf("Started by: a program that has ended since (pid %d)", par.PID))
 		} else {
-			out = append(out, fmt.Sprintf("Started by: %s (pid %d)", baseName(par.Image), par.PID))
+			out = append(out, fmt.Sprintf("Started by: %s (pid %d)", visible(baseName(par.Image)), par.PID))
 		}
 	}
 	out = append(out, alerts.SecurityLines(p)...)
