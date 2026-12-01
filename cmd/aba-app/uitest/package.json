@@ -7,6 +7,9 @@
     "serve": "node server.mjs",
     "test": "node --test --test-concurrency=1 ui.test.mjs parity.test.mjs netshield.test.mjs unix.test.mjs whatsnew.test.mjs undo.test.mjs extras.test.mjs a11y.test.mjs i18n.test.mjs",
     "test:main": "node --test --test-concurrency=1 --test-skip-pattern=\"^i18n: every screen in \" ui.test.mjs parity.test.mjs netshield.test.mjs unix.test.mjs whatsnew.test.mjs undo.test.mjs extras.test.mjs a11y.test.mjs i18n.test.mjs",
+    "test:ui": "node --test --test-concurrency=1 ui.test.mjs",
+    "test:a11y": "node --test --test-concurrency=1 --test-skip-pattern=\"^i18n: every screen in \" a11y.test.mjs i18n.test.mjs",
+    "test:rest": "node --test --test-concurrency=1 parity.test.mjs netshield.test.mjs unix.test.mjs whatsnew.test.mjs undo.test.mjs extras.test.mjs",
     "shots": "node capture.mjs shots",
     "videos": "node capture.mjs videos"
   },
