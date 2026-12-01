@@ -165,7 +165,9 @@ type Engine struct {
 	// (afterAlert), stepWait each file looked at: a file it holds can
 	// only cost that much, never the autopsy or the kill after it.
 	detailsWait, stepWait time.Duration
-	takeWait              time.Duration // the same, when it went to delete or overwrite the fake's files
+	takeWait              time.Duration        // the same, when it went to delete or overwrite the fake's files
+	snapWait              time.Duration        // how long to wait for a browser's update-snapshot copy (see snapshot.go)
+	snapUsed              map[string]time.Time // update-snapshot copies that have explained a read, and when (under mu)
 }
 
 // mark notes that a process did something only evasion explains.
@@ -259,7 +261,7 @@ func New(ops Ops, selfPID uint32) *Engine {
 		seen: map[string]time.Time{}, touched: map[uint32]*sweep{}, wrecked: map[uint32]*sweep{}, sids: map[uint32]string{},
 		pending: map[uint32]chan struct{}{}, later: map[uint32][]alerts.BaitHit{}, eventFrozen: map[uint32]time.Time{}, marks: map[uint32]mark{},
 		hosts: map[uint32]hostSeen{}, hostLocks: map[string]*hostLock{}, roots: map[uint32][]uint32{}, adoptWait: adoptWait, takeWait: takeWait,
-		detailsWait: detailsWait, stepWait: stepWait,
+		detailsWait: detailsWait, stepWait: stepWait, snapWait: snapshotWait,
 		ownDeletes: map[string]ownDel{}}
 }
 
@@ -1093,6 +1095,16 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		}
 		if p := e.hostPlanFor(cls, oa.PID, image, !instant); !p.unsupported {
 			host = &p
+		}
+		// The browser backing up its profile folders after an update (see
+		// snapshot.go): a copy of the bait, nothing running inside it.
+		if access == "read" && !instant && e.snapshotReader(oa, host) {
+			if c := e.snapshotCopy(baitID, oa.Path, oa.Time); c != "" {
+				e.Ops.Resume(frozen)
+				e.Ops.Logf("%s (pid %d): %s", image, oa.PID, snapshotWhy(image, oa.Path, c))
+				e.touchCount(oa, true)
+				return
+			}
 		}
 	}
 	if host != nil {
