@@ -167,13 +167,28 @@ func GetStatus() (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
+	n := countRules(out)
+	return Status{Isolated: n > 0, Rules: n}, nil
+}
+
+// countRules counts the rules in what `pfctl -a <anchor> -s rules` printed:
+// the lines that are rules ("pass ...", "block ..."), not what pfctl says
+// about itself. pfctl says "No ALTQ support in kernel" and "ALTQ related
+// functions disabled" on every Mac, and on an anchor that holds nothing,
+// which is ABA's on every Mac it hasn't isolated, "pfctl: DIOCGETRULES:
+// Invalid argument", exiting 0: counted, that made a fresh install say the
+// Mac was ISOLATED (0.11 release test, macOS 26 VM).
+func countRules(out string) int {
 	n := 0
 	for _, l := range strings.Split(out, "\n") {
-		if strings.TrimSpace(l) != "" && !strings.HasPrefix(l, "No ALTQ") && !strings.Contains(l, "ALTQ") {
+		switch f := strings.Fields(l); {
+		case len(f) == 0:
+		case f[0] == "pass" || f[0] == "block" || f[0] == "match" || f[0] == "anchor" ||
+			f[0] == "nat" || f[0] == "rdr" || f[0] == "binat" || f[0] == "scrub":
 			n++
 		}
 	}
-	return Status{Isolated: n > 0, Rules: n}, nil
+	return n
 }
 
 // RemoveAll removes everything ABA ever put in place (uninstall).

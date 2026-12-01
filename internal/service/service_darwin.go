@@ -312,6 +312,11 @@ func (s *server) watchStores(stores []baits.Store) (why, gap map[string]string) 
 		prefixes = append(prefixes, st.Prefixes()...)
 	}
 	s.es.SyncStores(prefixes)
+	// At the service's start this runs while eslogger is still starting:
+	// give it a few seconds rather than call every store unwatched until the
+	// next health check, 5 minutes on (the app said "Needs a look" for the
+	// first minutes after every install and update; 0.11 release test).
+	waitUp(s.es.Status, esStartWait, time.Sleep)
 	if running, since, err := s.es.Status(); !running || time.Since(since) < time.Second {
 		w := "eslogger isn't running"
 		if err != nil {

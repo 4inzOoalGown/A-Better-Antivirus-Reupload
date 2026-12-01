@@ -155,6 +155,16 @@ func ransomware() *alerts.Alert {
 	}
 }
 
+// undoOff is the notice the service gives when ransomware undo goes off
+// (service undoNoticeOff): no program, nothing caught.
+func undoOff() *alerts.Alert {
+	t := at("2026-11-26T10:02:00Z")
+	summary := "ABA takes no new copies of your disk. Its 3 copies stay until they're 7 days old, so files can still be put back meanwhile. " +
+		"If you didn't turn it off, something else did: turn it back on in Settings › Undo, and check this PC."
+	return &alerts.Alert{ID: "20261126-100200-7c1a", Time: t, Kind: alerts.KindTamper, Tier: config.TierWarn, Status: "open",
+		Title: "Ransomware undo was turned off", Summary: summary, Verdict: classify.Verdict{Tier: config.TierWarn, Reasons: []string{summary}}}
+}
+
 // undoVolume is the disk in the undo scenario.
 const undoVolume = `\\?\Volume{0e6c1a9b-77d2-4b0f-8a44-3f1e2d5c6b7a}\`
 

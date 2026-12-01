@@ -122,6 +122,11 @@ var (
 	procSetForegroundWindow      = user32.NewProc("SetForegroundWindow")
 	procShowWindow               = user32.NewProc("ShowWindow")
 	procMessageBox               = user32.NewProc("MessageBoxW")
+	procMonitorFromWindow        = user32.NewProc("MonitorFromWindow")
+	procGetMonitorInfo           = user32.NewProc("GetMonitorInfoW")
+	procGetDpiForWindow          = user32.NewProc("GetDpiForWindow")
+	procSetWindowPos             = user32.NewProc("SetWindowPos")
+	procGetWindowRect            = user32.NewProc("GetWindowRect")
 )
 
 const gwlpWndProc = ^uintptr(3) // GWLP_WNDPROC = -4

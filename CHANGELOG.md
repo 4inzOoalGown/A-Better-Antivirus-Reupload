@@ -244,20 +244,22 @@
   administrator; opened by hand, the system asks first).
 - **A short "What's new" card the first time the app opens after the update,** not the first-run tour (your settings
   came along): the app with a quick look around, then NetShield with its recommended lists (malware, ads) ticked,
-  **Turn on** or **Not now**. Nothing turns on unless you click it, and each item is shown once. A first install gets
-  the welcome tour only. Later releases can add items the same way (`internal/whatsnew`, `docs/whats-new.md`).
+  **Turn on** or **Not now**, then ransomware undo (what it is, and **Open Settings › Undo**: it stays off). Nothing
+  turns on unless you click it, and each item is shown once. A first install gets the welcome tour only. Later
+  releases can add items the same way (`internal/whatsnew`, `docs/whats-new.md`).
 - **Windows: ABA's notifications now say they're from "ABA", with its gem,** instead of "Windows PowerShell" (the
   install registers ABA's notification name; the notification itself is shown the same way as before).
 
 **Setup asks nothing; the app asks on first open (Windows)**
 
-- **ABA-Setup.exe is welcome, Install, Finish.** Its phone, traps, NetShield, updates and WebView2 pages are gone.
-  ABA protects the PC as soon as Setup is done, with the recommended baits, the Balanced response and automatic
-  updates. The last page opens the ABA app (ticked), where the welcome tour offers phone alerts, the clipboard bait,
-  the miner trap and NetShield, with the recommended ones already chosen (both traps, NetShield's malware and ads
-  lists): accepting is one click a step, and the tour ends with the safe test. Skipped, they stay off, and Home (and
-  Settings › Upkeep) says "Finish setting up" until the tour is gone through. "What Setup changes on your PC" is a
-  link on the welcome page now. WebView2, when missing, is downloaded without asking (`/WEBVIEW2=0` still doesn't).
+- **ABA-Setup.exe is welcome, Install, Finish.** Its phone, traps, NetShield, updates and WebView2 pages are gone. ABA
+  protects the PC as soon as Setup is done, with the recommended baits, the Balanced response and automatic updates.
+  The last page opens the ABA app (ticked), where the welcome tour offers phone alerts, the clipboard bait, the miner
+  trap and NetShield (and shows automatic updates, already on), with the recommended ones already chosen (both traps,
+  NetShield's malware and ads lists): accepting is one click a step, and the tour ends with the safe test. Skipped,
+  they stay off, and Home (and Settings › Upkeep) says "Finish setting up" until the tour is gone through. "What Setup
+  changes on your PC" is a link on the welcome page now. WebView2, when missing, is downloaded without asking
+  (`/WEBVIEW2=0` still doesn't).
 - **`install.ps1` works the same:** no questions, then the app opens (Windows asks for permission once for setup and
   once for the app). Without the app (`ABA_NO_APP=1`) the extras stay off; `aba configure` turns them on. For the
   terminal's full guided setup, `$env:ABA_ARGS = 'install'`.
@@ -266,7 +268,9 @@
   isn't asked again in the tour; with all five tour options given, the tour doesn't come up at all.
 - **Updates and repairs never ask, and never change a setting.** Installs from before this change are treated as
   having seen the tour: no tour, no "Finish setting up".
-- Linux and macOS are unchanged: their setup is still the terminal's guided setup.
+- macOS and Linux: `sudo aba install` is still the terminal's guided setup. The macOS package and
+  `aba install --yes` set up the recommended protection and leave phone alerts, NetShield and updates to the app's
+  welcome tour, as Setup does on Windows.
 
 **Who is protected, and when protection stops (every system)**
 
@@ -306,7 +310,7 @@
   per list for device telemetry, adult sites, gambling, social media, piracy and DNS-bypass services. The lists are
   HaGeZi's public DNS blocklists, downloaded once a day and checked before use; nothing of them is inside ABA.
 - In the app: Settings › NetShield (today's blocks, the lists behind "Choose", unblock a site, pause), a line on
-  Home, and a step in the welcome tour. Setup has a NetShield page (`/NETSHIELD=` when silent);
+  Home, and a step in the welcome tour. Setup's `/NETSHIELD=` sets it for silent installs;
   `aba netshield` does it all in a terminal.
 - If ABA's service stops for any reason, name lookups go straight to your own DNS servers: your internet never
   depends on ABA running. See docs/netshield.md.
@@ -347,6 +351,13 @@
   reports file events a moment late, and the write was taken for a write to the bait).
 - macOS: uninstalling an install made from the `.pkg` takes away its log and macOS's package record too, and with
   `--purge` leaves no ABA folder behind.
+- A script or a terminal deleting one bait with `rm` (or `unlink`, `rmdir`, `shred`, `srm`, `wipe`, `trash`) is no
+  longer handled as a wiper: the bait is put back and you're told, and nothing is frozen, least of all whatever
+  started the script (an editor's helper in your home folder, a CI runner). Deleting baits folder after folder is
+  still a wiper. Ubuntu 26.04's `gnurm`, `gnumv` and `gnucp` count as `rm`, `mv` and `cp`.
+- macOS: a Mac ABA never cut off is no longer reported as "ISOLATED" in ABA's health check (pf's note about an
+  empty rule list was counted as a rule), and the flight recorder counts as watching from the service's start
+  instead of five minutes later: right after an install or update the app no longer says "Needs a look".
 
 **The ABA app (Windows)**
 
@@ -358,15 +369,17 @@
 - **It opens by itself when ABA catches something**, on the alert, with a small notification that names no files.
   You no longer need to find the popup or the browser page. If the app can't open (say a WebView2 update broke it),
   you get the popup instead, with its answer buttons.
+- When ABA tells you something about itself (ransomware undo or file auditing switched off, a bait put back,
+  restore copies gone), the app shows it as a notice, "Heads up.", not as a catch: no program was caught.
 - **In the Start menu it's called "ABA"**, and it's the only ABA entry there: it replaces "A Better Antivirus" (the
   terminal dashboard) and "ABA reports". `aba` in a terminal works as before.
 - **Opening it asks for the Windows admin approval**, every time, because it shows what only administrators may see
   (which files are baits, what a caught program did). Say no and it opens a locked view that only says whether you're
   protected, with an **Open ABA** button to approve it after all. On a PC where you're not an administrator, that
   locked view is what you get: only an administrator can see the details and decide what happens.
-- It needs Microsoft Edge WebView2, which Windows 11 and most Windows 10 PCs already have; if yours doesn't, setup
-  offers to fetch it from Microsoft. Without it, ABA works exactly as before: the popup, and the report in your web
-  browser.
+- It needs Microsoft Edge WebView2, which Windows 11 and most Windows 10 PCs already have; if yours doesn't, Setup
+  downloads it from Microsoft (not with `/WEBVIEW2=0`). Without it, ABA works exactly as before: the popup, and the
+  report in your web browser.
 - `ABA-Setup.exe` is bigger: about 19 MB instead of 11. Updates bring the app along by themselves, checked against
   the release's signed checksum list like ABA itself.
 - **Don't want it?** Install with the PowerShell command and `$env:ABA_NO_APP = '1'` first: you get ABA without the

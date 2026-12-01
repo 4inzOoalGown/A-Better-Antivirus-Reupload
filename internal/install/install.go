@@ -907,11 +907,40 @@ func CanaryLinks() []string {
 	return out
 }
 
+// What uninstalling does to the system, swapped in tests.
+var (
+	stopService = svcctl.Delete
+	// netShieldOn: NetShield is switched on in ABA's settings.
+	netShieldOn = func() bool {
+		cfg, err := config.LoadConfig()
+		return err == nil && cfg.NetShield.On
+	}
+	// takeNetShieldOut removes NetShield's DNS setting, its lists and (macOS)
+	// ABA's address on the loopback interface: removed is whether anything
+	// was still there.
+	takeNetShieldOut = func() (removed bool, err error) {
+		removed, err = netshield.Disengage()
+		netshield.RemoveLists()
+		alias, err2 := netshield.ReleaseAddr(netip.MustParseAddr(netshield.Addr))
+		if err == nil {
+			err = err2
+		}
+		return removed || alias, err
+	}
+)
+
 // UninstallSteps removes ABA. Alerts and logs are kept unless purge. (The
 // canary tokens' links: CanaryLinks, beforehand.)
 func UninstallSteps(purge bool) []Step {
+	// Whether NetShield was on, read before the service stops: it takes
+	// NetShield out as it stops, and the step below would then find
+	// nothing and say "it wasn't on" (0.11 release test).
+	shieldWasOn := false
 	steps := []Step{
-		{Name: "Stopping and removing the service", Run: func() (string, error) { return "", svcctl.Delete() }},
+		{Name: "Stopping and removing the service", Run: func() (string, error) {
+			shieldWasOn = netShieldOn()
+			return "", stopService()
+		}},
 		// Only once the service is gone (if removing it fails, the warning
 		// stays). A check waiting meanwhile says nothing: it looks first
 		// whether it's still installed.
@@ -924,15 +953,8 @@ func UninstallSteps(purge bool) []Step {
 			return "mining pools' names resolve normally again", err
 		}},
 		{Name: "Taking NetShield out", Run: func() (string, error) {
-			removed, err := netshield.Disengage()
-			netshield.RemoveLists()
-			// macOS: ABA's address on the loopback interface, for its listener.
-			alias, err2 := netshield.ReleaseAddr(netip.MustParseAddr(netshield.Addr))
-			if err == nil {
-				err = err2
-			}
-			removed = removed || alias
-			if !removed && err == nil {
+			removed, err := takeNetShieldOut()
+			if !removed && !shieldWasOn && err == nil {
 				return "it wasn't on", nil
 			}
 			return "name lookups go straight to your DNS servers again", err

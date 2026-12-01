@@ -456,6 +456,8 @@ button.cell:hover{background:rgb(var(--fg)/.06)}
 .cell.q::after,.cdot{content:"";position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px;border-radius:50%;background:#3f8f63;box-shadow:0 0 8px rgb(var(--c110-231-160)/.5)}
 .cell.q2::after{width:12px;height:12px;margin:-6px;background:#57c487}
 .cell.t::after{content:"";position:absolute;inset:11px;border-radius:50%;border:2.5px solid var(--green);box-shadow:0 0 12px rgb(var(--c110-231-160)/.6),inset 0 0 8px rgb(var(--c110-231-160)/.4)}
+/* a notice (nothing caught: ABA telling you something about itself): an amber dot */
+.cell.n::after,.cdot.n{content:"";position:absolute;left:50%;top:50%;width:10px;height:10px;margin:-5px;border-radius:50%;background:var(--amber);box-shadow:0 0 8px rgb(var(--c255-207-102)/.5)}
 .cube,.cell.f i{position:absolute;inset:5px;border-radius:11px;background:linear-gradient(140deg,#f6fcff 0%,#bfe5ff 28%,#6db4e6 70%,#3f86bd 100%);
   box-shadow:inset 0 2px 0 rgba(255,255,255,.9),inset -5px -7px 10px rgba(30,90,140,.5),inset 4px 4px 8px rgba(255,255,255,.5),0 10px 16px -4px rgba(0,0,0,.8),0 0 22px rgba(166,219,255,.55);transform:rotate(-5deg)}
 .cell.f i::after{content:"";position:absolute;left:18%;top:16%;width:34%;height:18%;border-radius:50%;background:rgba(255,255,255,.75);filter:blur(2px);transform:rotate(-20deg)}
@@ -464,7 +466,7 @@ button.cell:hover{background:rgb(var(--fg)/.06)}
 .cell.sel{box-shadow:inset 0 3px 7px rgb(var(--sh)/calc(.85*var(--sha))),0 0 0 2px var(--ink),0 0 26px rgb(var(--c166-219-255)/.5)}
 .screen.enter .cell.f i{animation:cubeIn .7s cubic-bezier(.2,1.5,.4,1) both;animation-delay:calc(.9s + var(--k)*.12s)}
 @keyframes cubeIn{from{opacity:0;transform:translateY(-40px) rotate(30deg) scale(.5)}}
-.screen.enter .cell.q::after,.screen.enter .cell.t::after{animation:fadeIn .5s both;animation-delay:calc(.5s + var(--col)*.05s)}
+.screen.enter .cell.q::after,.screen.enter .cell.t::after,.screen.enter .cell.n::after{animation:fadeIn .5s both;animation-delay:calc(.5s + var(--col)*.05s)}
 .cal-leg{gap:26px;font-size:14.5px;margin-top:14px;flex-wrap:wrap}
 .cal-leg span{position:relative;padding-left:30px}
 .cal-leg .cube{inset:auto;left:0;top:-2px;width:22px;height:22px;border-radius:6px}
@@ -1291,6 +1293,7 @@ body[data-os="darwin"] .wc{display:none}
 .screen.enter .push.p3{animation:pushIn .8s cubic-bezier(.2,1.4,.4,1) 1.9s both}
 .tch-dot{fill:var(--green);filter:drop-shadow(0 0 6px var(--green))}
 .tch-bef{position:absolute;left:0;top:0;bottom:0;width:var(--w);display:grid;place-items:center;pointer-events:none;color:var(--ink3);font-size:13px}
+.tch-bef.top{place-items:start center;padding-top:8px}
 /* three buttons: what's inside on a row of its own, Replant and Remove under it */
 .bd-btns.three{flex-wrap:wrap}.bd-btns.three .btn:first-child{flex-basis:100%}
 
@@ -1412,3 +1415,12 @@ body.narrow .wl-card,body.narrow .wn-card{left:16px!important;right:16px;width:a
 body.narrow .wl-hero,body.narrow .wn-main .wn-hero{display:none}
 body.narrow #gl{opacity:.35}
 .hs-t span:not(.hs-bar){white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25}
+
+/* ---------- no GPU (light, none): the endless decorations stand still ----------
+   Pulsing dots on every bait label, a glowing play button, floating tiles: next to
+   free with a GPU, but drawn in software they repaint the window about 60 times a
+   second, focused or not (a GPU-less x64 PC: the app's WebView2 used several cores
+   on Home with nothing happening). Spinners and one-off entrances stay. */
+html:not([data-gfx=full]) .live::after{display:none}
+html:not([data-gfx=full]) .play.big,html:not([data-gfx=full]) .wl-phone .phone,html:not([data-gfx=full]) .wl-orbs .tile,html:not([data-gfx=full]) .wn-glow{animation:none}
+html:not([data-gfx=full]) .wn-hero.in>.tile{animation:aPop .9s cubic-bezier(.2,1.2,.4,1) both}
