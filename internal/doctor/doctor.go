@@ -140,6 +140,11 @@ func Run() []Result {
 			}
 			add(OK, "Baits", d, "")
 		}
+		// Baits macOS didn't let ABA plant yet (baits.Wait): not counted
+		// above, they don't exist.
+		if names := baits.WaitingNames(st); len(names) > 0 {
+			add(Note, "Baits waiting", fmt.Sprintf("%d not planted yet (%s): macOS didn't let ABA make their folders. ABA plants them by itself once it has Full Disk Access", len(names), strings.Join(names, ", ")), waitingFix())
+		}
 
 		// Recent files.
 		idx := baits.Index(st)

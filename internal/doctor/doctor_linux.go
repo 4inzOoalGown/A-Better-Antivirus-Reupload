@@ -160,3 +160,6 @@ func recentFolder(u config.UserInfo) string { return u.LocalAppData }
 // checkAppControl: nothing here refuses programs the way Windows' Smart App
 // Control does.
 func checkAppControl(running bool, add func(l Level, name, detail, fix string)) {}
+
+// waitingFix: no bait waits here (only macOS refuses folders: baits.Refused).
+func waitingFix() string { return "" }

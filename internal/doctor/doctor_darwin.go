@@ -89,3 +89,12 @@ func recentFolder(u config.UserInfo) string { return "" }
 // checkAppControl: nothing here refuses programs the way Windows' Smart App
 // Control does.
 func checkAppControl(running bool, add func(l Level, name, detail, fix string)) {}
+
+// waitingFix is what lets ABA plant the baits macOS refused at setup (see
+// the "Baits waiting" check): Full Disk Access, unless the service has it.
+func waitingFix() string {
+	if svcctl.Watching() {
+		return ""
+	}
+	return "System Settings > Privacy & Security > Full Disk Access: switch on \"" + paths.ServiceDisplayName + "\""
+}
