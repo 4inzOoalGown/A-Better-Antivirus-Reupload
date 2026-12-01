@@ -9,14 +9,15 @@ import { enter } from '../ui.js';
 const OUT = { frozen: 'ice', 'cut-off': 'ice', killed: 'ink', trusted: 'green', resumed: 'ink', stopped: 'ink', alerted: 'amber', answered: 'ink' };
 const key = d => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 const isQuiet = it => it.outcome === 'noted';
-const isCatch = it => !it.test && it.outcome !== 'noted' && it.outcome !== 'trusted';
+// (a notice caught nothing: ABA telling you something about itself, an amber dot)
+const isCatch = it => !it.test && !it.notice && it.outcome !== 'noted' && it.outcome !== 'trusted';
 
 export function createHistory(app) {
   const el = $('#history');
   const cal = h('div#cal'), stats = h('div.hi-stats'), rows = h('div.hi-list.panel', { role: 'list' });
   const sub = h('p');
   el.append(enter(h('div.hd', h('h1', t('nav.history')), sub), 'left', .1),
-    enter(h('div.panel.hi-cal', cal, h('div.legend.cal-leg', h('span', h('i.cube.s'), t('hist.legCaught')), h('span', h('i.cdot.t'), t('hist.legTrusted')), h('span', h('i.cdot.q'), t('hist.legQuiet')))), 'up', .25),
+    enter(h('div.panel.hi-cal', cal, h('div.legend.cal-leg', h('span', h('i.cube.s'), t('hist.legCaught')), h('span', h('i.cdot.t'), t('hist.legTrusted')), h('span', h('i.cdot.n'), t('hist.legNotice')), h('span', h('i.cdot.q'), t('hist.legQuiet')))), 'up', .25),
     h('div.hi-right', enter(stats, 'right', .35), enter(rows, 'right', .47)));
 
   let last = '', selected = '', openQuiet = false, H = null;
@@ -44,11 +45,13 @@ export function createHistory(app) {
       for (let c = 0; c < 12; c++) {
         const d = new Date(start); d.setDate(d.getDate() + c * 7 + r); const its = byDay.get(key(d)) || [];
         const catchIt = its.find(isCatch), testIt = its.find(i => i.test), trustIt = its.find(i => i.outcome === 'trusted'), quiet = its.filter(isQuiet).length;
-        const top = catchIt || testIt || trustIt || its[0];
+        const noteIt = its.find(i => i.notice);
+        const top = catchIt || testIt || trustIt || noteIt || its[0];
         let cls = 'cell', inner = null;
         if (d > today) cls += ' fut';
         else if (catchIt || testIt) { cls += ' f' + (catchIt ? '' : ' test'); const g = top.icon === 'miner' ? 'pick' : top.icon === 'clipper' ? 'clipboard' : top.icon === 'system' ? 'warn' : 'snow'; inner = h('i', { vars: { '--k': n++ } }, ...line(g).childNodes); }
         else if (trustIt) cls += ' t';
+        else if (noteIt) cls += ' n';
         else if (quiet) cls += ' q' + (quiet > 1 ? ' q2' : '');
         if (top && its.some(i => i.id === selected)) cls += ' sel';
         const label = monthDay(d);

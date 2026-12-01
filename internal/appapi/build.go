@@ -420,7 +420,7 @@ func (s *Source) History() *History {
 
 func (s *Source) row(a *alerts.Alert) AlertRow {
 	r := AlertRow{ID: a.ID, ShortID: alerts.ShortID(a.ID), Time: a.Time, Category: category(a), Tier: string(a.Tier),
-		Outcome: s.outcome(a), Title: a.Title, Test: a.Test}
+		Outcome: s.outcome(a), Title: a.Title, Test: a.Test, Notice: Notice(a)}
 	if a.Process != nil {
 		r.Program = exeName(a)
 	}
@@ -483,6 +483,16 @@ func rowLine(a *alerts.Alert, r AlertRow) string {
 		return a.Summary
 	}
 	return a.Title
+}
+
+// Notice reports whether a is a notice rather than a catch: no program was
+// caught. ABA tells you something about itself (ransomware undo or file
+// auditing switched off, a bait put back or retired, restore copies gone),
+// warning you as it does about a catch, but the app words it as news
+// ("Heads up."), never "Caught." A miner or clipper the trap saw without
+// telling which program it was is still a catch: one is running.
+func Notice(a *alerts.Alert) bool {
+	return !a.Test && a.Process == nil && a.Kind != alerts.KindMiner && a.Kind != alerts.KindClipper
 }
 
 func category(a *alerts.Alert) string {
@@ -549,7 +559,7 @@ func (s *Source) Alert(a *alerts.Alert) *Alert {
 	st := s.state()
 	r := s.row(a)
 	out := &Alert{Schema: Schema, ID: a.ID, ShortID: r.ShortID, Time: a.Time, Category: r.Category, Tier: string(a.Tier),
-		Outcome: r.Outcome, Status: a.Status, Note: a.Note, Title: a.Title, Summary: a.Summary, Test: a.Test,
+		Outcome: r.Outcome, Status: a.Status, Note: a.Note, Title: a.Title, Summary: a.Summary, Test: a.Test, Notice: r.Notice,
 		Learning: a.Learning, Instant: a.Instant, LatencyMS: a.LatencyMS, Baits: []BaitHit{},
 		Reasons: nonNil(a.Verdict.Reasons), Did: []Done{}, Buttons: s.buttons(a), Checklist: []string{},
 		Absent: []string{AbsentBlockedSends, AbsentProgramSize}}

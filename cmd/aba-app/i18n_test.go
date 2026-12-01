@@ -297,3 +297,25 @@ func TestCatalogsKeepTheGlossary(t *testing.T) {
 		}
 	}
 }
+
+// Home's learning-mode line must say what learning mode does: only
+// suspicious programs are let off with a note, likely stealers are still
+// frozen (the engine; README). It said ABA "only notes what touches the baits"
+// (0.11 release test), as if nothing were stopped. It now ends with the very
+// sentence Settings › Protection uses, in every language.
+func TestHomeLearningLineSaysStealersAreStillStopped(t *testing.T) {
+	for _, lang := range []string{"en", "es", "pt-BR", "fr", "de"} {
+		c := loadCatalog(t, lang)
+		on := c["learn.on"]
+		i := strings.Index(on, ". ")
+		if i < 0 {
+			t.Fatalf("%s: learn.on has no second sentence: %q", lang, on)
+		}
+		still := on[i+2:] // "Likely stealers are still frozen."
+		for _, k := range []string{"home.learning", "home.learningUntil"} {
+			if !strings.HasSuffix(c[k], still) {
+				t.Errorf("%s %s = %q: doesn't end with %q", lang, k, c[k], still)
+			}
+		}
+	}
+}

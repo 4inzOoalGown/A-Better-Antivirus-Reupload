@@ -80,6 +80,8 @@ func init() {
 		// copy, pack
 		"cp", "mv", "dd", "install", "ditto", "rsync", "tar", "bsdtar", "cpio", "pax", "zip", "unzip", "7z", "7zz", "gzip", "bzip2",
 		"xz", "zstd", "aa", "hdiutil", "rclone",
+		// remove: how a shell or a script deletes a file (see rules_linux.go)
+		"rm", "unlink", "rmdir", "srm", "trash",
 		// send
 		"curl", "wget", "nc", "ncat", "socat", "scp", "sftp", "ssh", "ftp", "telnet",
 		// start something else
@@ -831,3 +833,7 @@ var systemFileManagers = []string{"/System/Library/CoreServices/Finder.app/Conte
 // SystemModule reports whether a library loaded in a program is the
 // system's own from where it is alone. Only Windows lists them for now.
 func (c *Classifier) SystemModule(path string) bool { return false }
+
+// toolName is the name a program goes by for what kind of program it is
+// (see rules_linux.go): its file's own here.
+func toolName(name string) string { return name }

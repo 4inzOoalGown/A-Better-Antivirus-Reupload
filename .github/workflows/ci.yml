@@ -71,9 +71,23 @@ jobs:
       # Every feature on a throwaway machine: install, fake stealers, freeze,
       # block, kill, resume+ignore, release, strict-mode isolation with a phone
       # alert sent while isolated, bait repair, evasion tricks, uninstall.
+      # (A time limit of the step's own: the runner enforces it itself, so a
+      # run that hangs while ABA has the machine isolated still ends with its
+      # log, instead of the whole job running out of time unreported.)
       - name: End-to-end
         shell: pwsh
+        timeout-minutes: 12
         run: ./scripts/e2e.ps1 -Aba ./dist/aba.exe -Medium ./dist/medium.exe -Ghost ./dist/ghost.exe
+
+      # A run cut short while the machine was isolated would leave it so, and
+      # the runner unable to send the log: let it go.
+      - name: End-to-end (cleanup after a failure)
+        if: failure() || cancelled()
+        shell: pwsh
+        timeout-minutes: 2
+        run: |
+          $aba = "$env:ProgramFiles\File Access Monitor\aba.exe"
+          if (Test-Path $aba) { & $aba release; & $aba status --once }
 
   # Linux and macOS: everything that builds there, then the real thing, like
   # the Windows job. GitHub's Linux runners have passwordless sudo, a real
@@ -130,14 +144,36 @@ jobs:
           go build -o dist/notifyd ./scripts/notifyd
           # pkexec, for answering a desktop notification with administrator rights.
           command -v pkexec >/dev/null || sudo apt-get install -y -qq pkexec >/dev/null || true
+          # strace, to keep a script's rm alive a moment (see the e2e script).
+          command -v strace >/dev/null || sudo apt-get install -y -qq strace >/dev/null || true
 
       # Every feature on a throwaway machine: install as a systemd service,
       # fake stealers frozen inside their open, kill, legitimate readers let
       # through, resume, trust, release, a sweep, a hard-link trick, bait
       # repair, uninstall, and nothing left behind.
+      # The script runs a guard beside itself (see "the runner's guard" in
+      # it): if ABA ever freezes or cuts off the runner, the guard lets it go
+      # and the run fails with what happened, instead of hanging until the
+      # job's time is up with its log lost. The step's own time limit is the
+      # runner's to enforce: it ends a hang even while the runner can't reach
+      # GitHub.
       - name: End-to-end
         if: runner.os == 'Linux'
+        timeout-minutes: 12
         run: bash scripts/e2e-linux.sh ./dist/aba ./dist/grabber ./dist/notifyd
+      - name: End-to-end (the runner guard's log)
+        if: always() && runner.os == 'Linux'
+        timeout-minutes: 2
+        run: |
+          sudo systemctl stop aba-e2e-guard 2>/dev/null || true
+          if sudo test -s /var/tmp/aba-e2e-guard.log; then
+            echo "::error::ABA froze or cut off the runner during the end-to-end run; the guard let it go"
+            sudo cat /var/tmp/aba-e2e-guard.log
+          else
+            echo "the guard never had to step in"
+          fi
+          # A run cut short while the machine was isolated: let it go.
+          if [ -x /usr/local/bin/aba ]; then sudo /usr/local/bin/aba release || true; fi
 
       # The Linux files a release publishes (.goreleaser-linux.yaml), built the
       # way the release workflow builds them, short of signing and publishing;
