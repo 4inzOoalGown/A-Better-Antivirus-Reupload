@@ -16,6 +16,8 @@ export const SCREENS = {
   'home-setup': ['home=protected&welcomed=1&tour=phone,clipboard,miners,netshield'],
   caught: ['home=frozen&screen=caught'],
   'caught-killed': ['home=protected&alert=frozen-sent&screen=caught', 'kill'],
+  'caught-browser-kept': ['home=protected&alert=browser-kept&screen=caught'],
+  'caught-browser-onscreen': ['home=protected&alert=browser-onscreen&screen=caught'],
   report: ['home=frozen&screen=report&stageh=900', 'tall'],
   history: ['home=frozen&screen=history'],
   baits: ['home=protected&screen=baits'],
@@ -30,9 +32,12 @@ export const SCREENS = {
   'set-display': ['home=protected&screen=settings', 'tab:display'],
   'set-undo': ['home=protected&screen=settings&settings=undo', 'tab:undo'],
   'report-undo': ['home=protected&alert=ransomware&screen=report&settings=undo', 'undo'],
+  // a Windows host program: what it ran, its add-ons, the chain, a security company
+  'caught-host': ['home=protected&alert=host-program&screen=caught'],
+  'report-host': ['home=protected&alert=host-program&screen=report&stageh=900', 'tall'],
+  'report-hostile': ['home=protected&alert=hostile&screen=report&stageh=900', 'tall'],
   welcome: ['home=protected&welcome=1'],
   'welcome-shield': ['home=protected&welcome=1', 'tour:3'],
-  'welcome-undo': ['home=protected&tour=undo', 'tour:1'],
   whatsnew: ['home=protected&whatsnew=1', 'news'],
   locked: ['mode=locked&home=frozen'],
   dialog: ['home=protected&screen=settings', 'tab:upkeep,remove'],
@@ -93,7 +98,7 @@ export function overflowCheck(page) {
     // a message key that leaked instead of words ("ns.cap.off")
     const body = document.body.innerText;
     const leaks = body.match(/\b(?:[a-z]+\.){1,3}[a-z][A-Za-z-]+\b/g) || [];
-    for (const l of leaks) if (/^(home|caught|report|ns|tr|bait|cat|pf|upd|doc|wl|wn|disp|hist|chart|prot|learn|trap|canary|tab|btn|ui|frame|state|setup|row|did|moment|event|gist|strip|td|bot|send|flow|files|prog|ev|seen|full|tools|ioc|chk|act|tier|ch|via|rel|dz|tour|time|size|ago|day|knob|preset|held|bye|test|locked|nav|screen|where|addr|tl|todo|path|pat|ex|weekly|push|catch|word|scene|ud)\./.test(l)) out.push({ what: 'key', text: l });
+    for (const l of leaks) if (/^(home|caught|report|ns|tr|bait|cat|pf|upd|doc|wl|wn|disp|hist|chart|prot|learn|trap|canary|tab|btn|ui|frame|state|setup|row|did|moment|event|gist|strip|td|bot|send|flow|files|prog|ev|seen|full|tools|ioc|chk|act|tier|ch|via|rel|dz|tour|time|size|ago|day|knob|preset|held|bye|test|locked|nav|screen|where|addr|tl|todo|path|pat|ex|weekly|push|catch|word|scene|ud|sig|pl|sec|mod)\./.test(l)) out.push({ what: 'key', text: l });
     return out;
   });
 }

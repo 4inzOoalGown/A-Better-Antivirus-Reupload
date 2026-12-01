@@ -2,6 +2,89 @@
 
 ## Unreleased
 
+**A caught program can't stall or slow its own freeze (Windows)**
+
+- Before its alert, ABA no longer reads the caught program's file by name: its signature, its fingerprint and
+  whether it's ABA's own program are looked up without following links, never waiting on a file the program holds
+  open with an oplock, and within a time limit; what couldn't be checked is never trusted. Its download mark and
+  fingerprint are read after the alert. A program that held its own file used to stop its alert (or its freeze)
+  for good; one padded to 1.5 GB used to get 6-7 seconds before the freeze, now about 0.1 s like any other.
+- The autopsy and "Kill it" read the program's files the same way, so a held file can't make them wait.
+- Sideloading is judged from the DLLs Windows says are loaded, not the program's own list, and every DLL from its
+  folder is checked: one that isn't signed, or that the program kept ABA from checking (holding it, a link, padded
+  past 512 MB), counts against it; one that was merely slow to check is mentioned, not held against a genuine app.
+  DLLs with no signature of their own are checked first, so big signed ones loaded before can't use up the time; one
+  with none of its own that can't be checked (out of time, a slow disk) counts against the program; a "signature of
+  its own" must look like one, not just a number in the file's header. While the program is held frozen, ABA takes
+  up to 30 s for all of this when checks are slow.
+- Baits in a profile or app folder moved by a junction to another local folder keep their identity; ABA's own
+  program installed through one is still known as ABA's.
+- What a program causes itself never earns it a pass: only a slow signature check lets an administrator's program
+  in an admin-only folder wait for the event log, and the Windows folders standard users can write to (Tasks,
+  tracing, spool\drivers\color…) count as user folders. ABA being too busy to look is never a pass either.
+- Trusting a program from the popup or the app never reads its file (it uses the fingerprint read after the alert,
+  or reads it the safe way). "It's mine" says "from now on" exactly when it will be: when it says "this once", it
+  trusts nothing, whatever ABA learns about the program meanwhile. `aba trust` typed by hand works the same way:
+  on a program ABA couldn't fingerprint (one holding its own file, or over 512 MB) it now lets it run once and
+  trusts nothing.
+- Where the genuine app a decoy imitates installs (Discord in your own folders), a signature check that's merely
+  slow no longer lets the program go on its place alone: it's held frozen while ABA checks it for up to 30 s, then
+  let go (the genuine app) or kept (critical). If ABA stops meanwhile (an update, a crash), it lets the program go
+  when it starts again. A busy worker never holds up ABA's other bait events or its own controls.
+- A signature check that's merely slow (right after an update or sign-in) no longer makes a Windows program, the
+  search indexer or the genuine app reading its own decoy critical. A program too big to check before its alert
+  is checked afterwards, so a signed one can be trusted by its publisher.
+- A file that never answers can't use up ABA's looks: one look per file at a time; isolation no longer needs a look
+  at ABA's own file at that moment (and cuts the PC off even without ABA's exception).
+- OneDrive files that are on the PC (in sync) are fingerprinted and checked like any file again; `attrib +O` no
+  longer passes a file off as a cloud file.
+- A program on another computer (a UNC path, a mapped network drive) is now always taken as unsigned before its
+  alert, and trust rules pinned to a fingerprint don't match it; it can still be cut off from the network (its
+  firewall name is made from its path). The popup and phone alert say where the program was downloaded from when
+  that can be read within 0.2 s; otherwise the app and the report show it a moment later.
+- Windows programs whose memory ABA couldn't look through in time (a busy PC) are no longer taken as injected;
+  that's only said.
+
+**Fix: Chrome's own backup after an update no longer looks like a stealer (#81)**
+
+- **On a work or school PC, the first Chrome start after a version update raised "Something inside your Chrome read
+  a bait".** Chrome, Edge and Brave on a PC joined to a domain or to Microsoft Entra (or managed through Chrome's cloud
+  management) back up every "Profile N" folder into `User Data\Snapshots\<old version>` the first time they start on a
+  new version, so they could go back to it. They find the folders by listing `User Data`, so ABA's fake profile was
+  copied too, by the genuine browser you started: its Login Data and Web Data read, the alert, and every Chrome
+  window's internet cut. Nothing was running inside Chrome and nothing was taken.
+- **ABA now recognises that copy and stays quiet** (a line in ABA's log, no alert): the read must come from the
+  browser's main process within 2 minutes of its start, in a browser nobody else drives (no `--headless`, no remote
+  debugging), and match a fresh copy of the same file, the same size (on Windows the same time too), in the browser's
+  own snapshot folder, made within seconds of the read, reached with no link on the way but to another folder on the same PC. Each copy explains one read,
+  so code inside the browser reading the fake profile at the same moment is still caught; a browser created
+  suspended, started hidden or by a suspect program never gets this pass, and the fake profile's cookies (which the
+  backup never copies) still alert. ChromElevator is still caught. Windows and macOS; on Linux the alert stays.
+  Details: docs/browser-update-snapshot.md.
+
+**What a caught Windows host program really ran (#78)**
+
+- **When ABA catches rundll32.exe, regsvr32.exe, mshta.exe, wscript/cscript or PowerShell**, the report, the app, the
+  popup, `aba alerts show` and the phone alert now name what it was told to run, not just Windows' own file: "Ran
+  this DLL: C:\…\helper.dll, function Start (not signed)", with the DLL's fingerprint, signature and download mark,
+  like the program's. Worked out from the command line the way Windows would (quotes, `dll,Function`, `#ordinal`,
+  names looked up in Windows' folders and the folder it ran in, `Control_RunDLL x.cpl`, `-sta {CLSID}`,
+  `regsvr32 /i:`, `-File`, `-EncodedCommand`, `javascript:`, `-localserver`). The alert goes out from the command line
+  alone; the file is looked at afterwards, within a time limit, and never through a link, on another computer, while
+  another program holds it, or when it's one of ABA's baits (recognised by the file, not its name).
+- **The other add-ons (DLLs) it had loaded** that aren't Windows' own or its own maker's, unsigned first (up to 20),
+  named by Windows from what's mapped into it (not the program's own list), listed while it's frozen, after the alert
+  is out; nothing it can do holds up the alert, the freeze or the kill.
+- **The whole chain that started it** ("Started by: explorer.exe → avscanner.exe (pid 812) → rundll32.exe"), and
+  who signed each. When a security company signed the program, what it ran or what started it (by the signer's exact
+  name), the report says so plainly: an antivirus scanning a file can trip a bait this way. ABA trusts nothing for
+  it; you decide. Hidden characters and terminal escapes in any of it are shown as ‹U+…› everywhere.
+- The checklist's VirusTotal step and `aba export-ioc` (new `payload`) use the fingerprint of the DLL or script it
+  ran, not Windows' own rundll32.exe.
+- `aba alerts show <id> --json` now gives the whole alert. The app's read model has `program.payload`,
+  `program.modules`, `program.startChain` and `program.security` (CONTRACT.md), and `program.startSteps` and
+  `program.securityNotes` so the app says them in each of its five languages.
+
 **The app in five languages, a light theme, and accessibility**
 
 - **Español, Português (Brasil), Français, Deutsch** besides English: the app (every screen, the welcome tour,
@@ -25,14 +108,21 @@
   restored one as "(damaged copy)", your own changes from before it started or after it was stopped are left alone,
   and the encrypted copies and the ransom note are listed for you to delete. `aba undo preview|restore <alert>`
   in the terminal (`--path`, `--from`), `aba undo list`.
-- **Off until you turn it on** (it uses disk space): the welcome tour, the "What's new" card, Settings › Undo,
-  `aba undo on`, Setup's `/UNDO=1`, `aba install --undo`, the terminal setup. Defaults: a copy every 4 hours, kept 3
-  days (a Mac: a day, macOS's limit), at most 10% of the disk, none while less than 10% is free; all changeable.
+- **Off until you turn it on yourself** (it uses disk space): Settings › Undo or `aba undo on`. Nothing offers it or
+  turns it on for you: the welcome tour and the terminal setup don't ask, and the "What's new" card only says it
+  exists and opens Settings › Undo. For IT, Setup's `/UNDO=1` (`aba install --undo`) is an explicit opt-in.
+  Defaults: a copy every 4 hours, kept 3 days (a Mac: a day, macOS's limit), ABA's copies at most 3% of the disk
+  (Windows; 2, 3 or 5%), none while less than 10% is free; all changeable.
 - **Only ABA's own copies are ever deleted**, known by ID and kept in a journal: System Restore points, Time Machine
   and backup programs' copies are never touched. Turned off, ABA's copies age out by themselves and ABA warns that
   undo went off (whatever turned it off can't take the copies along); uninstalling deletes them. Windows' shadow
-  storage limit is only raised to the cap, follows it, never goes below what it was or what the copies hold, is left
-  alone once an administrator changes it, and is put back afterwards. ABA's cap counts only its own share.
+  storage limit, shared with System Restore, is never made smaller than what the person, System Restore or Windows
+  had set: ABA raises it by its own cap (so its copies never push restore points out; this includes a limit
+  already above the cap, such as an administrator's 12 %, which becomes 15 %), leaves an unlimited one alone, lowers
+  what it raised only when the copies fit well under the new limit (Windows would delete copies otherwise), leaves
+  it once an administrator changes it, and puts it back only once ABA's last copy on that disk is gone (turned off,
+  ABA's copies stay up to 3 days, and the limit with them) and the copies left fit well under it. If ABA's state
+  can't be read or saved, the limit isn't touched. ABA's cap counts only its own share.
 - After a catch, the copy its restore would use is kept 14 days whatever the "keep" setting; after a stealer's catch
   one more copy is taken (ransomware often comes second). If ABA's copies vanish without ABA (ransomware with
   administrator rights deletes them first), a critical alert says so at once; Windows dropping them itself (a full
@@ -57,6 +147,16 @@
 
 - New issue forms (bug, false positive, idea), a pull request template, an [FAQ](docs/FAQ.md) and
   [How ABA compares](docs/comparison.md) (ABA next to Defender, other security tools and canary tokens).
+
+**Antivirus false alarms**
+
+- **Kaspersky no longer calls ABA for macOS a password stealer** (`HEUR:Trojan-PSW.OSX.Agent.b`, on every macOS
+  `aba` and the `.pkg` since at least v0.10.2). The flight recorder's list of your real stores (browser password and
+  cookie files, the login keychain, Safari's cookies, SSH and cloud keys) sat in the program as plain text, the same
+  list a stealer carries. macOS builds now carry that list scrambled (`internal/baits/storelist.txt` is the readable
+  copy), so none of it is readable in the program. Windows and Linux keep it as it was (scrambled, it made Elastic's
+  machine learning flag `aba.exe`). What ABA watches is exactly the same on every system. Should a Mac's copy ever be
+  unreadable, ABA keeps watching the real files its baits stand in for, logs it, and `aba doctor` says so.
 
 **Fixes from testing against real malware**
 
@@ -103,6 +203,21 @@
   own length, and a long run is split where the next address starts.
 - **Weekly phone summary, off unless you switch it on** (Settings › Phone alerts, `aba phone weekly on`): one short
   message on Sunday evening (or when the computer is next on, by Wednesday, between 9:00 and 21:00), counts only.
+
+**Code put into the browser you're using: the program behind it is stopped too**
+
+- When the browser you're using opens its fake profile, something put its code into it. ABA already left the browser
+  running (you'd lose your tabs) and cut its internet. Now it also finds **the program that put the code there** (it
+  holds a handle that can write into the browser's memory) and, if ABA would stop it for reading a bait itself, freezes
+  it (elevated or not, never the browser, even when that program started it) and looks into it: that program is where
+  the stolen data goes next. Its file loses its internet only when it's an unsigned program in your folders. The popup offers to kill it; the browser
+  stays cut off until you give it its internet back. Tested with real tools: ChromElevator (App-Bound Encryption
+  bypass) on Chrome, Edge and Brave 158 caught 9 of 9 times, frozen 132–235 ms after it opened the fake profile.
+  Details and evidence: docs/browser-hijack.md.
+- Fixed: `aba kill` on such an alert could raise an alert against ABA's own program (the evidence step read a bait
+  from the command line). The command line's evidence step never opens a bait now.
+- The keyboard-listener trap from the roadmap is **not** built: a two-line AutoHotkey script and PowerToys install the
+  same keyboard hook as real keyloggers, and Defender for Endpoint already watches that. Evidence: docs/keylogger-trap.md.
 
 **The ABA app on macOS and Linux**
 

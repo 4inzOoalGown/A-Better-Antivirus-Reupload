@@ -3,6 +3,7 @@ package procinfo
 import (
 	"fmt"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -17,7 +18,16 @@ const (
 	// a 64 KB block there. An injected stealer is a whole program, typically
 	// hundreds of KB in one block, so judge per allocation, not in total.
 	injectedMin = 256 << 10
+
+	// injectWalkFor and injectRegions bound the walk through its memory.
+	injectRegions = 1 << 20
+	// injectManyRegions: a walk that ran out of time after this many
+	// pieces of memory was made to (no program needs that many: a stealer
+	// can map half a million to time the walk out). Fewer: a busy PC.
+	injectManyRegions = 100_000
 )
+
+var injectWalkFor = time.Second
 
 // jitModules mark processes that legitimately generate code at run time
 // (.NET, Java, script engines): their private executable memory proves nothing.
@@ -31,7 +41,10 @@ var jitModules = map[string]bool{
 // isn't backed by any file on disk: the footprint of injected or "hollowed"
 // code (a stealer running inside a legitimate program). It reports a short
 // description when it finds some. Processes that host a JIT compiler are
-// skipped (ok=false), since generating code is their normal behaviour.
+// skipped (ok=false), since generating code is their normal behaviour. A
+// walk that runs out of time (a busy PC) says so in detail with found
+// false: that's a note, not evidence; unless it was already past
+// injectManyRegions pieces.
 func InjectedCode(pid uint32) (detail string, found bool) {
 	h, err := open(pid, windows.PROCESS_QUERY_INFORMATION|windows.PROCESS_VM_READ)
 	if err != nil {
@@ -52,7 +65,21 @@ func InjectedCode(pid uint32) (detail string, found bool) {
 	blocks := map[uintptr]uintptr{} // allocation base -> executable bytes
 	withPE := 0
 	var mbi windows.MemoryBasicInformation
-	for addr := uintptr(0); ; {
+	// Bounded: this runs before the alert, and a process can map memory in
+	// countless pieces. One mapped in more pieces than any program needs
+	// has something to hide in all that: that counts. Running out of time
+	// is only said (a busy PC is slow to walk anything).
+	until := time.Now().Add(injectWalkFor)
+	for i, addr := 0, uintptr(0); ; i++ {
+		if i >= injectRegions {
+			return ManyPieces + " that ABA couldn't look through it all: code could be hiding in it", true
+		}
+		if i&1023 == 0 && time.Now().After(until) {
+			if i >= injectManyRegions {
+				return fmt.Sprintf(ManyPieces+" (over %d) that ABA couldn't look through it all in time: code could be hiding in it", i/1000*1000), true
+			}
+			return "ABA ran out of time looking through its memory for code that isn't from a file", false
+		}
 		if err := windows.VirtualQueryEx(h, addr, &mbi, unsafe.Sizeof(mbi)); err != nil {
 			break
 		}

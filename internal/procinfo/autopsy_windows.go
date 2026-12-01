@@ -54,8 +54,9 @@ type handleEntry struct {
 
 var procNtQuerySystemInformation = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtQuerySystemInformation")
 
-// handlesOf lists the handle values pid has open.
-func handlesOf(pid uint32) ([]uintptr, error) {
+// systemHandles lists every handle open on the system (keep: which to
+// keep; nil keeps all).
+func systemHandles(keep func(e *handleEntry) bool) ([]handleEntry, error) {
 	size := uint32(1 << 20)
 	for try := 0; try < 8; try++ {
 		buf := make([]byte, size)
@@ -75,16 +76,29 @@ func handlesOf(pid uint32) ([]uintptr, error) {
 		n := *(*uintptr)(unsafe.Pointer(&buf[0]))
 		head := 2 * unsafe.Sizeof(uintptr(0))
 		esz := unsafe.Sizeof(handleEntry{})
-		var out []uintptr
+		var out []handleEntry
 		for i := uintptr(0); i < n && head+(i+1)*esz <= uintptr(len(buf)); i++ {
 			e := (*handleEntry)(unsafe.Pointer(&buf[head+i*esz]))
-			if uint32(e.UniqueProcessID) == pid {
-				out = append(out, e.HandleValue)
+			if keep == nil || keep(e) {
+				out = append(out, *e)
 			}
 		}
 		return out, nil
 	}
 	return nil, errors.New("the handle list kept growing")
+}
+
+// handlesOf lists the handle values pid has open.
+func handlesOf(pid uint32) ([]uintptr, error) {
+	es, err := systemHandles(func(e *handleEntry) bool { return uint32(e.UniqueProcessID) == pid })
+	if err != nil {
+		return nil, err
+	}
+	out := make([]uintptr, len(es))
+	for i, e := range es {
+		out[i] = e.HandleValue
+	}
+	return out, nil
 }
 
 // OpenFiles lists the files on disk a process has open. Each name is asked

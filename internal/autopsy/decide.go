@@ -39,6 +39,8 @@ type facts struct {
 	// normally and is caught (see Case.Running): it opens its own data all
 	// the time, so whether the code in it took that data can't be told.
 	ownBusy []baits.Store
+	// hijacked: the browser the program put its code into (Case.Hijacked).
+	hijacked string
 
 	// The network record (see decide_net.go).
 	netOn  bool

@@ -47,6 +47,9 @@ func TestItemsAreWellFormed(t *testing.T) {
 		if a := it.Action; a != nil && (a.Kind == "" || a.Label == "") {
 			t.Errorf("%s: action without a kind or a label", it.ID)
 		}
+		if o := it.Open; o != nil && (it.Action != nil || o.Screen == "" || o.Label == "") {
+			t.Errorf("%s: open with an action too, or without a screen or a label", it.ID)
+		}
 	}
 }
 
@@ -302,7 +305,7 @@ func TestCardNeverWithTheTour(t *testing.T) {
 	}
 }
 
-// Ransomware undo is offered to an updated PC where it works and is off;
+// Ransomware undo is told about on an updated PC where it works and is off;
 // where it's on or can't work it passes quietly; unknown, it waits.
 func TestUndoItem(t *testing.T) {
 	f := nsOff
@@ -311,8 +314,10 @@ func TestUndoItem(t *testing.T) {
 	if got := ids(show); !slices.Equal(got, []string{"app", "netshield", "undo"}) {
 		t.Fatalf("show %v", got)
 	}
-	if a := show[2].Action; a == nil || a.Kind != "undo" || a.Arg != "on" {
-		t.Fatalf("undo action %+v", show[2].Action)
+	// Told about, never turned on from the card: its only button opens
+	// Settings › Undo.
+	if it := show[2]; it.Action != nil || it.Open == nil || it.Open.Screen != "settings" || it.Open.Tab != "undo" {
+		t.Fatalf("undo item: action %+v, open %+v", it.Action, it.Open)
 	}
 	for _, u := range []*UndoFacts{{Supported: true, On: true}, {Supported: false}} {
 		f.Undo = u

@@ -418,6 +418,101 @@ func Adopted(s Spec, u config.UserInfo) bool {
 	return used
 }
 
+// SnapshotsFolder is the folder inside a Chromium browser's data where it
+// keeps its update snapshots (chrome/browser/downgrade: kSnapshotsDir).
+const SnapshotsFolder = "Snapshots"
+
+// SnapshotCopy is where a Chromium browser's update snapshot would put its
+// copy of a fake profile's file (see SnapshotCopies).
+type SnapshotCopy struct {
+	Version string // <data>\Snapshots\<version>
+	Folder  string // that, \<the fake profile's folder>
+	Path    string // that, \<the file>
+}
+
+// MaxSnapshotFolders is how many entries a browser's Snapshots folder may
+// hold before ABA stops looking in it: the browser keeps 3 snapshots (pref
+// UserDataSnapshotRetentionLimit) and a few being deleted. More is someone
+// filling it to slow ABA down.
+const MaxSnapshotFolders = 64
+
+// SnapshotCopies lists where a Chromium browser's update snapshot puts its
+// copy of path, a file of the embedded fake profile s: <data>\Snapshots\
+// <version>\<the same folder and name>, one per snapshot folder there is.
+//
+// On the first start after a version update, a Chromium browser on a work or
+// school PC (joined to a domain or to Microsoft Entra, or managed through
+// Chrome's cloud management) backs up every folder of its data named
+// "Default" or "Profile <number>", whether it knows it or not, so that it
+// can go back to that version: SnapshotManager::TakeSnapshot copies each
+// one's Login Data, Web Data, Preferences, History… into Snapshots\<the
+// version it was>. That copy opens the fake profile's files like a stealer
+// does. Nil for a bait that isn't a fake profile inside a Chromium browser
+// (Firefox keeps no such snapshots), a path outside the fake profile, a
+// Snapshots folder that is a link or holds more than MaxSnapshotFolders
+// entries. It only lists names: whether each is a plain folder or file is
+// for the caller to check, one step at a time.
+func SnapshotCopies(s Spec, u config.UserInfo, path string) []SnapshotCopy {
+	if s.Inside == nil || s.profilesFile() == firefoxIndex {
+		return nil
+	}
+	ud := s.Inside(u)
+	rel, err := filepath.Rel(ud, path)
+	if err != nil {
+		return nil
+	}
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	if len(parts) != 2 || !strings.EqualFold(parts[0], ProfileFolder(u, s.ID)) || !snapshotFiles[strings.ToLower(parts[1])] {
+		return nil
+	}
+	snaps := j(ud, SnapshotsFolder)
+	if fi, err := os.Lstat(snaps); err != nil || !PlainDir(fi) {
+		return nil // (a link there isn't the browser's own folder)
+	}
+	d, err := os.Open(snaps)
+	if err != nil {
+		return nil
+	}
+	defer d.Close()
+	entries, err := d.ReadDir(MaxSnapshotFolders + 1)
+	if (err != nil && len(entries) == 0) || len(entries) > MaxSnapshotFolders {
+		return nil
+	}
+	var out []SnapshotCopy
+	for _, e := range entries {
+		if e.Type() == os.ModeDir && versionName(e.Name()) {
+			v := j(snaps, e.Name())
+			out = append(out, SnapshotCopy{Version: v, Folder: j(v, parts[0]), Path: j(v, parts[0], parts[1])})
+		}
+	}
+	return out
+}
+
+// snapshotFiles are the files of a profile folder a Chromium browser's update
+// snapshot copies (chrome/browser/downgrade/snapshot_file_collector.cc,
+// CollectProfileItems), in lower case. Not Network\Cookies, where the
+// browser keeps its cookies now.
+var snapshotFiles = map[string]bool{
+	"preferences": true, "secure preferences": true, "history": true, "favicons": true, "top sites": true,
+	"bookmarks": true, "accountbookmarks": true, "google profile picture.png": true, "affiliation database": true,
+	"login data": true, "login data for account": true, "web data": true, "cookies": true, "google profile.ico": true,
+}
+
+// versionName: a Chromium version number, as a snapshot folder is named
+// ("158.0.8127.89").
+func versionName(name string) bool {
+	parts := strings.Split(name, ".")
+	if len(parts) != 4 {
+		return false
+	}
+	for _, p := range parts {
+		if p == "" || len(p) > 6 || strings.Trim(p, "0123456789") != "" {
+			return false
+		}
+	}
+	return true
+}
+
 // ProfilesIndex is the file in which the real browser lists its profiles,
 // the one Adopted and Crowded read for an embedded bait; "" for a bait that
 // isn't embedded. Where that browser isn't installed, ABA may have put a fake

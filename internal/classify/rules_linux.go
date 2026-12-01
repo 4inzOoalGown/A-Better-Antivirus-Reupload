@@ -774,3 +774,7 @@ func (c *Classifier) sweepsAllowed(image string, pid uint32) bool {
 
 // systemFileManagers: see FileManager.
 var systemFileManagers = []string{"/usr/bin/nautilus", "/usr/bin/nemo", "/usr/bin/caja", "/usr/bin/dolphin", "/usr/bin/thunar", "/usr/bin/pcmanfm", "/usr/bin/pcmanfm-qt"}
+
+// SystemModule reports whether a library loaded in a program is the
+// system's own from where it is alone. Only Windows lists them for now.
+func (c *Classifier) SystemModule(path string) bool { return false }

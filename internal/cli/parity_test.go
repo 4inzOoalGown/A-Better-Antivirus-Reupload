@@ -49,7 +49,7 @@ func TestAppCommandsParse(t *testing.T) {
 		{"miners-test", "", "", ""}, {"uninstall", "", "", ""}, {"uninstall", "", "purge", ""},
 		{"netshield", "", "on", "on"}, {"netshield-list", "adult", "on", "on"}, {"netshield-allow", "", "example.com", "example.com"},
 		{"netshield-unallow", "", "example.com", "example.com"}, {"netshield-pause", "", "60", "60"}, {"netshield-update", "", "", ""}, {"netshield-forget", "", "", ""},
-		{"undo", "", "on", ""}, {"undo", "", "off", ""}, {"undo-now", "", "", ""}, {"undo-every", "", "8", ""}, {"undo-keep", "", "1", ""}, {"undo-cap", "", "20", ""},
+		{"undo", "", "on", ""}, {"undo", "", "off", ""}, {"undo-now", "", "", ""}, {"undo-every", "", "8", ""}, {"undo-keep", "", "1", ""}, {"undo-cap", "", "2", ""},
 		{"undo-preview", id, "", id}, {"undo-restore", id, strings.Repeat("ab", 32), id}, {"undo-restore", id, strings.Repeat("ab", 32) + ",unsure", id},
 		{"webhook-delete", id, "2", "2"}, {"bot-report", id, "1", "1"}, {"step-done", id, "0123456789ab", "0123456789ab"},
 		{"step-undo", id, "0123456789ab", "0123456789ab"}, {"bait-replant", "discord", "", "discord"}, {"weekly-summary", "", "on", "on"},

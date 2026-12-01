@@ -1,0 +1,139 @@
+{
+  "schema": 1,
+  "id": "20261130-210448-2f0f",
+  "shortId": "2f0f",
+  "time": "2026-11-30T21:04:48.598Z",
+  "category": "stealer",
+  "tier": "critical",
+  "outcome": "frozen",
+  "status": "open",
+  "title": "Something inside your Chrome read a bait: its internet is cut",
+  "summary": "Chrome opened a fake profile that only a stealer would open. ABA left it running, since it's the browser you're using, and cut the internet of every Chrome window instead. It froze hijacktest.exe (pid 10408), the program that put its code in",
+  "test": false,
+  "learning": false,
+  "keptRunning": true,
+  "injectors": [
+    "hijacktest.exe (pid 10408)"
+  ],
+  "otherAccess": [
+    "Discord.exe (pid 3000)"
+  ],
+  "browser": "Chrome",
+  "frozenNow": true,
+  "frozenSince": "2026-11-30T21:04:48.598Z",
+  "cutOff": true,
+  "isolated": false,
+  "instant": false,
+  "latencyMs": 0,
+  "program": {
+    "name": "chrome.exe",
+    "path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "pid": 3452,
+    "signed": true,
+    "signer": "Google LLC",
+    "signature": "Signed by Google LLC.",
+    "folder": "Program Files",
+    "exited": false
+  },
+  "baits": [
+    {
+      "id": "chrome-profile",
+      "label": "Chrome passwords",
+      "icon": "chrome",
+      "name": "extra profile inside your Chrome",
+      "path": "C:\\Users\\sam\\AppData\\Local\\Google\\Chrome\\User Data\\Profile 20\\Login Data",
+      "access": "read",
+      "time": "2026-11-30T21:04:47.598Z"
+    }
+  ],
+  "reasons": [
+    "Chrome opened a fake profile that only a stealer would open: something is running inside the Chrome you're using (an add-on, or code a stealer put into it)",
+    "C:\\Users\\sam\\Downloads\\hijacktest.exe holds a handle that can write into this Chrome's memory and start threads in it, so it's what put its code there: unsigned program running from a user-writable folder (C:\\Users\\sam\\Downloads): typical of stealers",
+    "also has access to this Chrome: Discord.exe (pid 3000), signed by Discord Inc. (usually normal: left alone)"
+  ],
+  "did": [
+    {
+      "action": "block-program",
+      "ok": true,
+      "words": "Cut its internet",
+      "time": "2026-11-30T21:04:48.598Z"
+    },
+    {
+      "action": "freeze",
+      "ok": true,
+      "words": "Froze the program that put its code in: hijacktest.exe (pid 10408) (1 process(es) frozen, the Chrome itself keeps running)",
+      "time": "2026-11-30T21:04:48.598Z"
+    },
+    {
+      "action": "block-program",
+      "ok": true,
+      "words": "Also cut the internet of hijacktest.exe",
+      "time": "2026-11-30T21:04:48.598Z"
+    },
+    {
+      "action": "left-running",
+      "ok": true,
+      "words": "Left it running: it's the Chrome you're using; the internet of every Chrome window is cut instead",
+      "time": "2026-11-30T21:04:48.598Z"
+    }
+  ],
+  "buttons": [
+    "kill",
+    "resume"
+  ],
+  "trustForGood": false,
+  "checklist": [
+    "Keep this PC offline. Don't log in to anything from it until it's cleaned.",
+    "From another device (your phone), change your passwords: email first (it resets everything else), then banking, then anything saved in this PC's browsers.",
+    "Log out everywhere: stolen browser cookies keep sessions alive after a password change. Use 'Sign out of all devices' for Google, Microsoft, Discord, Steam, Telegram (Settings \u003e Devices \u003e Terminate all), social media.",
+    "Crypto: move funds to a NEW wallet created on a clean device. Treat every seed phrase this PC has ever seen as burned.",
+    "Turn on 2FA with an authenticator app (not SMS) for important accounts.",
+    "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware."
+  ],
+  "todo": {
+    "urgent": true,
+    "steps": [
+      {
+        "id": "c40987a191e4",
+        "text": "Keep this PC offline. Don't log in to anything from it until it's cleaned.",
+        "done": false
+      },
+      {
+        "id": "08316fe31a8b",
+        "text": "From another device (your phone), change your passwords: email first (it resets everything else), then banking, then anything saved in this PC's browsers.",
+        "done": false
+      },
+      {
+        "id": "adc21ecf90a4",
+        "text": "Log out everywhere: stolen browser cookies keep sessions alive after a password change. Use 'Sign out of all devices' for Google, Microsoft, Discord, Steam, Telegram (Settings \u003e Devices \u003e Terminate all), social media.",
+        "done": false
+      },
+      {
+        "id": "3a9780dba099",
+        "text": "Crypto: move funds to a NEW wallet created on a clean device. Treat every seed phrase this PC has ever seen as burned.",
+        "done": false
+      },
+      {
+        "id": "87fb67fcb463",
+        "text": "Turn on 2FA with an authenticator app (not SMS) for important accounts.",
+        "done": false
+      },
+      {
+        "id": "86b40bf45f38",
+        "text": "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.",
+        "done": false
+      }
+    ],
+    "done": 0
+  },
+  "undo": {
+    "ransomware": false,
+    "supported": true,
+    "on": false,
+    "copies": 0
+  },
+  "absent": [
+    "blockedSends",
+    "programSize"
+  ]
+}

@@ -293,3 +293,83 @@ func TestWindowsFolderBeforeTheSignatureIsKnown(t *testing.T) {
 		t.Fatalf("an unsigned file where notepad should be: %+v", v)
 	}
 }
+
+// The few folders inside the Windows folder a standard user can write to
+// are user folders: an elevated program there with a signature ABA
+// couldn't check earns no pass for being "where only administrators
+// write" (see engine).
+func TestUserWritableWindowsFolders(t *testing.T) {
+	c := &Classifier{Env: env}
+	for img, want := range map[string]bool{
+		`C:\Windows\Tasks\upd.exe`:                                   true,
+		`C:\Windows\tracing\x.exe`:                                   true,
+		`C:\WINDOWS\System32\spool\drivers\color\a.exe`:              true,
+		`C:\Windows\System32\spool\PRINTERS\a.exe`:                   true,
+		`C:\Windows\System32\Tasks\Microsoft\x.exe`:                  true,
+		`C:\Windows\SysWOW64\Tasks\x.exe`:                            true,
+		`C:\Windows\Registration\CRMLog\x.exe`:                       true,
+		`C:\Windows\System32\Microsoft\Crypto\RSA\MachineKeys\k.exe`: true,
+		`C:\Windows\Temp\a.exe`:                                      true,
+		`C:\Windows\System32\cmd.exe`:                                false,
+		`C:\Windows\TasksX\a.exe`:                                    false,
+		`C:\Windows\System32\spool\drivers\x64\a.dll`:                false,
+		`C:\Program Files\App\a.exe`:                                 false,
+	} {
+		if got := c.UserWritable(img); got != want {
+			t.Errorf("UserWritable(%s) = %v", img, got)
+		}
+	}
+}
+
+// When ABA had too many files under way to check a signature (busy), that
+// isn't held against a program where it can't hurt: the genuine app at
+// home reading its decoy (Warn, decoy kept), the search indexer (its
+// admin-only path), a program in an admin-only Windows folder. A program
+// in your folders is still judged unsigned (else a stealer could make ABA
+// busy and walk past).
+func TestBusySignature(t *testing.T) {
+	c := &Classifier{Env: env, UserSession: func(uint32) bool { return true }}
+	busy := provenance.Result{Unknown: true, Unchecked: provenance.UncheckedBusy, Error: "not checked: busy"}
+	slow := provenance.Result{Unknown: true, Unchecked: provenance.UncheckedSlow, Error: "not checked: slow"}
+	discordBait := Bait{ID: "discord", OwnerExes: []string{"discord.exe"}, OwnerSigner: "Discord", OwnerDirs: []string{`C:\Users\bob\AppData\Local\Discord`}}
+	home := `C:\Users\bob\AppData\Local\Discord\app-1.0.9172\Discord.exe`
+	if v := c.Final(home, 1, discordBait, busy); v.Tier != config.TierWarn || v.DecoyOwner || v.Ignored {
+		t.Errorf("the app at home, busy: %+v", v)
+	}
+	if v := c.Final(home, 1, discordBait, slow); v.Tier != config.TierWarn || v.DecoyOwner {
+		t.Errorf("the app at home, slow (after sign-in, a slow disk): %+v", v)
+	}
+	big := provenance.Result{Unknown: true, Unchecked: provenance.UncheckedBig, Error: "not checked: too big"}
+	if v := c.Final(home, 1, discordBait, big); v.Tier != config.TierCritical {
+		t.Errorf("the app at home, too big (padded): %+v", v)
+	}
+	for _, s := range []provenance.Result{slow, big} {
+		if v := c.Final(`C:\Users\bob\Downloads\x.exe`, 1, Bait{}, s); v.Tier != config.TierCritical {
+			t.Errorf("your folders, %s: %+v", s.Unchecked, v)
+		}
+	}
+	if v := c.Final(`C:\Windows\System32\SearchProtocolHost.exe`, 1, Bait{}, slow); !v.Ignored {
+		t.Errorf("the search indexer, slow: %+v", v)
+	}
+	if v := c.Final(`C:\Windows\explorer.exe`, 1, Bait{}, slow); v.Tier != config.TierWarn {
+		t.Errorf("a Windows-folder program, slow: %+v", v)
+	}
+	if v := c.Final(`C:\Windows\explorer.exe`, 1, Bait{}, big); v.Tier != config.TierCritical {
+		t.Errorf("a Windows-folder program, too big: %+v", v)
+	}
+	if v := c.Final(`C:\Users\bob\Downloads\Discord.exe`, 1, discordBait, busy); v.Tier != config.TierCritical {
+		t.Errorf("a copy elsewhere, busy: %+v", v)
+	}
+	if v := c.Final(`C:\Windows\System32\SearchProtocolHost.exe`, 1, Bait{}, busy); !v.Ignored {
+		t.Errorf("the search indexer, busy: %+v", v)
+	}
+	if v := c.Final(`C:\Windows\System32\wbem\WmiPrvSE.exe`, 1, Bait{}, busy); v.Tier != config.TierWarn {
+		t.Errorf("a Windows-folder program, busy: %+v", v)
+	}
+	if v := c.Final(`C:\Windows\Tasks\upd.exe`, 1, Bait{}, busy); v.Tier != config.TierCritical {
+		t.Errorf("a writable corner of the Windows folder, busy: %+v", v)
+	}
+	if v := c.Final(`C:\Users\bob\AppData\Local\Temp\x\s.exe`, 1, Bait{}, busy); v.Tier != config.TierCritical {
+		t.Errorf("your folders, busy: %+v", v)
+	}
+}

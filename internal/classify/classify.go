@@ -59,6 +59,15 @@ type Verdict struct {
 	// tier says (it's the browser you're using: its internet is cut instead).
 	// Only the engine sets it, for a Host verdict.
 	KeepRunning bool `json:"keepRunning,omitempty"`
+	// OnScreen: a browser frozen whole because an untrusted program or
+	// script started it had a window on your screen (it may have been your
+	// own): the alert says so plainly. Only the engine sets it.
+	OnScreen bool `json:"onScreen,omitempty"`
+	// StartedBy names what started such a browser (a script's or program's
+	// file name), StartedWhere where it is: "downloads", "desktop", "temp",
+	// or a folder's path. For the app to say it in its own language.
+	StartedBy    string `json:"startedBy,omitempty"`
+	StartedWhere string `json:"startedWhere,omitempty"`
 }
 
 // ScriptHost reports whether name (an executable's file name) runs code it's
@@ -112,7 +121,7 @@ func (c *Classifier) SweepExempt(image string, pid uint32, sig *provenance.Resul
 		return true
 	}
 	for _, p := range builtinIgnore {
-		if Glob(c.Env.expand(p), image) && (sig == nil || (sig.Valid && osVendor(signer))) {
+		if Glob(c.Env.expand(p), image) && (sig == nil || sig.NotItsDoing() || (sig.Valid && osVendor(signer))) {
 			return true
 		}
 	}
@@ -176,6 +185,53 @@ func (c *Classifier) FileManager(image string) bool {
 // system's own maker (Microsoft on Windows, Apple on macOS).
 func OSVendorSigned(sig provenance.Result) bool { return sig.Valid && osVendor(sig.Signer) }
 
+// securityVendors are the exact names security companies (antivirus and
+// endpoint protection makers) sign their programs with, as Windows shows a
+// signer, with the name to show. Exact, never a part of a name: "Preset
+// Software Ltd" has "eset" in it, "Big Data Inc." "g data". A name that
+// isn't listed just gets no sentence.
+var securityVendors = map[string]string{
+	"eset, spol. s r.o.": "ESET", "eset spol. s r.o.": "ESET",
+	"ao kaspersky lab": "Kaspersky", "kaspersky lab jsc": "Kaspersky", "kaspersky lab": "Kaspersky",
+	"bitdefender srl": "Bitdefender", "bitdefender s.r.l.": "Bitdefender",
+	"avast software s.r.o.": "Avast", "avg technologies usa, llc": "AVG", "avg technologies cz, s.r.o.": "AVG",
+	"gen digital inc.": "Gen Digital (Norton, Avast, AVG)", "nortonlifelock inc.": "Norton", "nortonlifelock inc": "Norton",
+	"symantec corporation": "Symantec",
+	"mcafee, llc":          "McAfee", "mcafee, inc.": "McAfee",
+	"sophos ltd": "Sophos", "sophos limited": "Sophos",
+	"trend micro, inc.": "Trend Micro", "trend micro inc.": "Trend Micro",
+	"malwarebytes inc": "Malwarebytes", "malwarebytes inc.": "Malwarebytes", "malwarebytes corporation": "Malwarebytes",
+	"f-secure corporation": "F-Secure", "withsecure oyj": "WithSecure",
+	"panda security s.l.": "Panda Security", "panda security s.l.u.": "Panda Security",
+	"g data cyberdefense ag": "G DATA", "g data software ag": "G DATA",
+	"emsisoft ltd": "Emsisoft", "emsisoft gmbh": "Emsisoft",
+	"crowdstrike, inc.": "CrowdStrike", "sentinelone inc.": "SentinelOne", "sentinel labs, inc.": "SentinelOne",
+	"webroot inc.": "Webroot", "webroot inc": "Webroot",
+	"avira operations gmbh & co. kg": "Avira", "avira operations gmbh": "Avira",
+	"check point software technologies ltd.": "Check Point", "palo alto networks": "Palo Alto Networks",
+	"palo alto networks, inc.": "Palo Alto Networks", "fortinet technologies (canada) ulc": "Fortinet", "fortinet inc": "Fortinet",
+	"comodo security solutions, inc.": "Comodo", "xcitium, inc.": "Xcitium",
+	"quick heal technologies limited": "Quick Heal", "k7 computing pvt ltd": "K7",
+	"bullguard ltd": "BullGuard", "vipre security group": "VIPRE",
+	"trellix, inc.": "Trellix", "musarubra us llc": "Trellix",
+	"cylance, inc.": "Cylance", "carbon black, inc.": "Carbon Black",
+	"beijing huorong network technology co., ltd.": "Huorong", "beijing qihu technology co., ltd.": "360",
+	"heimdal security a/s": "Heimdal", "acronis international gmbh": "Acronis",
+}
+
+// SecurityVendor is the security company (antivirus maker) that sig is a
+// valid signature of, by name ("" if none), going by the signer's exact
+// name (case and spacing aside). It's for telling people, so they can
+// judge a catch: ABA never trusts anything for it. (A certificate's name
+// is checked by whoever issued it, so an exact name is hard to get for
+// anyone but its company; a name that merely contains one isn't.)
+func SecurityVendor(sig provenance.Result) string {
+	if !sig.Valid || sig.Signer == "" {
+		return ""
+	}
+	return securityVendors[strings.Join(strings.Fields(strings.ToLower(sig.Signer)), " ")]
+}
+
 // Prelim is the instant verdict before the (slower) signature check, assuming
 // the binary is unsigned. Used to decide whether to freeze immediately.
 func (c *Classifier) Prelim(image string, pid uint32, bait Bait) Verdict {
@@ -205,7 +261,10 @@ func (c *Classifier) decide(image string, pid uint32, bait Bait, sig *provenance
 		}
 	}
 	for _, p := range builtinIgnore {
-		if Glob(c.Env.expand(p), image) && (sig == nil || (valid && osVendor(signer))) {
+		// (Matched by its admin-only path; then by Microsoft's signature,
+		// unless that couldn't be checked for reasons that say nothing about
+		// the file: a slow disk after an update, ABA too busy.)
+		if Glob(c.Env.expand(p), image) && (sig == nil || sig.NotItsDoing() || (valid && osVendor(signer))) {
 			return Verdict{Tier: config.TierInfo, Ignored: true, Builtin: true, Reasons: []string{"built-in: antivirus / search indexer"}}
 		}
 	}
@@ -215,6 +274,15 @@ func (c *Classifier) decide(image string, pid uint32, bait Bait, sig *provenance
 		return Verdict{Tier: config.TierWarn, Reasons: []string{"read by the kernel: usually a remote read over a network share (SMB)"}}
 	}
 
+	if sig != nil && sig.NotItsDoing() && bait.OwnerSigner != "" && contains(bait.OwnerExes, name) && c.installedAt(image, bait.OwnerDirs) {
+		// It may well be the genuine app reading its own decoy (right after
+		// you sign in, on a slow disk), but its signature couldn't be
+		// checked just then: not frozen for that, and the decoy is kept
+		// (it's retired only for an app ABA has checked). A padded fake is
+		// "too big", not slow: that isn't excused.
+		return Verdict{Tier: config.TierWarn, Reasons: []string{
+			name + " is where the genuine app installs and read that app's (decoy) data, but ABA couldn't check its signature just then: not frozen for that, and the decoy stays", sig.String()}}
+	}
 	if sig != nil && valid && bait.OwnerSigner != "" && contains(bait.OwnerExes, name) &&
 		strings.Contains(strings.ToLower(signer), strings.ToLower(bait.OwnerSigner)) && c.installedAt(image, bait.OwnerDirs) {
 		if bait.Unadopted {

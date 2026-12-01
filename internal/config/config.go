@@ -12,6 +12,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -63,6 +64,20 @@ const ActionLeftRunning Action = "left-running"
 // StarterBlocked starts the detail of a block-program action that cut off
 // what started a browser a stealer ran its code in, not the browser itself.
 const StarterBlocked = "what started it: "
+
+// InjectorFrozen starts the detail of a freeze action that froze the program
+// holding its hands in the browser you're using (the browser itself keeps
+// running).
+const InjectorFrozen = "the program that put its code in: "
+
+// InjectorStarters starts the part of that detail that names what started
+// a copy of the browser the code was put in through ("started by: ").
+const InjectorStarters = "started by: "
+
+// AlsoBlocked starts the detail of a block-program action that cut off other
+// programs besides the one the alert is about (the program that put its code
+// into the browser you're using, the others in a split-up sweep).
+const AlsoBlocked = "also: "
 
 func (a Action) Describe() string {
 	switch a {
@@ -270,12 +285,10 @@ type Config struct {
 // Version 5 added the miner trap, and setup started asking about it and the
 // clipboard bait: a re-run of setup asks installs from before once.
 // Version 6 added NetShield, which setup asks about the same way.
-// Version 7 added ransomware undo, which setup asks about the same way.
+// Version 7 added ransomware undo, which setup asked about the same way
+// until 2026-12-01; since then nothing asks (it's turned on in Settings ›
+// Undo or with `aba undo on`), and the version stays 7.
 const CurrentConfigVersion = 7
-
-// UndoAskedSince is the config version from which setup has asked about
-// ransomware undo.
-const UndoAskedSince = 7
 
 // NetShieldAskedSince is the config version from which setup has asked
 // about NetShield.
@@ -299,7 +312,7 @@ type Undo struct {
 	On         bool `json:"on,omitempty"`
 	EveryHours int  `json:"everyHours,omitempty"` // a copy every (UndoEvery)
 	KeepDays   int  `json:"keepDays,omitempty"`   // copies kept for (UndoKeep)
-	CapPercent int  `json:"capPercent,omitempty"` // shadow storage at most this % of the disk (UndoCap)
+	CapPercent int  `json:"capPercent,omitempty"` // ABA's copies at most this % of the disk, Windows (UndoCap)
 	// OnSince: when it was last turned on.
 	OnSince time.Time `json:"onSince,omitzero"`
 }
@@ -311,8 +324,14 @@ func (u Undo) Since() time.Time { return u.OnSince }
 var (
 	UndoEvery = []int{4, 2, 8, 24}
 	UndoKeep  = []int{3, 1, 7}
-	UndoCap   = []int{10, 5, 15, 20}
+	UndoCap   = []int{3, 2, 5}
 )
+
+// undoCapEarlier is the caps offered before 2026-12-01 (10 % was the
+// default; the owner found it far too much): no longer offered, but a
+// config that chose one keeps it. A config that chose none (0) has the
+// default, 3 %, from then on.
+var undoCapEarlier = []int{10, 15, 20}
 
 func pick(v int, choices []int) int {
 	for _, c := range choices {
@@ -331,8 +350,14 @@ func (u Undo) Keep() time.Duration {
 	return time.Duration(pick(u.KeepDays, UndoKeep)) * 24 * time.Hour
 }
 
-// Cap is the most of a disk the copies may take, in percent.
-func (u Undo) Cap() int { return pick(u.CapPercent, UndoCap) }
+// Cap is the most of a disk ABA's copies may take, in percent (Windows: a
+// Mac has no cap of ABA's, macOS thins its snapshots itself).
+func (u Undo) Cap() int {
+	if slices.Contains(undoCapEarlier, u.CapPercent) {
+		return u.CapPercent
+	}
+	return pick(u.CapPercent, UndoCap)
+}
 
 // MaxAllow is the most sites NetShield's allowlist holds.
 const MaxAllow = 500
@@ -524,6 +549,13 @@ func (a Action) Verb() string {
 func (a Action) Done(detail string) string {
 	switch a {
 	case ActionFreeze:
+		if rest, ok := strings.CutPrefix(detail, InjectorFrozen); ok {
+			names, more, _ := strings.Cut(rest, "; ")
+			if more != "" {
+				return "Froze the program that put its code in: " + names + " (" + more + ")"
+			}
+			return "Froze the program that put its code in: " + names
+		}
 		if i := strings.Index(detail, " frozen: "); i >= 0 {
 			return "Froze " + detail[i+len(" frozen: "):] // what exactly, in the engine's words
 		}
@@ -543,6 +575,16 @@ func (a Action) Done(detail string) string {
 				names = append(names, p)
 			}
 			return "Cut the internet of what started it (" + strings.Join(names, ", ") + ")"
+		}
+		if rest, ok := strings.CutPrefix(detail, AlsoBlocked); ok {
+			var names []string
+			for _, p := range strings.Split(rest, ", ") {
+				if i := strings.LastIndexAny(p, `\/`); i >= 0 {
+					p = p[i+1:]
+				}
+				names = append(names, p)
+			}
+			return "Also cut the internet of " + strings.Join(names, ", ")
 		}
 		return "Cut its internet"
 	case ActionKill:
