@@ -102,9 +102,15 @@ func TestRecorderFileRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "activity.json")
 	seeded := 0
+	// The seeded alert is from earlier today: a minute ago, unless that was
+	// yesterday (the test running just after midnight).
+	at := time.Now().Add(-time.Minute)
+	if DayOf(at) != DayOf(time.Now()) {
+		at = time.Now()
+	}
 	r := Open(p, func() []*alerts.Alert {
 		seeded++
-		return []*alerts.Alert{{Time: time.Now().Add(-time.Minute), Status: "open", Baits: []alerts.BaitHit{{ID: "a"}}}}
+		return []*alerts.Alert{{Time: at, Status: "open", Baits: []alerts.BaitHit{{ID: "a"}}}}
 	}, time.Now(), nil)
 	r.Touch(time.Now(), true)
 	r.Touch(time.Now(), false)
