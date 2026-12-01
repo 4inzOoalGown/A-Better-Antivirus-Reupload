@@ -71,7 +71,7 @@ delete fixtures['alert-frozen-nothing-sent']; delete fixtures['alert-frozen-sent
   h.counts.total--; h.counts.caught--; h.counts.frozen--;
 }
 let bridge = fs.readFileSync(path.join(HERE, 'mock-bridge.js'), 'utf8');
-const catchLine = "catchNow(name = 'frozen-sent') { const a = clone(F['alert-' + name]); alerts[a.id] = a;";
+const catchLine = "const a = clone(F['alert-' + name]); alerts[a.id] = a;";
 if (!bridge.includes(catchLine)) throw new Error('mock-bridge.js: catchNow changed; update site-demo.mjs');
 bridge = bridge.replace(catchLine, catchLine + " if (F.__demoRow && !history.items.some(x => x.id === a.id)) { history.items.unshift(clone(F.__demoRow)); for (const k of ['total', 'caught', 'frozen']) history.counts[k]++; }");
 // The mock's bait contents carry a test string for the markup checks; visitors see a plain fake list.
@@ -114,7 +114,10 @@ const DEMO_EXTRA = `
   };
 })();
 `;
-const minBridge = (await esbuild.transform('window.__FIXTURES = ' + JSON.stringify(fixtures) + ';\n' + bridge + DEMO_EXTRA, { loader: 'js', minify: true, target: 'es2022' })).code;
+// The fixtures pin the app tests to v0.10.2 (and an update to v0.10.3); visitors see the current release.
+const SITE_VERSION = 'v0.11.0', SITE_NEXT = 'v0.11.1';
+const fixturesJSON = JSON.stringify(fixtures).replaceAll('"v0.10.2"', JSON.stringify(SITE_VERSION)).replaceAll('"v0.10.3"', JSON.stringify(SITE_NEXT));
+const minBridge = (await esbuild.transform('window.__FIXTURES = ' + fixturesJSON + ';\n' + bridge + DEMO_EXTRA, { loader: 'js', minify: true, target: 'es2022' })).code;
 // The fixtures' placeholder webhook is never written out whole (see
 // internal/config/avfp_test.go: antivirus engines take a whole Discord
 // webhook address for a stealer): inside the strings, \x68 is the same h.
