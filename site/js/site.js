@@ -178,10 +178,10 @@
     if (!stage) return;
     const holder = $('[data-demo-frame]', stage), run = $('[data-demo-run]', stage), label = $('[data-demo-label]', stage);
     const say = $('[data-demo-say]', stage), note = $('[data-demo-note]', stage);
-    const W = 1440;
+    const FW = 1440; // the app's width in the frame
     let frame = null, ready = null, visible = false, state = 'idle', timer = 0;
 
-    const scale = () => holder.clientWidth / W;
+    const scale = () => holder.clientWidth / FW;
     const fit = () => { if (frame) frame.style.transform = `scale(${scale()})`; };
     const win = () => frame && frame.contentWindow;
     const aba = () => { try { return win() && win().__aba; } catch { return null; } };
