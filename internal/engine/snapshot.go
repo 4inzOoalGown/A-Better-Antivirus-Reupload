@@ -22,7 +22,6 @@ package engine
 // program or started by a program that is itself suspect (see snapshotReader).
 
 import (
-	"os"
 	"runtime"
 	"strings"
 	"time"
@@ -131,12 +130,30 @@ func (e *Engine) snapshotCopy(baitID, path string, at time.Time) string {
 // baits.MaxSnapshotFolders). running: a snapshot folder was made around the read, so the copy
 // may yet come.
 //
-// It never follows a link: each folder on the way is looked at by itself
-// (os.Lstat) and must be a plain folder, and the files are opened only for
-// their attributes, without following a reparse point (see fileFacts).
-// TODO: move these looks to internal/safefile once #84 lands.
+// Everything is looked at for its attributes only, the safe way (on
+// Windows package safefile: a local drive, no link in a file's or a
+// folder's own place, links on the way only to other local folders, never
+// waiting on an oplock), each look bounded by deadline (or a moment, if
+// that's passed): a folder that never answers can't hold up the verdict.
 func (e *Engine) matchSnapshot(s baits.Spec, u config.UserInfo, path string, at, deadline time.Time) (copyPath string, running bool) {
-	bait, ok := fileFacts(path)
+	within := func() time.Duration { return max(time.Until(deadline), 300*time.Millisecond) }
+	facts := func(p string) (fileInfo, bool) {
+		type res struct {
+			fi fileInfo
+			ok bool
+		}
+		r, done := withinValue(within(), func() res { fi, ok := fileFacts(p); return res{fi, ok} })
+		return r.fi, done && r.ok
+	}
+	folder := func(p string) (time.Time, bool) {
+		type res struct {
+			t  time.Time
+			ok bool
+		}
+		r, done := withinValue(within(), func() res { t, ok := dirBorn(p); return res{t, ok} })
+		return r.t, done && r.ok
+	}
+	bait, ok := facts(path)
 	if !ok {
 		return "", false
 	}
@@ -144,18 +161,18 @@ func (e *Engine) matchSnapshot(s baits.Spec, u config.UserInfo, path string, at,
 		if i > 0 && !time.Now().Before(deadline) {
 			return "", false
 		}
-		vi, err := os.Lstat(c.Version)
-		if err != nil || !baits.PlainDir(vi) {
+		b, ok := folder(c.Version)
+		if !ok {
 			continue
 		}
-		if b := born(vi); b.IsZero() || at.Sub(b) > snapshotRun || b.Sub(at) > snapshotFresh {
+		if b.IsZero() || at.Sub(b) > snapshotRun || b.Sub(at) > snapshotFresh {
 			continue // an older snapshot (or a folder from the future)
 		}
 		running = true
-		if fi, err := os.Lstat(c.Folder); err != nil || !baits.PlainDir(fi) {
+		if _, ok := folder(c.Folder); !ok {
 			continue
 		}
-		cp, ok := fileFacts(c.Path)
+		cp, ok := facts(c.Path)
 		if !ok || cp.size != bait.size || cp.id == bait.id {
 			continue
 		}

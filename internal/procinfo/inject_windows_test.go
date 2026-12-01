@@ -174,3 +174,39 @@ func TestSideLoadedFindsTheDLLNextToTheProgram(t *testing.T) {
 		}
 	}
 }
+
+// A process mapped in countless pieces can't make the walk through its
+// memory run on before the alert: it stops, and says so.
+func TestInjectedCodeWalkIsBounded(t *testing.T) {
+	var bases []uintptr
+	for i := 0; i < 200000; i++ {
+		b, err := windows.VirtualAlloc(0, 64<<10, windows.MEM_RESERVE, windows.PAGE_NOACCESS)
+		if err != nil {
+			break
+		}
+		bases = append(bases, b)
+	}
+	defer func() {
+		for _, b := range bases {
+			windows.VirtualFree(b, 0, windows.MEM_RELEASE)
+		}
+	}()
+	old := injectWalkFor
+	injectWalkFor = 10 * time.Millisecond
+	defer func() { injectWalkFor = old }()
+	start := time.Now()
+	detail, found := InjectedCode(uint32(os.Getpid()))
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("the walk took %v", d)
+	}
+	// (Running out of time is a note, not evidence (a busy PC), unless the
+	// walk was past injectManyRegions pieces by then.)
+	if found && !strings.Contains(detail, "so many pieces") {
+		t.Fatalf("found %q", detail)
+	}
+	if detail == "" {
+		t.Log("(the walk finished within the bound: the flood was quick to walk)")
+	} else if !strings.Contains(detail, "ran out of time") {
+		t.Fatalf("detail %q", detail)
+	}
+}

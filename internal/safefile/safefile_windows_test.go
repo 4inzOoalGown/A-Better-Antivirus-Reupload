@@ -213,6 +213,45 @@ func TestLookHeldFile(t *testing.T) {
 	}
 }
 
+// OpenRead (the autopsy's reads of the program's files): a held file or a
+// path through a link is refused at once; a plain one reads.
+func TestOpenRead(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "prog.exe")
+	write(t, p, "MZ program")
+	f, err := OpenRead(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := make([]byte, 64)
+	n, _ := f.Read(b)
+	f.Close()
+	if string(b[:n]) != "MZ program" {
+		t.Fatalf("read %q", b[:n])
+	}
+	h := oplock(t, p)
+	defer windows.CloseHandle(h)
+	start := time.Now()
+	if f, err := OpenRead(p); err == nil {
+		f.Close()
+		t.Fatal("a held file was opened")
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("waited %v", d)
+	}
+	real := filepath.Join(dir, "real")
+	os.Mkdir(real, 0o755)
+	write(t, filepath.Join(real, "x.exe"), "MZ")
+	j := filepath.Join(dir, "j")
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", j, real).CombinedOutput(); err != nil {
+		t.Fatalf("mklink: %v %s", err, out)
+	}
+	if f, err := OpenRead(filepath.Join(j, "x.exe")); err == nil {
+		f.Close()
+		t.Fatal("opened through a junction")
+	}
+}
+
 // A WOF-compressed file (compact /exe, CompactOS) is a reparse point that
 // isn't a link: its contents come through the filter, so the fingerprint is
 // the file's own and its signature checks out. A link is still refused.
@@ -228,9 +267,8 @@ func TestLookWOFCompressed(t *testing.T) {
 		if out, err := exec.Command("compact", "/c", "/exe:xpress4k", p).CombinedOutput(); err != nil {
 			t.Fatalf("compact: %v %s", err, out)
 		}
-		if _, _, _, _, filtered := openF(p); !filtered {
-			t.Skipf("%s isn't a WOF reparse point after compact (this Windows didn't compress it)", p)
-		}
+		_, _, _, _, filtered := openF(p)
+		t.Logf("%s compacted: a WOF reparse point = %v (newer Windows compress without one)", filepath.Base(p), filtered)
 		sum := sha256.Sum256(b)
 		f := Look(p, Options{MaxHash: 64 << 20})
 		if f.Skip != "" || f.SHA256 != hex.EncodeToString(sum[:]) || f.Signature == nil || !f.Signature.Valid {
@@ -257,5 +295,105 @@ func TestLinkTag(t *testing.T) {
 		if linkTag(tag) != want {
 			t.Errorf("linkTag(%#x) = %v", tag, !want)
 		}
+	}
+}
+
+// A file rewritten in place, the same size, its change time put back (its
+// owner can do that): its Stamp still differs, by its USN.
+func TestStampSeesARewrite(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "app.exe")
+	write(t, p, "MZ first")
+	before, skip := Stat(p)
+	if skip != "" {
+		t.Fatal(skip)
+	}
+	if before.USN == 0 {
+		t.Skip("this drive keeps no change journal: nothing is kept for its files (Stamp.Key is empty)")
+	}
+	if before.Key() == "" {
+		t.Fatal("no key with a USN")
+	}
+	h, err := windows.CreateFile(windows.StringToUTF16Ptr(p), windows.GENERIC_WRITE|windows.FILE_WRITE_ATTRIBUTES, 7, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n uint32
+	if err := windows.WriteFile(h, []byte("MZ other"), &n, nil); err != nil {
+		t.Fatal(err)
+	}
+	windows.FlushFileBuffers(h)
+	b := struct {
+		Creation, LastAccess, LastWrite, Change int64
+		Attributes                              uint32
+		_                                       uint32
+	}{Change: before.Changed, LastWrite: before.Changed}
+	err = windows.SetFileInformationByHandle(h, windows.FileBasicInfo, (*byte)(unsafe.Pointer(&b)), uint32(unsafe.Sizeof(b)))
+	windows.CloseHandle(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, _ := Stat(p)
+	t.Logf("before %+v\nafter  %+v", before, after)
+	if after.Changed != before.Changed {
+		t.Logf("(this Windows didn't let the change time be put back)")
+	}
+	if after.Size != before.Size || after.ID != before.ID {
+		t.Fatalf("not the same file and size: %+v %+v", before, after)
+	}
+	if after.Key() == before.Key() {
+		t.Fatal("a rewritten file has the same key")
+	}
+	if f := Look(p, Options{MaxHash: 1 << 20}); f.Stamp() != after {
+		t.Errorf("Look's stamp %+v, Stat's %+v", f.Stamp(), after)
+	}
+}
+
+// A bait's identity through a profile folder moved by a junction (and a
+// junction inside that), never through a link in the bait's own place or
+// one to another computer.
+func TestBaitIDThroughLocalLinks(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real", "inner")
+	os.MkdirAll(real, 0o755)
+	bait := filepath.Join(real, "Login Data")
+	write(t, bait, "bait")
+	want, ok := ID(bait)
+	if !ok {
+		t.Fatal("no ID for the bait itself")
+	}
+	mk := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("cmd", append([]string{"/c", "mklink"}, args...)...).CombinedOutput(); err != nil {
+			t.Skipf("mklink %v: %v %s", args, err, out)
+		}
+	}
+	prof := filepath.Join(dir, "Profile")
+	mk("/J", prof, filepath.Join(dir, "real"))
+	nested := filepath.Join(dir, "real", "nested")
+	mk("/J", nested, real)
+	for _, p := range []string{filepath.Join(prof, "inner", "Login Data"), filepath.Join(prof, "nested", "Login Data")} {
+		if id, ok := BaitID(p); !ok || id != want {
+			t.Errorf("BaitID(%s) = %q %v, want %q", p, id, ok, want)
+		}
+		if _, ok := ID(p); ok {
+			t.Errorf("ID(%s) went through a link", p)
+		}
+	}
+	rel := filepath.Join(dir, "rel")
+	mk("/D", rel, `real\inner`) // a relative symbolic link
+	if id, ok := BaitID(filepath.Join(rel, "Login Data")); !ok || id != want {
+		t.Errorf("through a relative symbolic link: %q %v", id, ok)
+	}
+	// The bait itself a link: no identity.
+	ln := filepath.Join(dir, "ln")
+	mk(ln, bait)
+	if _, ok := BaitID(ln); ok {
+		t.Error("a link in the bait's place gave an identity")
+	}
+	// A folder link to another computer: refused before any connection.
+	unc := filepath.Join(dir, "unc")
+	mk("/D", unc, `\\127.0.0.1\C$\Windows`)
+	if _, ok := BaitID(filepath.Join(unc, "win.ini")); ok {
+		t.Error("an identity through a link to another computer")
 	}
 }

@@ -26,9 +26,11 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/detect"
 	"github.com/vulnix0x4/a-better-antivirus/internal/evtlog"
 	"github.com/vulnix0x4/a-better-antivirus/internal/instant"
+	"github.com/vulnix0x4/a-better-antivirus/internal/netguard"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/recorder"
+	"github.com/vulnix0x4/a-better-antivirus/internal/safefile"
 	"github.com/vulnix0x4/a-better-antivirus/internal/svcctl"
 	"github.com/vulnix0x4/a-better-antivirus/internal/winsec"
 )
@@ -240,6 +242,11 @@ func (s *server) resolve(oa *detect.Access) bool { return s.lateAlias(oa) }
 // startWatching starts listening to the Security log for bait accesses and
 // hands them to the service's workers. (The oplock guards are armed by guard.)
 func (s *server) startWatching(ctx context.Context) {
+	// ABA's own name for the firewall, learnt now, not when cutting the
+	// network (see netguard.PrepareSelf).
+	if err := netguard.PrepareSelf(s.selfExe); err != nil {
+		s.log.Printf("ABA's own firewall name (for its alerts to get out of an isolated PC): %v (asked again when isolating)", err)
+	}
 	events := make(chan string, 1024)
 	go s.subscribeLoop(ctx, events)
 	go func() {
@@ -485,7 +492,13 @@ func (s *server) indexBaitFiles(st *config.State) {
 				continue
 			}
 			live[strings.ToLower(f.Path)] = true
-			if id, ok := paths.FileID(f.Path); ok {
+			// (Its identity through no link; else through links to other
+			// local folders on the way (a profile moved by a junction), and
+			// then only if the file there is the one ABA wrote, as far as its
+			// size and backdated time say: a folder linked to one holding a
+			// hard link to something else mustn't make that a bait. Never
+			// through a link in the bait's own place.)
+			if id, ok := baitFileID(f); ok {
 				ids[id] = f.Path
 			}
 		}
@@ -506,11 +519,26 @@ func (s *server) indexBaitFiles(st *config.State) {
 	s.mu.Unlock()
 }
 
+// baitFileID is the identity of the bait file f (see indexBaitFiles).
+func baitFileID(f config.BaitFile) (string, bool) {
+	if id, ok := safefile.ID(f.Path); ok {
+		return id, true
+	}
+	a, ok := safefile.FileAttrs(f.Path)
+	if !ok || a.Size != f.Size || f.ModTime.IsZero() || a.Written.Unix() != f.ModTime.Unix() {
+		return "", false
+	}
+	return a.ID, true
+}
+
 // formerCopies are where the files that were bait path before went (see
 // indexBaitFiles): every identity on record for path that isn't the file
 // there now.
 func (s *server) formerCopies(path string) []formerCopy {
-	cur, _ := paths.FileID(path)
+	cur, ok := safefile.ID(path) // (see indexBaitFiles)
+	if !ok {
+		cur, _ = safefile.BaitID(path)
+	}
 	s.mu.Lock()
 	var ids []string
 	for id, p := range s.baitIDs {
@@ -552,9 +580,16 @@ func (s *server) baitFor(path string) (bait string, gone bool) {
 	if n == 0 || len(path) < 3 {
 		return "", false
 	}
-	id, ok := paths.FileID(path)
-	if !ok {
+	// (The path is whatever the opener named: its identity is asked the
+	// safe way, through no link and nothing on another computer, and not
+	// for long: this runs on the event loop.)
+	st, skip := statWithin(path, baitStatWait)
+	id := st.ID
+	switch {
+	case skip == safefile.SkipGone:
 		return "", true
+	case skip != "":
+		return "", false // (reached through a link, held, not local, too slow: not taken for a bait)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -782,3 +817,29 @@ func detach(cmd *exec.Cmd) {
 
 // watchHealth: detectionHealth already said whether the baits are watched.
 func (s *server) watchHealth(add func(name string, ok bool, detail string)) {}
+
+// isolate cuts the PC off (netguard.Isolate), saying so when ABA's own
+// alerts couldn't be let out.
+func (s *server) isolate() error {
+	err := netguard.Isolate(s.selfExe)
+	if e := netguard.SelfPermitted(); err == nil && e != nil {
+		s.log.Printf("isolated, but without ABA's own exception (%v): its phone alerts can't get out until the network is back", e)
+	}
+	return err
+}
+
+// baitPathID is the identity of the bait at path: through no link, else
+// the one indexBaitFiles recorded for it (checked against what ABA wrote).
+func (s *server) baitPathID(path string) (string, bool) {
+	if id, ok := safefile.ID(path); ok {
+		return id, true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, p := range s.baitIDs {
+		if strings.EqualFold(p, path) {
+			return id, true
+		}
+	}
+	return "", false
+}

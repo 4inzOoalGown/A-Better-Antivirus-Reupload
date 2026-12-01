@@ -128,12 +128,25 @@ func (h *Hosted) Line(show func(string) string) string {
 		l += ", through " + Visible(h.Via)
 	}
 	if n := h.Note(); n != "" {
-		return l + " (" + n + ")"
+		return l + " (" + n + ")" + h.aside()
 	}
 	if w := SignatureWord(h.Signature); w != "" {
 		l += " (" + w + ")"
 	}
-	return l
+	return l + h.aside()
+}
+
+func (h *Hosted) aside() string {
+	if h.LinkedBefore == "" {
+		return ""
+	}
+	return ". " + LinkedBeforeWord(Visible(h.LinkedBefore))
+}
+
+// LinkedBeforeWord says that dir, a folder Windows searches first, is a
+// link ABA didn't follow.
+func LinkedBeforeWord(dir string) string {
+	return "Windows looks in " + dir + " first, a link ABA didn't follow: the DLL it ran may be one there instead"
 }
 
 // Short is h in a few words for a phone alert: the file's name, never its

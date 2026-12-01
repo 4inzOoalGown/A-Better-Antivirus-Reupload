@@ -23,6 +23,7 @@ func TestCommand(t *testing.T) {
 		{"kill", id, "", []string{"kill", "--json", "--yes", "--", id}},
 		{"resume", id, "", []string{"resume", "--json", "--yes", "--", id}},
 		{"trust", id, "", []string{"trust", "--json", "--yes", "--", id}},
+		{"trust", id, "once", []string{"trust", "--once", "--json", "--yes", "--", id}},
 		{"release", "", "", []string{"release", "--json", "--yes"}},
 		{"release", id, "", []string{"release", "--json", "--yes", "--", id}},
 		{"instant", "", "off", []string{"instant", "off", "--json", "--yes"}},

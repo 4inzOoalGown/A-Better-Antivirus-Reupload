@@ -69,6 +69,10 @@ type Target struct {
 	// could): a COM registration naming a folder of the person's own
 	// settings that ABA can't work out.
 	Skip string
+	// LinkedBefore is a PATH folder searched before the one the file was
+	// found in that's a link ABA didn't follow: Windows may have run a
+	// file of that name from there instead.
+	LinkedBefore string
 }
 
 // Env is what Find needs to know about the machine and the process.
@@ -542,11 +546,12 @@ type place struct {
 	path            string
 	remote, missing bool
 	skip            string // why the search stopped there (a link in the way)
+	linkedBefore    string // see Target.LinkedBefore
 }
 
 // at puts t's file at pl.
 func (t *Target) at(pl place) {
-	t.Path, t.Remote, t.Missing = pl.path, pl.remote, pl.missing
+	t.Path, t.Remote, t.Missing, t.LinkedBefore = pl.path, pl.remote, pl.missing, pl.linkedBefore
 	if pl.skip != "" {
 		t.Skip = pl.skip
 	}
@@ -591,6 +596,8 @@ func library(name string, env Env) place {
 			continue
 		}
 		switch found, skip := env.IsFile(p); {
+		case found && pathSkip.skip != "":
+			return place{path: p, linkedBefore: dirOf(pathSkip.path)}
 		case found:
 			return place{path: p}
 		case skip != "" && i >= first:
@@ -771,6 +778,13 @@ func join(dir, name string) string {
 func baseName(p string) string {
 	if i := strings.LastIndexAny(p, `\/`); i >= 0 {
 		return p[i+1:]
+	}
+	return p
+}
+
+func dirOf(p string) string {
+	if i := strings.LastIndexAny(p, `\/`); i >= 0 {
+		return p[:i]
 	}
 	return p
 }

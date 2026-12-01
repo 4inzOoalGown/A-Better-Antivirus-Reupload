@@ -66,7 +66,7 @@ func TestVerifyHandleByName(t *testing.T) {
 		}
 		b, _ := os.ReadFile(decoy)
 		write(t, p, string(b))
-		r := provenance.VerifyHandle(p, h)
+		r := provenance.VerifyHandle(p, h, 1<<20)
 		windows.CloseHandle(h)
 		byName := r.Valid
 		t.Logf("%s: checked through the handle, the result is the %s (valid=%v signer=%q err=%q)", ext,
