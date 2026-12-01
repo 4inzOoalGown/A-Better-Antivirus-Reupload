@@ -80,6 +80,8 @@ func init() {
 		// copy, pack
 		"cp", "mv", "dd", "install", "ditto", "rsync", "tar", "bsdtar", "cpio", "pax", "zip", "unzip", "7z", "7zz", "gzip", "bzip2",
 		"xz", "zstd", "aa", "hdiutil", "rclone",
+		// remove: how a shell or a script deletes a file (see rules_linux.go)
+		"rm", "unlink", "rmdir", "srm", "trash",
 		// send
 		"curl", "wget", "nc", "ncat", "socat", "scp", "sftp", "ssh", "ftp", "telnet",
 		// start something else
