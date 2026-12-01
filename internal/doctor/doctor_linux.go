@@ -161,5 +161,5 @@ func recentFolder(u config.UserInfo) string { return u.LocalAppData }
 // Control does.
 func checkAppControl(running bool, add func(l Level, name, detail, fix string)) {}
 
-// waitingFix: no bait waits here (only macOS refuses folders: baits.Refused).
-func waitingFix() string { return "" }
+// waitingWhy: no bait waits here (only macOS refuses folders: baits.Refused).
+func waitingWhy() (why, fix string) { return "", "" }

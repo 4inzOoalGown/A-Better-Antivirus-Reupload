@@ -12,7 +12,7 @@ func TestRemovedWords(t *testing.T) {
 		t.Errorf("all removed: %q", got)
 	}
 	got := removedWords(16, []string{"Exodus wallet (remove /Users/x/Library/Application Support/Exodus/exodus.wallet/seed.seco: operation not permitted)"}, true)
-	for _, w := range []string{"16 removed", "1 couldn't be deleted", "Exodus wallet", "seed.seco", "macOS didn't let ABA delete them", "Finder"} {
+	for _, w := range []string{"16 removed", "left behind", "Exodus wallet", "seed.seco", "macOS didn't let ABA delete these files", "Finder"} {
 		if !strings.Contains(got, w) {
 			t.Errorf("%q: no %q", got, w)
 		}

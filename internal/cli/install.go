@@ -269,7 +269,7 @@ func doneCard(first bool) string {
 // waitingLine says how many baits wait for Full Disk Access (baits.Wait).
 func waitingLine(st *config.State) string {
 	if names := baits.WaitingNames(st); len(names) > 0 {
-		return ui.Fainter.Render(fmt.Sprintf("  ·  %d more once ABA has Full Disk Access (%s)", len(names), strings.Join(names, ", ")))
+		return ui.Fainter.Render(fmt.Sprintf("  ·  %d more waiting (aba doctor)", len(names)))
 	}
 	return ""
 }

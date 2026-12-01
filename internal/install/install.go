@@ -770,6 +770,13 @@ func syncBaitsIn(st *config.State, cfg *config.Config, sec *config.Secrets) plan
 						notes = append(notes, fmt.Sprintf("%s stays in the other account's folders for now (%v)", bs.Name, err))
 						continue
 					}
+					if baits.Refused(err) {
+						// macOS's privacy protection (see baits.Refused): not
+						// a reason to fail setup. It stays on record, and the
+						// next change to the baits tries again.
+						notes = append(notes, fmt.Sprintf("macOS didn't let setup take away %s yet (%v): it stays for now", bs.Name, err))
+						continue
+					}
 					errs = append(errs, fmt.Sprintf("couldn't take away bait %s (%v); it stays in place for now, try again in a moment", id, err))
 					continue
 				}
@@ -1105,9 +1112,9 @@ func removedWords(n int, left []string, refused bool) string {
 	if len(left) == 0 {
 		return out
 	}
-	out += fmt.Sprintf("; %d couldn't be deleted completely and are fake data you can delete yourself: %s", len(left), strings.Join(left, "; "))
+	out += fmt.Sprintf("; left behind (fake data, safe to delete yourself): %s", strings.Join(left, "; "))
 	if refused {
-		out += ". macOS didn't let ABA delete them (they're in folders its privacy protection keeps apps out of): delete them in Finder"
+		out += ". macOS didn't let ABA delete these files: delete them in Finder"
 	}
 	return out
 }
