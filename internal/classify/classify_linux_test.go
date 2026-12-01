@@ -308,3 +308,46 @@ func TestLinuxScriptHosts(t *testing.T) {
 		t.Error("nautilus isn't a script host")
 	}
 }
+
+// rm is how a shell deletes a file: a tool, like cp and mv, so that a script
+// deleting one bait is put back and told, not stopped with everything that
+// started it (the engine's "a script host removing one" rule). On a CI
+// runner, that's the runner itself: an unsigned program in its home folder.
+func TestLinuxRemovalToolsAreTools(t *testing.T) {
+	for _, n := range []string{"/usr/bin/rm", "/bin/rm", "/usr/bin/unlink", "/usr/bin/rmdir", "/usr/bin/shred", "/usr/bin/trash-put",
+		// Ubuntu 26.04: GNU's rm, mv and cp under names of their own, the Rust coreutils' cat.
+		"/usr/bin/gnurm", "/usr/bin/gnumv", "/usr/bin/gnucp", "/usr/lib/cargo/bin/coreutils/cat"} {
+		if !ScriptHost(n) {
+			t.Errorf("%s should count as a script host (a tool)", n)
+		}
+	}
+	procs := session()
+	for pid, p := range map[uint32]proc{
+		40: {parent: 1, image: "/home/runner/actions-runner/cached/bin/Runner.Listener", args: []string{"Runner.Listener", "run"}},
+		41: {parent: 40, image: "/home/runner/actions-runner/cached/bin/Runner.Worker", args: []string{"Runner.Worker", "spawnclient", "117", "120"}},
+		42: {parent: 41, image: "/usr/bin/bash", args: []string{"bash", "--noprofile", "--norc", "-eo", "pipefail", "/home/runner/work/_temp/x.sh"}},
+		43: {parent: 42, image: "/usr/bin/bash", args: []string{"bash", "scripts/e2e-linux.sh"}, cwd: "/home/runner/work/aba/aba"},
+		44: {parent: 43, image: "/usr/bin/gnurm", args: []string{"rm", "-f", "/home/runner/accounts and passwords.txt"}, cwd: "/home/runner/work/aba/aba"},
+		50: {parent: 20, image: "/usr/bin/rm", args: []string{"rm", "x"}, tty: 34819},
+		51: {parent: 20, image: "/usr/bin/gnucp", args: []string{"cp", "x", "/tmp"}, tty: 34819},
+		52: {parent: 1, image: "/usr/bin/gnucp", args: []string{"cp", "x", "/tmp"}},
+	} {
+		procs[pid] = p
+	}
+	world(t, procs)
+	// Still judged by what started it (for a read it would be stopped)...
+	if v, _ := verdict(44, "/usr/bin/gnurm"); v.Tier != config.TierCritical || !strings.HasPrefix(v.Reasons[0], "rm was started by") {
+		t.Errorf("rm run by a script from the home folder: %s %v", v.Tier, v.Reasons)
+	}
+	// ...and typed at a terminal, like cat: fine if you typed it.
+	if v, sweeps := verdict(50, "/usr/bin/rm"); v.Tier != config.TierWarn || !sweeps || !strings.Contains(v.Reasons[0], "run from a terminal") {
+		t.Errorf("rm typed at a terminal: %s sweeps=%v %v", v.Tier, sweeps, v.Reasons)
+	}
+	// GNU's cp on Ubuntu 26.04 is cp, not a program in its own right.
+	if v, sweeps := verdict(51, "/usr/bin/gnucp"); v.Tier != config.TierWarn || !sweeps || !strings.Contains(v.Reasons[0], "run from a terminal") {
+		t.Errorf("gnucp typed at a terminal: %s sweeps=%v %v", v.Tier, sweeps, v.Reasons)
+	}
+	if v, _ := verdict(52, "/usr/bin/gnucp"); v.Tier != config.TierWarn || !strings.Contains(v.Reasons[0], "started in the background") {
+		t.Errorf("gnucp started in the background: %s %v", v.Tier, v.Reasons)
+	}
+}
