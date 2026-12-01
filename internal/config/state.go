@@ -15,20 +15,24 @@ import (
 // State is runtime state owned by the service, also updated by the elevated
 // CLI (release/kill/resume). Always modify it through UpdateState.
 type State struct {
-	Baits            map[string]*BaitState `json:"baits"`
-	AuditOriginal    *uint32               `json:"auditOriginal,omitempty"` // File System audit flags before install
-	Bookmark         string                `json:"bookmark,omitempty"`      // event log position
-	Isolation        *Isolation            `json:"isolation,omitempty"`
-	Blocked          []BlockedProgram      `json:"blocked,omitempty"`
-	Frozen           []FrozenProcess       `json:"frozen,omitempty"`
-	DisabledAdapters []string              `json:"disabledAdapters,omitempty"`
-	DialCache        map[string][]string   `json:"dialCache,omitempty"` // host -> IPs, for alerts while isolated
-	Heartbeat        time.Time             `json:"heartbeat"`
-	ServiceVersion   string                `json:"serviceVersion,omitempty"`
-	Health           []HealthItem          `json:"health,omitempty"`
-	Persona          map[string]string     `json:"persona,omitempty"` // fake identity shared by all baits
-	Update           *UpdateStatus         `json:"update,omitempty"`
-	LearningNotice   time.Time             `json:"learningNotice,omitempty"` // LearningUntil we already announced the end of
+	Baits         map[string]*BaitState `json:"baits"`
+	AuditOriginal *uint32               `json:"auditOriginal,omitempty"` // File System audit flags before install
+	Bookmark      string                `json:"bookmark,omitempty"`      // event log position
+	Isolation     *Isolation            `json:"isolation,omitempty"`
+	Blocked       []BlockedProgram      `json:"blocked,omitempty"`
+	Frozen        []FrozenProcess       `json:"frozen,omitempty"`
+	// Pending: processes frozen while ABA still decides about them (a long
+	// signature check), no alert yet. A service that stops meanwhile lets
+	// them go when it starts again (no verdict, nothing to hold them for).
+	Pending          []FrozenProcess     `json:"pending,omitempty"`
+	DisabledAdapters []string            `json:"disabledAdapters,omitempty"`
+	DialCache        map[string][]string `json:"dialCache,omitempty"` // host -> IPs, for alerts while isolated
+	Heartbeat        time.Time           `json:"heartbeat"`
+	ServiceVersion   string              `json:"serviceVersion,omitempty"`
+	Health           []HealthItem        `json:"health,omitempty"`
+	Persona          map[string]string   `json:"persona,omitempty"` // fake identity shared by all baits
+	Update           *UpdateStatus       `json:"update,omitempty"`
+	LearningNotice   time.Time           `json:"learningNotice,omitempty"` // LearningUntil we already announced the end of
 	// RecorderDirs are the folders ABA put a flight recorder audit rule on
 	// (Windows only), so that it can take them off again whatever happens to
 	// the list of stores.

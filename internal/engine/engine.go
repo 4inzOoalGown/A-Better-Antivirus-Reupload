@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
@@ -76,7 +77,8 @@ type Ops interface {
 	// says what couldn't be told for reasons the program had no hand in (a
 	// slow check, ABA too busy, a list it couldn't finish): that's only
 	// said, never held against it.
-	SideLoaded(pid uint32, image string) (dll, why, unsure string)
+	// d bounds checking the DLLs (see sideLoadLong).
+	SideLoaded(pid uint32, image string, d time.Duration) (dll, why, unsure string)
 	// Modules lists the files mapped into pid as its program and DLLs, as
 	// the system names them (nil where it doesn't say); complete is false
 	// when the list couldn't be finished (procinfo.Modules).
@@ -145,6 +147,8 @@ type Engine struct {
 	// activity keeps the counts (the app's 30-day chart).
 	Touched   func(at time.Time, quiet bool)
 	touchSeen map[string]bool // (touchCount; under mu)
+
+	longHolds atomic.Int32 // long checks while held frozen (longHold)
 
 	mu          sync.Mutex
 	cfg         *config.Config
@@ -1026,16 +1030,45 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		sig = e.Ops.Verify(image)
 	}
 	ownerHeld := false
+	// What's frozen before its verdict, while ABA takes long to decide, is on
+	// record as pending (a service that stops meanwhile lets it go when it
+	// starts again); off the record once handle is done with it.
+	var pendingDone func()
+	defer func() {
+		if pendingDone != nil {
+			pendingDone()
+		}
+	}()
+	pending := func() {
+		if pendingDone == nil && len(frozen) > 0 && !test {
+			pendingDone = e.pendingHold(frozen, image)
+		}
+	}
+	// Long checks while a program is held frozen are capped (longHolds): one
+	// takes a worker for up to a minute.
+	var longDone func()
+	defer func() {
+		if longDone != nil {
+			longDone()
+		}
+	}()
 	if ownerSlow(cls, image, ref, sig) {
 		// Where the genuine app installs (its decoy's owner), but its
 		// signature couldn't be checked in time (right after you sign in, on
 		// a slow disk; or a fake there padded to be slow): held frozen while
 		// it's checked with up to ownerCheck, then judged on what that finds.
-		if len(frozen) == 0 && canTouch && (instant || tryFreeze()) {
+		// (Not frozen where critical readers aren't, as in learning mode.)
+		if len(frozen) == 0 && canTouch && config.Has(actionsFor(config.TierCritical), config.ActionFreeze) && (instant || tryFreeze()) {
 			frozen, _ = e.Ops.SuspendTree(oa.PID)
 			latency = time.Since(oa.Time)
 		}
-		sig = e.Ops.VerifyWithin(image, ownerCheck)
+		if done, ok := e.longHold(); ok {
+			longDone = done
+			pending()
+			sig = e.Ops.VerifyWithin(image, ownerCheck)
+		} else {
+			e.Ops.Logf("%s: %d long checks under way already; not checked longer", image, maxLongHolds)
+		}
 		ownerHeld = sig.Unknown
 	}
 	v := cls.Final(image, oa.PID, ref, sig)
@@ -1094,7 +1127,16 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		// DLL (sideloading). That also means it isn't "the real app reading
 		// its own data".
 		if !v.Evasion && !v.ByRule && sig.Valid && cls.UserWritable(image) && (v.DecoyOwner || (!v.Ignored && v.Tier != config.TierCritical)) {
-			switch dll, why, unsure := e.Ops.SideLoaded(oa.PID, image); {
+			budget := sideLoadQuick
+			if longDone != nil {
+				budget = sideLoadLong
+			} else if done, ok := e.longHold(); ok {
+				longDone, budget = done, sideLoadLong
+			}
+			if budget == sideLoadLong {
+				pending()
+			}
+			switch dll, why, unsure := e.Ops.SideLoaded(oa.PID, image, budget); {
 			case dll != "":
 				v = classify.Verdict{Tier: config.TierCritical, Swept: v.Swept, Reasons: append([]string{
 					filepath.Base(image) + " is signed, but it's running a DLL from its own folder that nothing vouches for (" + filepath.Base(dll) + ": " + why + "): that's how stealers ride inside legitimate programs", "the DLL: " + dll}, v.Reasons...)}
@@ -1870,6 +1912,55 @@ func hasPID(pids []uint32, pid uint32) bool {
 		}
 	}
 	return false
+}
+
+// Checks that may take long while a program is held frozen (the genuine
+// app's signature, the DLLs from a signed program's folder) take a worker
+// for up to a minute: at most maxLongHolds at once; past that, the quick
+// budget (sideLoadQuick) and no longer owner check. sideLoadLong is how
+// long the DLLs may take otherwise.
+const (
+	maxLongHolds  = 4
+	sideLoadQuick = 3 * time.Second
+	sideLoadLong  = 30 * time.Second
+)
+
+// longHold takes one of the maxLongHolds (ok false: none free).
+func (e *Engine) longHold() (done func(), ok bool) {
+	if e.longHolds.Add(1) > maxLongHolds {
+		e.longHolds.Add(-1)
+		return nil, false
+	}
+	return func() { e.longHolds.Add(-1) }, true
+}
+
+// pendingHold records pids, frozen before their verdict (see
+// config.State.Pending); the func it returns takes them off the record.
+func (e *Engine) pendingHold(pids []uint32, image string) func() {
+	recs := make([]config.FrozenProcess, 0, len(pids))
+	for _, p := range pids {
+		recs = append(recs, config.FrozenProcess{PID: p, CreateTime: e.Ops.CreateTime(p), Image: image, Since: time.Now()})
+	}
+	e.Ops.UpdateState(func(st *config.State) error {
+		st.Pending = append(st.Pending, recs...)
+		return nil
+	})
+	return func() {
+		e.Ops.UpdateState(func(st *config.State) error {
+			keep := st.Pending[:0]
+			for _, f := range st.Pending {
+				mine := false
+				for _, r := range recs {
+					mine = mine || (f.PID == r.PID && f.CreateTime == r.CreateTime)
+				}
+				if !mine {
+					keep = append(keep, f)
+				}
+			}
+			st.Pending = keep
+			return nil
+		})
+	}
 }
 
 // ownerCheck is how long the signature of what may be the genuine app at

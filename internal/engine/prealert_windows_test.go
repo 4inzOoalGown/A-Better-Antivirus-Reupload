@@ -307,3 +307,63 @@ func TestOwnerSlowHeldWhileChecked(t *testing.T) {
 		t.Errorf("instant: %v %q", ok, why)
 	}
 }
+
+// While the genuine app's place is held for a long check, what's frozen is
+// on record as pending (a restart lets it go), and off it after. Where
+// critical readers aren't frozen, it isn't either. At most maxLongHolds long
+// checks at once: past that, no longer check (critical, as unchecked).
+func TestOwnerHoldPendingLearningAndCap(t *testing.T) {
+	installed := `C:\Users\bob\AppData\Local\Discord\app-1.0.9172\Discord.exe`
+	slow := provenance.Result{Unknown: true, Unchecked: provenance.UncheckedSlow, Error: "not checked: checking it took too long"}
+	genuine := provenance.Result{Signed: true, Valid: true, Signer: "Discord Inc."}
+
+	e, f := setup("balanced")
+	f.images[300] = installed
+	f.sigs[installed], f.longSigs[installed] = slow, genuine
+	e.HandleAccess(ev(300, installed, discordBait, 1))
+	if len(f.pendingAtLong) != 1 || f.pendingAtLong[0] == 0 || len(f.state.Pending) != 0 {
+		t.Fatalf("pending during the check %v, after %+v", f.pendingAtLong, f.state.Pending)
+	}
+
+	e2, f2 := setup("balanced")
+	e2.mu.Lock()
+	e2.cfg.Responses[config.TierCritical] = []config.Action{config.ActionBlockProgram}
+	e2.mu.Unlock()
+	f2.images[300] = installed
+	f2.sigs[installed], f2.longSigs[installed] = slow, genuine
+	e2.HandleAccess(ev(300, installed, discordBait, 1))
+	if len(f2.suspended) != 0 || len(f2.longChecks) != 1 {
+		t.Fatalf("critical readers not frozen: suspended %v, long checks %v", f2.suspended, f2.longChecks)
+	}
+
+	e3, f3 := setup("balanced")
+	f3.images[300] = installed
+	f3.sigs[installed], f3.longSigs[installed] = slow, genuine
+	for i := 0; i < maxLongHolds; i++ {
+		if _, ok := e3.longHold(); !ok {
+			t.Fatal("no long hold free")
+		}
+	}
+	e3.HandleAccess(ev(300, installed, discordBait, 1))
+	if a := only(f3); a == nil || a.Tier != config.TierCritical || len(f3.longChecks) != 0 {
+		t.Fatalf("past the cap: %+v, long checks %v", a, f3.longChecks)
+	}
+}
+
+// The DLLs from a signed program's folder are checked with the long budget
+// while one is free, the quick one past the cap.
+func TestSideLoadBudget(t *testing.T) {
+	img := `C:\Users\bob\Downloads\Setup\VendorUpdater.exe`
+	e, f := setup("balanced")
+	signed(f, img, "Vendor Inc")
+	e.HandleAccess(ev(100, img, desktopBait, 1))
+	e2, f2 := setup("balanced")
+	signed(f2, img, "Vendor Inc")
+	for i := 0; i < maxLongHolds; i++ {
+		e2.longHold()
+	}
+	e2.HandleAccess(ev(100, img, desktopBait, 1))
+	if len(f.sideBudgets) != 1 || f.sideBudgets[0] != sideLoadLong || len(f2.sideBudgets) != 1 || f2.sideBudgets[0] != sideLoadQuick {
+		t.Fatalf("budgets %v, past the cap %v", f.sideBudgets, f2.sideBudgets)
+	}
+}

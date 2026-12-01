@@ -696,8 +696,9 @@ func Own(path string) Facts {
 
 // EmbeddedSignature reports whether the program or DLL at path carries a
 // signature of its own, from its headers alone, read the safe way: a
-// certificate table that's plausible (inside the file and ending where it
-// ends, a WIN_CERTIFICATE of revision 2 holding PKCS#7 signed data), not
+// certificate table that's plausible (inside the file, ending where it ends
+// or at most certSlack before, a WIN_CERTIFICATE of revision 2 holding
+// PKCS#7 signed data), not
 // just a number in its security directory, which anyone can write. Whether
 // that signature checks out is for its check. size is the file's size;
 // skip says why it couldn't be read. Without one, only a Windows catalog
@@ -706,6 +707,9 @@ func EmbeddedSignature(path string) (signed bool, size int64, skip string) {
 	signed, size, skip = embeddedSignature(path)
 	return
 }
+
+// certSlack: how much a signed file may carry after its certificate table.
+const certSlack = 8 << 10
 
 func embeddedSignature(path string) (signed bool, size int64, skip string) {
 	h, fi, skip, missing, filtered := openF(path)
@@ -759,7 +763,9 @@ func embeddedSignature(path string) (signed bool, size int64, skip string) {
 		return false, size, ""
 	}
 	off, n := int64(binary.LittleEndian.Uint32(sec)), int64(binary.LittleEndian.Uint32(sec[4:]))
-	if off <= 0 || n < 8 || off+n != size {
+	// (At the end of the file, or a little before it: some tools add a few
+	// KB after a signature, a tag that leaves it valid.)
+	if off <= 0 || n < 8 || off+n > size || size-(off+n) > certSlack {
 		return false, size, ""
 	}
 	cert := read(off, 8) // WIN_CERTIFICATE: dwLength, wRevision, wCertificateType
