@@ -25,8 +25,9 @@ after(async () => { await browser.close(); await srv.close(); });
 
 // Opens the page and fails the test on any console error, page error,
 // request that leaves the app, dialog, or CSP violation.
-async function open(query, { manual = true, width = 1440, height = 900 } = {}) {
+async function open(query, { manual = true, width = 1440, height = 900, init } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height } });
+  if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage();
   const problems = [];
   page.on('console', m => { if (m.type() === 'error') problems.push('console: ' + m.text()); });
@@ -240,6 +241,53 @@ test('a caught rundll32 names the DLL it ran, what it loaded and who started it'
   assert.match(t, /…and 1 more not listed\./);
   assert.match(t, /ABA couldn't finish listing what it had loaded/);
   await done();
+});
+
+/* ---------------- no GPU: nothing loops forever ---------------- */
+// Drawn in software (a PC or VM without a GPU, Remote Desktop), an endless CSS
+// animation repaints the whole window ~60 times a second, focused or not: the
+// 0.11 release test saw the app's WebView2 use several cores on a GPU-less x64
+// PC with Home just sitting there. Only a spinner may turn forever there.
+test('no endless decorations without a GPU', async () => {
+  const endless = page => page.evaluate(() => document.getAnimations()
+    .filter(a => a.playState === 'running' && a.effect && a.effect.getTiming().iterations === Infinity)
+    .map(a => a.animationName || 'unnamed').filter(n => n !== 'spin').sort());
+  for (const q of ['home=protected&screen=home', 'home=protected&screen=home&welcome=1', 'home=protected&screen=home&whatsnew=1']) {
+    const full = await open(q + '&tier=full', { manual: false });
+    await full.page.waitForTimeout(1200);
+    const withGPU = await endless(full.page);
+    await full.done();
+    for (const tier of ['light', 'none']) {
+      const o = await open(`${q}&tier=${tier}`, { manual: false });
+      await o.page.waitForTimeout(1200);
+      assert.deepEqual(await endless(o.page), [], `${q} (${tier}): endless animations (with a GPU: ${withGPU.join(', ')})`);
+      await o.done();
+    }
+    if (q.endsWith('screen=home')) assert.ok(withGPU.includes('ping'), 'with a GPU the bait labels still pulse: ' + withGPU.join(', '));
+  }
+});
+
+// Drawn in software, every frame of the 3D scene is CPU: there it stands still
+// whenever nothing moves, focused or not (with a GPU it drifts on while focused).
+test('software drawing: the scene is still between moves', async () => {
+  const count = () => {
+    window.__draws = 0;
+    for (const P of [WebGLRenderingContext.prototype, WebGL2RenderingContext.prototype]) for (const m of ['drawElements', 'drawArrays']) {
+      const f = P[m]; P[m] = function (...a) { window.__draws++; return f.apply(this, a); };
+    }
+  };
+  const drawsIn = async (page, ms) => { const a = await page.evaluate(() => window.__draws); await page.waitForTimeout(ms); return (await page.evaluate(() => window.__draws)) - a; };
+  const settled = async page => { for (let i = 0; i < 15; i++) if (await drawsIn(page, 2000) === 0) return true; return false; };
+  const o = await open('home=protected&screen=home&tier=light', { manual: false, init: count });
+  assert.ok(await o.page.evaluate(() => document.hasFocus()), 'the page has focus');
+  assert.ok(await settled(o.page), 'light: the scene keeps drawing with nothing happening');
+  await o.page.evaluate(() => window.__abaDev.catchNow());
+  assert.ok(await drawsIn(o.page, 3000) > 0, 'light: a catch is drawn');
+  await o.done();
+  const f = await open('home=protected&screen=home&tier=full', { manual: false, init: count });
+  await f.page.waitForTimeout(12000);
+  assert.ok(await drawsIn(f.page, 2000) > 0, 'full: the scene drifts on while focused');
+  await f.done();
 });
 
 /* ---------------- what Phase 1 has no data for is not there ---------------- */
@@ -493,12 +541,14 @@ test('3D icons are drawn with a margin all round', async () => {
 });
 
 /* ---------------- performance: no drawing when nobody is looking ---------------- */
+// (With a GPU. Drawn in software the scene stands still between moves even in
+// front: 'software drawing: the scene is still between moves'.)
 test('the scene idles at a capped rate and stops when the window is not in front', async () => {
-  const { page, done } = await open('home=protected&screen=history&tier=light&motion=1', { manual: false });
+  const { page, done } = await open('home=protected&screen=history&tier=full&motion=1', { manual: false });
   const frames = () => page.evaluate(() => window.__aba.scene().frames());
   await page.waitForTimeout(5500); // the entrance is over
   let a = await frames(); await page.waitForTimeout(2000); let b = await frames();
-  assert.ok(b - a > 5 && b - a <= 48, `idle: ${b - a} frames in 2 s (cap is 20 a second on the light scene)`);
+  assert.ok(b - a > 2 && b - a <= 70, `idle: ${b - a} frames in 2 s (cap is 30 a second when idle)`);
   await page.evaluate(() => { document.hasFocus = () => false; });
   await page.waitForTimeout(600); a = await frames(); await page.waitForTimeout(1500); b = await frames();
   assert.equal(b - a, 0, 'no frames while unfocused');
