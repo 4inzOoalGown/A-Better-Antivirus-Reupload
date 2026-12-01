@@ -4,8 +4,11 @@
 //
 //	go run ./scripts/sitei18n
 //
-// Run it after changing site/index.html or a language's words, and commit
-// what it writes. The test (go test ./scripts/sitei18n) fails while a page
+// Run it after changing site/index.html, a language's words or a guide
+// (site/<name>/index.html), and commit what it writes: the language pages,
+// the front pages' structured data (also in site/index.html), site/sitemap.xml,
+// site/llms-full.txt and scripts/sitei18n/lastmod.json (the day each page
+// last changed). The test (go test ./scripts/sitei18n) fails while a page
 // is out of date, or while a language misses some of the English: the
 // pages can't drift apart.
 //
@@ -26,6 +29,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Lang is one of the site's other languages.
@@ -159,13 +163,18 @@ func Root() (string, error) {
 	}
 }
 
-// All builds every language's page: folder -> page.
+// All builds every language's page: folder -> page. The English page ("")
+// is index.html with its structured data made again.
 func All(root string) (map[string][]byte, error) {
 	en, err := os.ReadFile(filepath.Join(root, "site", "index.html"))
 	if err != nil {
 		return nil, err
 	}
+	en = withoutLD(en)
 	pages := map[string][]byte{}
+	if pages[""], err = withLD(en); err != nil {
+		return nil, fmt.Errorf("index.html: %w", err)
+	}
 	for _, l := range Langs {
 		b, err := os.ReadFile(filepath.Join(root, "scripts", "sitei18n", l.Dir+".json"))
 		if err != nil {
@@ -181,28 +190,91 @@ func All(root string) (map[string][]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		if page, err = withLD(page); err != nil {
+			return nil, fmt.Errorf("%s: %w", l.Dir, err)
+		}
 		pages[l.Dir] = page
 	}
 	return pages, nil
 }
 
-func main() {
+// write puts b in root/rel if it isn't there already.
+func write(root, rel string, b []byte) error {
+	p := filepath.Join(root, rel)
+	if old, err := os.ReadFile(p); err == nil && bytes.Equal(old, b) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(p, b, 0o644); err != nil {
+		return err
+	}
+	fmt.Println("wrote", rel)
+	return nil
+}
+
+// ReadDates is scripts/sitei18n/lastmod.json (empty if there's none yet).
+func ReadDates(root string) (Dates, error) {
+	d := Dates{}
+	b, err := os.ReadFile(filepath.Join(root, "scripts", "sitei18n", datesFile))
+	if os.IsNotExist(err) {
+		return d, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return d, json.Unmarshal(b, &d)
+}
+
+func run() error {
 	root, err := Root()
-	if err == nil {
-		var pages map[string][]byte
-		if pages, err = All(root); err == nil {
-			for dir, page := range pages {
-				p := filepath.Join(root, "site", dir, "index.html")
-				if err = os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-					break
-				}
-				if err = os.WriteFile(p, page, 0o644); err != nil {
-					break
-				}
-				fmt.Println("wrote", filepath.Join("site", dir, "index.html"))
-			}
+	if err != nil {
+		return err
+	}
+	pages, err := All(root)
+	if err != nil {
+		return err
+	}
+	for dir, page := range pages {
+		if err := write(root, filepath.Join("site", dir, "index.html"), page); err != nil {
+			return err
 		}
 	}
+	all, err := Pages(root, pages)
+	if err != nil {
+		return err
+	}
+	old, err := ReadDates(root)
+	if err != nil {
+		return err
+	}
+	sitemap, dates, err := Sitemap(all, old, time.Now().Format("2006-01-02"))
+	if err != nil {
+		return err
+	}
+	if err := write(root, filepath.Join("site", "sitemap.xml"), sitemap); err != nil {
+		return err
+	}
+	llms, err := os.ReadFile(filepath.Join(root, "site", "llms.txt"))
+	if err != nil {
+		return err
+	}
+	full, err := LLMSFull(llms, all)
+	if err != nil {
+		return err
+	}
+	if err := write(root, filepath.Join("site", "llms-full.txt"), full); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(dates, "", " ")
+	if err != nil {
+		return err
+	}
+	return write(root, filepath.Join("scripts", "sitei18n", datesFile), append(b, '\n'))
+}
+
+func main() {
+	err := run()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "sitei18n:", err)
 		os.Exit(1)
