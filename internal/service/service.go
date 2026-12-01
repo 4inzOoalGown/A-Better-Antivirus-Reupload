@@ -176,6 +176,7 @@ func (s *server) run(ctx context.Context, ctl <-chan svcctl.Signal) error {
 		st.Heartbeat = time.Now()
 		return nil
 	})
+	s.resumePending()
 	s.rehold()
 	s.startActivity()
 	safefile.SetLog(s.log.Printf)
@@ -206,12 +207,13 @@ func (s *server) run(ctx context.Context, ctl <-chan svcctl.Signal) error {
 
 	// Per-PID workers: events from one process are handled in order (so they
 	// aggregate into one alert) while different processes don't wait on each other.
+	// (The queues never make the loop below wait: see queue.go.)
 	const workers = 8
-	queues := make([]chan *detect.Access, workers)
+	queues := make([]*eventQueue, workers)
 	for i := range queues {
-		queues[i] = make(chan *detect.Access, 256)
-		go func(q chan *detect.Access) {
-			for oa := range q {
+		queues[i] = newEventQueue()
+		go func(q *eventQueue) {
+			for oa := q.pop(ctx.Done()); oa != nil; oa = q.pop(ctx.Done()) {
 				func() {
 					defer func() {
 						if r := recover(); r != nil {
@@ -259,7 +261,9 @@ func (s *server) run(ctx context.Context, ctl <-chan svcctl.Signal) error {
 			}
 			h := fnv.New32a()
 			fmt.Fprint(h, oa.PID)
-			queues[h.Sum32()%workers] <- oa
+			queues[h.Sum32()%workers].push(oa, func(n int) {
+				s.log.Printf("dropped %d bait events: too many waiting for one worker", n)
+			})
 		case c := <-ctl:
 			// `aba clipboard test` asks for a bait now, the same way. That's
 			// all it asks for: the health check opens every bait to look at it,
@@ -410,6 +414,38 @@ func (s *server) rehold() {
 	}
 }
 
+// resumePending lets go of what a service that stopped mid-decision left
+// frozen without a verdict (config.State.Pending): nothing holds it there,
+// and nobody would know to. Only the very process (its creation time: a
+// pid used again is left alone), and not one on record as frozen by an
+// alert (that one is held: see rehold).
+func (s *server) resumePending() {
+	config.UpdateState(func(st *config.State) error {
+		for _, f := range letGo(st.Pending, st.Frozen, procinfo.Alive) {
+			procinfo.Resume(f.PID)
+			s.log.Printf("let go of %s (pid %d): frozen while ABA was deciding about it when the service stopped", f.Image, f.PID)
+		}
+		st.Pending = nil
+		return nil
+	})
+}
+
+// letGo is what resumePending lets go of: each pending process still alive
+// (the same one: alive checks its creation time) that no alert holds.
+func letGo(pending, frozen []config.FrozenProcess, alive func(pid uint32, createTime int64) bool) []config.FrozenProcess {
+	alerted := map[[2]int64]bool{}
+	for _, f := range frozen {
+		alerted[[2]int64{int64(f.PID), f.CreateTime}] = true
+	}
+	var out []config.FrozenProcess
+	for _, f := range pending {
+		if !alerted[[2]int64{int64(f.PID), f.CreateTime}] && alive(f.PID, f.CreateTime) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // reconcileHolds lets go of holds on processes that are no longer on record
 // as frozen: resumed or killed by you through the CLI, or gone.
 func (s *server) reconcileHolds() {
@@ -487,8 +523,8 @@ func (s *server) SaveAlert(a *alerts.Alert) error {
 	return err
 }
 
-func (s *server) SideLoaded(pid uint32, image string) (dll, why, unsure string) {
-	return s.sideLoaded(pid, image)
+func (s *server) SideLoaded(pid uint32, image string, d time.Duration) (dll, why, unsure string) {
+	return s.sideLoaded(pid, image, d)
 }
 
 func (s *server) Hold(pids []uint32) {

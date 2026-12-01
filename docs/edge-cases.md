@@ -865,7 +865,14 @@ even if it couldn't be. What's found about a file is kept (a day) only by its ch
 can put its times back, not that. A drive without a change journal (FAT, exFAT: most USB sticks) keeps nothing:
 each look reads the file again. A OneDrive file that's on the PC (in sync) is read like any; `attrib +O` is just a
 mark. A trust rule pinned to a fingerprint never matches a program on another computer, or one bigger than 512 MB.
-Its fingerprint and full download mark are added a moment after the alert; the popup and the phone alert carry
+Known limits of these checks: where the genuine app of a decoy installs in your own folders (Discord, a browser
+installed per user), a merely slow signature check holds that program frozen for up to 30 s while it's checked (the
+genuine app pauses, then runs on); at most 4 such long checks (or long DLL checks) run at once, and past that the
+program is judged without the longer check (critical, as unchecked). For a signed program's DLLs, ones carrying a
+signature of their own (a plausible certificate table) that are still unchecked after 30 s are only mentioned; a
+stealer could fake such a table well enough to be checked last. Something frozen during such a long check and a
+service stop is let go when ABA starts again (no verdict was reached). Its fingerprint and full download mark are
+added a moment after the alert; the popup and the phone alert carry
 "Downloaded from" when the mark alone can be read within 0.2 s.
 
 ### P02: a copy of ABA's program running something else (process herpaderping, ghosting)

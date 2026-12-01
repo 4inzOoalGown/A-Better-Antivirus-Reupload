@@ -41,6 +41,8 @@ type fakeOps struct {
 	autopsyGate       chan struct{}                // Autopsy waits for it (nil: it doesn't)
 	longSigs          map[string]provenance.Result // VerifyWithin's answers (else sigs)
 	longChecks        []time.Duration
+	sideBudgets       []time.Duration
+	pendingAtLong     []int // state.Pending's length at each long check
 	phone             []string
 	retired           []string
 	state             *config.State
@@ -104,6 +106,7 @@ func (f *fakeOps) Verify(p string) provenance.Result {
 func (f *fakeOps) VerifyWithin(p string, d time.Duration) provenance.Result {
 	f.mu.Lock()
 	f.longChecks = append(f.longChecks, d)
+	f.pendingAtLong = append(f.pendingAtLong, len(f.state.Pending))
 	r, ok := f.longSigs[p]
 	f.mu.Unlock()
 	if !ok {
@@ -188,7 +191,10 @@ func (f *fakeOps) Hold(pids []uint32)                       { f.held = append(f.
 func (f *fakeOps) Ancestors(pid uint32) []procinfo.Ancestor { return f.parents[pid] }
 func (f *fakeOps) Siblings(pid uint32) []procinfo.Ancestor  { return f.siblings[pid] }
 func (f *fakeOps) RunningImage(path string) []uint32        { return f.running[path] }
-func (f *fakeOps) SideLoaded(pid uint32, _ string) (string, string, string) {
+func (f *fakeOps) SideLoaded(pid uint32, _ string, d time.Duration) (string, string, string) {
+	f.mu.Lock()
+	f.sideBudgets = append(f.sideBudgets, d)
+	f.mu.Unlock()
 	if u, ok := f.sideUnsure[pid]; ok {
 		return "", "", u
 	}

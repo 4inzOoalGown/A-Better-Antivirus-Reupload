@@ -29,7 +29,8 @@
   trusts nothing.
 - Where the genuine app a decoy imitates installs (Discord in your own folders), a signature check that's merely
   slow no longer lets the program go on its place alone: it's held frozen while ABA checks it for up to 30 s, then
-  let go (the genuine app) or kept (critical).
+  let go (the genuine app) or kept (critical). If ABA stops meanwhile (an update, a crash), it lets the program go
+  when it starts again. A busy worker never holds up ABA's other bait events or its own controls.
 - A signature check that's merely slow (right after an update or sign-in) no longer makes a Windows program, the
   search indexer or the genuine app reading its own decoy critical. A program too big to check before its alert
   is checked afterwards, so a signed one can be trusted by its publisher.

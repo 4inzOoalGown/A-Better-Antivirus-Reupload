@@ -156,7 +156,7 @@ func TestSideLoaded(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer windows.FreeLibrary(hs)
-	if dll, why, unsure := s.sideLoaded(uint32(os.Getpid()), exe); dll != "" || unsure != "" {
+	if dll, why, unsure := s.sideLoaded(uint32(os.Getpid()), exe, 30*time.Second); dll != "" || unsure != "" {
 		t.Fatalf("with a signed DLL only: %q %q %q", dll, why, unsure)
 	}
 	// Marked offline (attrib +O): a mark anyone can put on their own file,
@@ -168,7 +168,7 @@ func TestSideLoaded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dll, why, _ := s.sideLoaded(uint32(os.Getpid()), exe); !strings.EqualFold(dll, unsigned) || why == "" || strings.Contains(why, "couldn't check") {
+	if dll, why, _ := s.sideLoaded(uint32(os.Getpid()), exe, 30*time.Second); !strings.EqualFold(dll, unsigned) || why == "" || strings.Contains(why, "couldn't check") {
 		t.Fatalf("+O: found %q (%q), want %q", dll, why, unsigned)
 	}
 	windows.FreeLibrary(hu)
@@ -185,7 +185,7 @@ func TestSideLoaded(t *testing.T) {
 	oh := holdOplock(t, held)
 	defer windows.CloseHandle(oh)
 	start := time.Now()
-	dll, why, _ := s.sideLoaded(uint32(os.Getpid()), exe)
+	dll, why, _ := s.sideLoaded(uint32(os.Getpid()), exe, 30*time.Second)
 	if !strings.EqualFold(dll, held) || !strings.Contains(why, "holding it") || time.Since(start) > 2*time.Second {
 		t.Fatalf("held: found %q (%q) in %v, want %q", dll, why, time.Since(start), held)
 	}
@@ -465,5 +465,21 @@ func TestVerifySlow(t *testing.T) {
 	r, _ := (&server{}).verifyWithin(p, 200*time.Millisecond)
 	if !r.Unknown || r.Unchecked != provenance.UncheckedSlow {
 		t.Fatalf("slow: %+v", r)
+	}
+}
+
+// A long check waits (within its time) for a look to be free instead of
+// answering "busy" at once.
+func TestVerifyLongWaitsForASlot(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "k2.dll")
+	b, _ := os.ReadFile(`C:\Windows\System32\kernel32.dll`)
+	os.WriteFile(p, b, 0o644)
+	stuck := make(chan struct{})
+	for safefile.Go(func() { <-stuck }) {
+	}
+	go func() { time.Sleep(600 * time.Millisecond); close(stuck) }()
+	r := (&server{}).verifyLong(p, 5*time.Second)
+	if !r.Valid {
+		t.Fatalf("after a slot came free: %+v", r)
 	}
 }

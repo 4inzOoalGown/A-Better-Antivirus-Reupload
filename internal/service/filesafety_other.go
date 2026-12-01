@@ -77,7 +77,7 @@ func (s *server) verifyLong(p string, d time.Duration) provenance.Result {
 
 func rememberHash(safefile.Facts) {}
 
-func (s *server) sideLoaded(pid uint32, image string) (dll, why, unsure string) {
+func (s *server) sideLoaded(pid uint32, image string, _ time.Duration) (dll, why, unsure string) {
 	d, _ := procinfo.SideLoaded(pid, image, func(p string) bool { return provenance.Verify(p).Valid })
 	if d != "" {
 		why = "nothing vouches for it"

@@ -49,13 +49,11 @@ const (
 	// factsFor: what's found is kept that long, per file state (its change
 	// journal number moves with any change: safefile.Stamp.Key).
 	factsFor = 24 * time.Hour
-	// sideLoadList bounds listing a program's DLLs; sideLoadCheck checking
-	// the ones from its own folder, all of them. That's normally a fraction
-	// of a second; only checks that are slow (a busy disk, big DLLs) take
-	// longer, and the program is held frozen meanwhile: a verdict on a DLL
-	// left unchecked would be a guess.
-	sideLoadList  = 2 * time.Second
-	sideLoadCheck = 30 * time.Second
+	// sideLoadList bounds listing a program's DLLs. Checking the ones from
+	// its own folder takes what the engine allows (a few seconds, or up to
+	// half a minute while the program is held frozen: engine.sideLoadLong);
+	// normally a fraction of a second.
+	sideLoadList = 2 * time.Second
 )
 
 // beforeSignature, when set, runs before each signature check (tests:
@@ -122,10 +120,17 @@ func (s *server) verifyFile(p string) provenance.Result {
 	return r
 }
 
-// verifyLong is verifyFile with up to d.
+// verifyLong is verifyFile with up to d, waiting (within d) for a look to
+// be free when they're all taken.
 func (s *server) verifyLong(p string, d time.Duration) provenance.Result {
-	r, _ := s.verifyWithin(p, d)
-	return r
+	until := time.Now().Add(d)
+	for {
+		r, _ := s.verifyWithin(p, time.Until(until))
+		if r.Unchecked != provenance.UncheckedBusy || time.Until(until) < 250*time.Millisecond {
+			return r
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 // verifyWithin is verifyFile within d, with the state of the file it's
@@ -284,7 +289,7 @@ func (s *server) isSelf(image string) bool {
 // below it) that nothing vouches for: DLL sideloading, a stealer riding
 // inside a signed program started from a folder it controls. The DLLs are
 // named by Windows (procinfo.Modules), not by the program's own list, and
-// checked safely, within sideLoadCheck in all.
+// checked safely, within d in all.
 //
 // dll is the first one held against it, why says why: not signed, a
 // signature that doesn't check out, one the program kept ABA from checking
@@ -294,13 +299,13 @@ func (s *server) isSelf(image string) bool {
 // hand in (a slow check, ABA too busy, a list it couldn't finish): that's
 // said, not held against it (a genuine app on a slow PC reading its own
 // decoy).
-func (s *server) sideLoaded(pid uint32, image string) (dll, why, unsure string) {
+func (s *server) sideLoaded(pid uint32, image string, d time.Duration) (dll, why, unsure string) {
 	dir := strings.ToLower(filepath.Dir(image)) + `\`
 	if len(dir) < 4 {
 		return "", "", ""
 	}
 	files, complete := procinfo.ModulesWithin(pid, sideLoadList)
-	until := time.Now().Add(sideLoadCheck)
+	until := time.Now().Add(d)
 	embedded := func(p string, d time.Duration) (bool, int64, string) {
 		type res struct {
 			signed bool
