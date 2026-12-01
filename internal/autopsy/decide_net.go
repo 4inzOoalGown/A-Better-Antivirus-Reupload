@@ -127,6 +127,9 @@ func netCheck(f facts, reads []alerts.StoreRead, certain bool) netAnswer {
 	if busy {
 		n.why = append(n.why, "Part of it ran inside a program that had been running normally (your browser), which was sending as usual: ABA can't tell what it sent from what that program sent.")
 	}
+	if f.hijacked != "" {
+		n.why = append(n.why, "Its code ran inside "+f.hijacked+", which was sending as usual until ABA cut its internet: ABA can't tell what that code sent through it.")
+	}
 	if f.netOn && !n.from.IsZero() {
 		since := "it started"
 		if n.read {

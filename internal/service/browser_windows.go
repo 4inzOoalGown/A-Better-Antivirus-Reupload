@@ -7,8 +7,27 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/session"
 )
+
+// HandleHolders lists who could have put code into pids (see
+// procinfo.HandleHolders); nothing when the handle list can't be read.
+func (s *server) HandleHolders(pids []uint32) []procinfo.Holder {
+	hs, err := procinfo.HandleHolders(pids, procinfo.InjectAccess)
+	if err != nil {
+		s.log.Printf("who holds a handle into pids %v: %v", pids, err)
+	}
+	return hs
+}
+
+// SuspendTreeSparing: see engine.Ops.
+func (s *server) SuspendTreeSparing(root uint32, spare func(pid uint32, image string) bool) []uint32 {
+	return procinfo.SuspendTreeExcept(root, nil, func(pid uint32) bool {
+		img, err := procinfo.ImagePath(pid)
+		return err == nil && !s.IsSelf(img) && !spare(pid, img)
+	})
+}
 
 // windowCheckTimeout is how long the service waits for `aba window-check`
 // before it takes the answer as unknown (which never counts as "hidden").

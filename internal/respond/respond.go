@@ -100,6 +100,22 @@ func resumeWhere(frozen []config.FrozenProcess, alertID string, rep *Report) []c
 // that were resumed actually run again. (No service, no holds.)
 func released() { svcctl.Send(svcctl.Released) }
 
+// unblockProgram gives a program its internet back (a variable for tests).
+var unblockProgram = netguard.UnblockProgram
+
+// unblockOnly is unblockWhere for alert alertID's block of path alone.
+func unblockOnly(blocked []config.BlockedProgram, alertID, path string, rep *Report) []config.BlockedProgram {
+	var keep, mine []config.BlockedProgram
+	for _, b := range blocked {
+		if b.AlertID == alertID && strings.EqualFold(b.Path, path) {
+			mine = append(mine, b)
+		} else {
+			keep = append(keep, b)
+		}
+	}
+	return append(keep, unblockWhere(mine, alertID, rep)...)
+}
+
 func unblockWhere(blocked []config.BlockedProgram, alertID string, rep *Report) []config.BlockedProgram {
 	var keep []config.BlockedProgram
 	for _, b := range blocked {
@@ -107,7 +123,7 @@ func unblockWhere(blocked []config.BlockedProgram, alertID string, rep *Report) 
 			keep = append(keep, b)
 			continue
 		}
-		if err := netguard.UnblockProgram(b.Path); err != nil {
+		if err := unblockProgram(b.Path); err != nil {
 			rep.bad("unblock %s: %v", b.Path, err)
 			keep = append(keep, b)
 		} else {
@@ -125,8 +141,14 @@ func Kill(alertID string) (*Report, error) {
 	if err != nil {
 		return rep, err
 	}
+	// (For the browser you're using, what's frozen and looked into is the
+	// program that put its code in, never the browser: see autopsy.CaseFrom.)
 	Preserve(a, rep)
+	stillCut := false
 	err = config.UpdateState(func(st *config.State) error {
+		for _, b := range st.Blocked {
+			stillCut = stillCut || (b.AlertID == a.ID && a.Process != nil && strings.EqualFold(b.Path, a.Process.Image))
+		}
 		var keep []config.FrozenProcess
 		for _, f := range st.Frozen {
 			if f.AlertID != a.ID {
@@ -153,6 +175,13 @@ func Kill(alertID string) (*Report, error) {
 	alerts.Update(a.ID, func(x *alerts.Alert) {
 		x.AddAction(config.ActionKill, nil, "by you")
 		x.Status, x.Note = "resolved", "killed"
+		if x.Verdict.KeepRunning && stillCut {
+			// The browser you're using: what was killed is the program that
+			// put its code into it. The browser stays cut off until you
+			// give it its internet back, so the alert still waits for that.
+			b := alerts.BrowserName(x.ExeName())
+			x.Status, x.Note = "open", "killed the program that put its code into "+b+"; "+b+"'s internet stays cut until you give it back"
+		}
 	})
 	return rep, err
 }
@@ -213,7 +242,14 @@ func Resume(alertID string) (*Report, error) {
 	rep := &Report{}
 	err = config.UpdateState(func(st *config.State) error {
 		st.Frozen = resumeWhere(st.Frozen, a.ID, rep)
-		st.Blocked = unblockWhere(st.Blocked, a.ID, rep)
+		if a.Verdict.KeepRunning && a.Did(config.ActionKill) && a.Process != nil {
+			// The program that put its code into the browser was killed: only
+			// the browser gets its internet back. Its file stays cut off, as
+			// for every program you killed (it may come back from a Run key).
+			st.Blocked = unblockOnly(st.Blocked, a.ID, a.Process.Image, rep)
+		} else {
+			st.Blocked = unblockWhere(st.Blocked, a.ID, rep)
+		}
 		return nil
 	})
 	released()
@@ -222,6 +258,9 @@ func Resume(alertID string) (*Report, error) {
 	note := "let run again by you (nothing trusted)"
 	if a.Verdict.KeepRunning {
 		note = "you gave " + alerts.BrowserName(a.ExeName()) + " its internet back (nothing trusted)"
+		if inj := alerts.InjectorNames(a); len(inj) > 0 && !a.Did(config.ActionKill) {
+			note += ", and let " + strings.Join(inj, ", ") + " run again"
+		}
 	}
 	alerts.Update(a.ID, func(x *alerts.Alert) { x.Status, x.Note = "resolved", note })
 	return rep, err

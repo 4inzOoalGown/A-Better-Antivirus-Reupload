@@ -602,3 +602,53 @@ func trustedSource() *Source {
 	s.Config.ApplyPreset("strict")
 	return s
 }
+
+// browserKept: the Chrome you're using opened its fake profile; ABA left it
+// running and cut it off, and froze the program that put its code into it
+// (docs/browser-hijack.md). A signed program with access to it is named.
+func browserKept() (*alerts.Alert, *config.State) {
+	when := at("2026-11-30T21:04:48.598Z")
+	chrome := `C:\Program Files\Google\Chrome\Application\chrome.exe`
+	inj := user + `\Downloads\hijacktest.exe`
+	a := &alerts.Alert{ID: "20261130-210448-2f0f", Time: when, Kind: alerts.KindRead, Tier: config.TierCritical, Status: "open",
+		Title:   "Something inside your Chrome read a bait: its internet is cut",
+		Summary: "Chrome opened a fake profile that only a stealer would open. ABA left it running, since it's the browser you're using, and cut the internet of every Chrome window instead. It froze hijacktest.exe (pid 10408), the program that put its code in",
+		Baits:   []alerts.BaitHit{{ID: "chrome-profile", Name: "extra profile inside your Chrome", Access: "read", Time: when.Add(-time.Second), Path: user + `\AppData\Local\Google\Chrome\User Data\Profile 20\Login Data`}},
+		Process: &alerts.Process{PID: 3452, Image: chrome, Signature: provenance.Result{Signed: true, Valid: true, Signer: "Google LLC"}},
+		Verdict: classify.Verdict{Tier: config.TierCritical, Host: true, KeepRunning: true, Reasons: []string{
+			"Chrome opened a fake profile that only a stealer would open: something is running inside the Chrome you're using (an add-on, or code a stealer put into it)",
+			inj + " holds a handle that can write into this Chrome's memory and start threads in it, so it's what put its code there: unsigned program running from a user-writable folder (" + user + `\Downloads): typical of stealers`,
+			"also has access to this Chrome: Discord.exe (pid 3000), signed by Discord Inc. (usually normal: left alone)",
+		}},
+	}
+	a.Actions = []alerts.ActionResult{
+		{Action: config.ActionBlockProgram, OK: true, Detail: chrome, Time: when},
+		{Action: config.ActionFreeze, OK: true, Detail: config.InjectorFrozen + "hijacktest.exe (pid 10408); 1 process(es) frozen, the Chrome itself keeps running", Time: when},
+		{Action: config.ActionBlockProgram, OK: true, Detail: config.AlsoBlocked + inj, Time: when},
+		{Action: config.ActionLeftRunning, OK: true, Detail: "it's the Chrome you're using; the internet of every Chrome window is cut instead", Time: when},
+	}
+	st := baseState()
+	st.Frozen = []config.FrozenProcess{{PID: 10408, Image: inj, AlertID: a.ID, Since: when}}
+	st.Blocked = []config.BlockedProgram{{Path: chrome, AlertID: a.ID, Since: when}, {Path: inj, AlertID: a.ID, Since: when}}
+	return a, st
+}
+
+// browserOnScreen: a Chrome with a window on screen, frozen whole because a
+// script in Downloads started it and then it opened its fake profile.
+func browserOnScreen() (*alerts.Alert, *config.State) {
+	when := at("2026-11-30T21:34:35.510Z")
+	chrome := `C:\Program Files\Google\Chrome\Application\chrome.exe`
+	line := "Your Chrome window froze because open-browser.bat in your Downloads folder started it, and then it opened ABA's fake profile. Resume gives it back."
+	a := &alerts.Alert{ID: "20261130-213435-deab", Time: when, Kind: alerts.KindRead, Tier: config.TierCritical, Status: "open", Instant: true, LatencyMS: 168,
+		Title:   "Possible stealer: a Chrome started by cmd.exe opened your bait",
+		Summary: line + " Caught the moment it opened the bait (instant freeze).",
+		Baits:   []alerts.BaitHit{{ID: "chrome-profile", Name: "extra profile inside your Chrome", Access: "read", Time: when.Add(-168 * time.Millisecond), Path: user + `\AppData\Local\Google\Chrome\User Data\Profile 17\Login Data`}},
+		Process: &alerts.Process{PID: 6192, Image: chrome, Signature: provenance.Result{Signed: true, Valid: true, Signer: "Google LLC"}},
+		Verdict: classify.Verdict{Tier: config.TierCritical, Host: true, OnScreen: true, StartedBy: "open-browser.bat", StartedWhere: "downloads", Reasons: []string{line,
+			"Chrome was started by cmd.exe, then went through a fake profile only a stealer would open: that's a stealer running its own code inside a genuine Chrome, to get at the passwords and cookies it protects"}},
+	}
+	a.Actions = []alerts.ActionResult{{Action: config.ActionFreeze, OK: true, Detail: "7 process(es) frozen: that whole Chrome (from its main process, pid 6192) and what started it: cmd.exe (pid 6068), the moment it opened the bait", Time: when}}
+	st := baseState()
+	st.Frozen = []config.FrozenProcess{{PID: 6192, Image: chrome, AlertID: a.ID, Since: when}, {PID: 6068, Image: `C:\Windows\System32\cmd.exe`, AlertID: a.ID, Since: when}}
+	return a, st
+}

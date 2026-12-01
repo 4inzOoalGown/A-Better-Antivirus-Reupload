@@ -77,7 +77,11 @@ type fakeOps struct {
 	visible   map[uint32]bool // by main pid
 	onVisible func()
 	asked     int // window checks
-	logf      func(format string, a ...any)
+	// holders: who holds a handle that could put code into each process
+	holders  map[uint32][]procinfo.Holder
+	children map[uint32][]uint32 // pid -> the processes it started (SuspendTreeSparing)
+	session0 map[uint32]bool     // runs in no person's session (a service, a SYSTEM task)
+	logf     func(format string, a ...any)
 }
 
 func newFake() *fakeOps {
@@ -171,7 +175,7 @@ func (f *fakeOps) NotifyPhone(a *alerts.Alert)   { f.phone = append(f.phone, a.I
 func (f *fakeOps) RetireDecoy(id, why string)    { f.retired = append(f.retired, id) }
 func (f *fakeOps) PendingTest() *TestRequest     { return f.test }
 func (f *fakeOps) ClearTest()                    { f.test = nil }
-func (f *fakeOps) UserSession(pid uint32) bool   { return !f.gone[pid] }
+func (f *fakeOps) UserSession(pid uint32) bool   { return !f.gone[pid] && !f.session0[pid] }
 func (f *fakeOps) Elevated(pid uint32) bool      { return pid == 777 || f.elevated[pid] }
 func (f *fakeOps) Hash(img string) string        { return f.hashes[img] }
 func (f *fakeOps) CommandLine(pid uint32) string { return f.cmdlines[pid] }
@@ -241,6 +245,35 @@ func (f *fakeOps) Browser(pid uint32, image string) (*procinfo.BrowserInstance, 
 		return &cp, nil
 	}
 	return nil, procinfo.ErrGone
+}
+
+func (f *fakeOps) HandleHolders(pids []uint32) []procinfo.Holder {
+	var out []procinfo.Holder
+	for _, p := range pids {
+		for _, h := range f.holders[p] {
+			h.Target = p
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// SuspendTreeSparing walks the real-looking tree in f.children (root, then
+// what it started, and so on), freezing what spare doesn't keep.
+func (f *fakeOps) SuspendTreeSparing(root uint32, spare func(pid uint32, image string) bool) []uint32 {
+	var out []uint32
+	var walk func(p uint32)
+	walk = func(p uint32) {
+		if !f.gone[p] && !spare(p, f.images[p]) {
+			f.suspended = append(f.suspended, p)
+			out = append(out, p)
+		}
+		for _, c := range f.children[p] {
+			walk(c)
+		}
+	}
+	walk(root)
+	return out
 }
 
 func (f *fakeOps) VisibleWindow(pids []uint32) (bool, bool) {

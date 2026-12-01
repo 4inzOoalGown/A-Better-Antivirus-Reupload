@@ -15,6 +15,7 @@ const BTN = {
 const OUTCOMES = ['killed', 'trusted', 'resumed', 'stopped', 'alerted', 'noted', 'answered', 'frozen', 'cut-off'];
 
 export function headWord(a) {
+  if (a.keptRunning && a.cutOff) return [t('head.cutOff'), 'ice'];
   if (a.frozenNow) return [t('head.frozen'), 'ice'];
   if (a.test) return [t('head.test'), 'ok'];
   if (a.isolated) return [t('head.offline'), 'ice'];
@@ -87,7 +88,7 @@ function moments(a) {
   let bait = tl.find(e => e.kind === 'bait'), fz = tl.find(e => e.kind === 'frozen');
   const start = tl.find(e => e.kind === 'start');
   if (!bait && a.baits[0]) bait = { kind: 'bait', offsetMs: 0, words: baitMoment(a) };
-  if (!fz && (a.frozenNow || a.did.some(d => d.action === 'freeze' && d.ok))) fz = { kind: 'frozen', offsetMs: a.latencyMs || 0, words: t('event.frozen'), guess: !a.latencyMs };
+  if (!fz && (a.frozenNow || a.did.some(d => d.action === 'freeze' && d.ok))) fz = { kind: 'frozen', offsetMs: a.latencyMs || 0, words: t(a.keptRunning ? (a.cutOff ? 'event.keptCut' : 'event.kept') : 'event.frozen'), guess: !a.latencyMs };
   const rest = tl.filter(e => e.kind === 'read' || e.kind === 'send');
   const bad = rest.filter(e => e.bad), other = rest.filter(e => !e.bad);
   const pick = [...bad.slice(0, 2), ...other.slice(0, Math.max(0, 2 - bad.length))].sort((x, y) => x.offsetMs - y.offsetMs);
@@ -141,7 +142,15 @@ export function createCaught(app) {
     const l1 = p ? didWhat(a, h('b', p.name)) : [goN(a.title)];
     let l2 = [];
     const lat = a.latencyMs ? h('b.icet', span(a.latencyMs)) : '';
-    if (a.frozenNow) {
+    if (a.keptRunning) {
+      // the browser you're using: never frozen; what put its code in may be
+      l2 = tx('caught.kept', { browser: a.browser || '', cut: a.cutOff ? 'yes' : 'no', n: (a.injectors || []).length, injectors: (a.injectors || []).join(', ') });
+      if (a.injectorStarters && a.injectorStarters.length) l2 = [l2, ' ', tx('caught.keptStarters', { n: a.injectorStarters.length, starters: a.injectorStarters.join(', ') })];
+      if (a.otherAccess && a.otherAccess.length) l2 = [l2, ' ', tx('caught.otherAccess', { browser: a.browser || '', names: a.otherAccess.join('; ') })];
+    } else if (a.onScreen) {
+      const where = ['downloads', 'desktop', 'temp'].includes(a.startedWhere) ? a.startedWhere : 'folder';
+      l2 = tx('caught.onScreen', { browser: a.browser || '', starter: h('b', a.startedBy || ''), where, folder: where === 'folder' ? (a.startedWhere || '') : '' });
+    } else if (a.frozenNow) {
       l2 = tx('caught.froze', { lat: a.latencyMs ? 'yes' : 'no', latency: lat, cut: a.cutOff ? 'yes' : 'no', iso: a.isolated ? 'yes' : 'no' });
     } else if (a.test) l2 = tx('caught.test', { lat: a.latencyMs ? 'yes' : 'no', latency: lat });
     else {

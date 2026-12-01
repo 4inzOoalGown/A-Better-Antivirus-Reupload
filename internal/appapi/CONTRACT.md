@@ -165,6 +165,19 @@ killed, trusted, quiet, tests}; `items[]` every alert newest first. The
   (hidden characters already shown as ‹U+…› by Go, and again by the bridge).
 - `baits[]`: {id, label, icon, name, path, access (`read|delete|write|swap|mine`), time}.
 - `reasons[]`: why ABA rated it so.
+- `browser` ("Chrome"), for an alert about a genuine browser going through
+  its fake profile. `keptRunning`: it's the browser you're using, left
+  running (its internet cut): `frozenNow` and "kill" are then about
+  `injectors`, the programs frozen for putting their code into it (never the
+  browser), and `injectorStarters`, what started the copy of the browser
+  they did that through, frozen with it; `otherAccess` names signed programs that also have access to it,
+  left alone as usually normal. `onScreen`: a browser with a window on your
+  screen frozen whole because what started it (`startedBy`, in
+  `startedWhere`: "downloads", "desktop", "temp" or a folder's path) is
+  untrusted; "resume" gives it back (`alert-browser-kept.json`,
+  `alert-browser-onscreen.json`: new fixtures with these fields, written on
+  Windows like the others; their reasons and actions are shortened: a real
+  alert of the kind has more reasons, e.g. 6 for the `.bat` case).
 - `undo` (`alert-ransomware.json`; absent unless it's a critical catch of a
   program that went at files): {ransomware (it went to overwrite or delete
   baits: "Undo the damage"; else it read one: "Did it change your files?"),

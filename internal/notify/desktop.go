@@ -321,7 +321,24 @@ func browserPopup(a *alerts.Alert, body string) (text string, flags uint32, yes,
 		isoNote = "\n\nYour " + platform.PC + " is isolated from the network too. When it's safe, run `aba release` as admin."
 	}
 	check := "Check " + b + "'s extensions and remove any you don't know. If you didn't add one lately, something on this " + platform.PC + " is running its code inside " + b + ": follow the steps in `aba alerts show " + a.ID + "`."
+	inj := alerts.InjectorNames(a)
 	switch {
+	case a.Verdict.OnScreen && frozen:
+		// (The summary, at the top, says plainly why the window froze.)
+		text = body + "\nIf you started that yourself, give it back with No (Resume). Otherwise kill it: code that isn't " + b + "'s ran inside it.\n\n" +
+			"Kill them?\n" +
+			"Yes = Kill it and what started it\n" +
+			"No = Resume: give it back (this time only: nothing gets trusted)\n" +
+			"Cancel = Decide later (it stays frozen)" + isoNote
+		return text, mbYesNoCancel | mbIconError, []string{"kill", a.ID}, []string{"resume", a.ID}
+	case a.Verdict.KeepRunning && frozen && len(inj) > 0:
+		// (The summary, at the top, says it was left running and cut off.)
+		text = body + "\nABA froze " + strings.Join(inj, ", ") + ": it holds a way into " + b + "'s memory, so it's the program that put its code there, and it would have sent on what that code took.\n" + check + "\n\n" +
+			"Kill it?\n" +
+			"Yes = Kill it (recommended). Then close " + b + " and open it again; it stays cut off until you give it its internet back from the alert\n" +
+			"No = Unfreeze it and give " + b + " its internet back (this time only: nothing gets trusted)\n" +
+			"Cancel = Decide later (it stays frozen, " + b + " stays cut off)" + isoNote
+		return text, mbYesNoCancel | mbIconError, []string{"kill", a.ID}, []string{"resume", a.ID}
 	case frozen:
 		text = body + "\nABA froze that " + b + ", all of it, and what started it: something ran its own code inside it.\n\n" +
 			"Kill them?\n" +

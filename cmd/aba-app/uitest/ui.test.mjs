@@ -122,7 +122,8 @@ for (const name of ALERTS) {
       let o = await open(`home=${a.frozenNow ? 'frozen' : 'protected'}&alert=${name}&screen=caught&tier=${tier}`);
       let t = await screenText(o.page);
       if (a.program) assert.ok(t.includes(a.program.name), 'the program');
-      assert.match(t, a.frozenNow ? /Frozen\./ : a.test ? /Test passed\./ : /Killed\.|Trusted\.|Noted\.|Stopped\./);
+      // (the browser you're using is never frozen: it's cut off, what put its code in is frozen)
+      assert.match(t, a.keptRunning && a.cutOff ? /Cut off\./ : a.frozenNow ? /Frozen\./ : a.test ? /Test passed\./ : /Killed\.|Trusted\.|Noted\.|Stopped\./);
       assert.equal(await o.page.locator('.c-actions button').count(), a.buttons.length, 'its answers');
       if (a.report && !a.report.pending) assert.ok(t.includes(a.report.headline), 'did it take real data');
       // (its words, shown or not: the badge shows only over the 3D scene, and is hidden from screen readers when it isn't)
@@ -148,7 +149,7 @@ for (const name of ALERTS) {
         await o.page.locator('.r-full button').click();
         t = await screenText(o.page);
         for (const sec of r.sections) assert.ok(t.includes(sec.lines[0].trim().split('‹')[0].trim().slice(0, 40)), 'section ' + sec.key);
-      } else for (const c of a.checklist) assert.ok(t.includes(c.slice(0, 30)), 'what to do: ' + c);
+      } else for (const c of a.checklist) assert.ok(t.includes(c.split(/: |, then /)[0].slice(0, 30)), 'what to do: ' + c); // ("Log out everywhere: …" is a heading and its text)
       for (const d of a.did) assert.ok(t.includes(d.words));
       if (a.mine) { assert.ok(t.includes(a.mine.pool)); assert.ok(t.includes(a.mine.wallet)); }
       if (a.clipper) assert.ok(t.includes(a.clipper.wallet));
