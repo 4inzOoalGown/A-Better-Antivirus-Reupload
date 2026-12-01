@@ -90,11 +90,13 @@ func recentFolder(u config.UserInfo) string { return "" }
 // Control does.
 func checkAppControl(running bool, add func(l Level, name, detail, fix string)) {}
 
-// waitingFix is what lets ABA plant the baits macOS refused at setup (see
-// the "Baits waiting" check): Full Disk Access, unless the service has it.
-func waitingFix() string {
+// waitingWhy says why the baits in the "Baits waiting" check aren't planted
+// yet, and what lets ABA plant them: Full Disk Access, unless the service
+// has it already (then it's up to macOS: the service keeps trying).
+func waitingWhy() (why, fix string) {
 	if svcctl.Watching() {
-		return ""
+		return "macOS still doesn't let ABA make their folders, even with Full Disk Access. ABA tries again every 5 minutes", ""
 	}
-	return "System Settings > Privacy & Security > Full Disk Access: switch on \"" + paths.ServiceDisplayName + "\""
+	return "macOS didn't let ABA make their folders. ABA plants them by itself once it has Full Disk Access",
+		"System Settings > Privacy & Security > Full Disk Access: switch on \"" + paths.ServiceDisplayName + "\""
 }
