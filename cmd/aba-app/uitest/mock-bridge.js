@@ -285,7 +285,13 @@
     tier: Q.get('tier') || undefined, reduced: Q.has('reduced') ? true : (Q.has('motion') ? false : undefined), manual: Q.has('manual'),
     screen: Q.get('screen') || '', stageH: Number(Q.get('stageh')) || 0, alert: pick && !Q.has('open') ? pick.id : '', fixedNow: !Q.has('realnow'), calls,
     // a catch while the app is open: the alert goes into the snapshot and the open request
-    catchNow(name = 'frozen-sent') { const a = clone(F['alert-' + name]); alerts[a.id] = a; const fz = clone(F['home-frozen']); fz.preset = snap.preset; snap = fz; pending.push(a.id); },
+    // (a notice, catchNow('notice'), freezes nothing: it goes into the history and the open request)
+    catchNow(name = 'frozen-sent') {
+      const a = clone(F['alert-' + name]); alerts[a.id] = a;
+      if (a.notice) history.items.unshift({ id: a.id, shortId: a.shortId, time: a.time, category: a.category, tier: a.tier, outcome: a.outcome, program: '', title: a.title, line: a.summary, icon: 'system', test: false, notice: true });
+      else { const fz = clone(F['home-frozen']); fz.preset = snap.preset; snap = fz; }
+      pending.push(a.id);
+    },
     state: () => ({ prefs: clone(prefs), snap, settings, alerts, catalog, trusted, baits, uninstalled, tourLeft, newsSeen: [...newsSeen] }),
     secretsSent,
   };

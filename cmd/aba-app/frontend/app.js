@@ -174,7 +174,9 @@ function watchProgress(cb) {
 
 /* ---------------- what's in ice on the scene ---------------- */
 // A catch in one sentence for screen readers: what, and that it's waiting for an answer.
-const catchWords = a => t(a.frozenNow ? 'a11y.caughtFrozen' : 'a11y.caught', { program: a.program ? a.program.name : t('scene.aProgram') });
+// A notice (no program caught: AlertRow.notice) says so, with its title.
+const catchWords = a => a.notice ? t('a11y.notice', { title: goT(a.title) })
+  : t(a.frozenNow ? 'a11y.caughtFrozen' : 'a11y.caught', { program: a.program ? a.program.name : t('scene.aProgram') });
 const catchInfo = a => ({ baitId: a.baits[0] ? a.baits[0].id : '', label: a.baits[0] ? a.baits[0].label : '', program: a.program ? a.program.name : '' });
 const rowInfo = r => { const t = S.snap && S.snap.baits.tags.find(x => x.label === r.bait); return { baitId: t ? t.id : '', label: r.bait || '', program: r.program || '' }; };
 // Whatever is frozen now sits in its ice cube; nothing else does.

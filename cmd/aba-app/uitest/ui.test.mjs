@@ -124,7 +124,7 @@ for (const name of ALERTS) {
       let t = await screenText(o.page);
       if (a.program) assert.ok(t.includes(a.program.name), 'the program');
       // (the browser you're using is never frozen: it's cut off, what put its code in is frozen)
-      assert.match(t, a.keptRunning && a.cutOff ? /Cut off\./ : a.frozenNow ? /Frozen\./ : a.test ? /Test passed\./ : /Killed\.|Trusted\.|Noted\.|Stopped\./);
+      assert.match(t, a.keptRunning && a.cutOff ? /Cut off\./ : a.frozenNow ? /Frozen\./ : a.test ? /Test passed\./ : a.notice ? /Heads up\./ : /Killed\.|Trusted\.|Noted\.|Stopped\./);
       assert.equal(await o.page.locator('.c-actions button').count(), a.buttons.length, 'its answers');
       if (a.report && !a.report.pending) assert.ok(t.includes(a.report.headline), 'did it take real data');
       // (its words, shown or not: the badge shows only over the 3D scene, and is hidden from screen readers when it isn't)
@@ -176,6 +176,50 @@ for (const home of ['protected', 'frozen']) {
     await done();
   });
 }
+
+/* ---------------- a notice is not a catch ---------------- */
+// An alert with no program (ransomware undo turned off, file auditing off, a
+// decoy retired, restore copies gone) is ABA telling you something about
+// itself. Turning undo off in Settings › Undo showed "Caught." and announced
+// "ABA caught A program." (0.11 release test). It still opens by itself (a
+// program clicking in the app could be what turned undo off), as a notice.
+test('a notice (no program caught) opens by itself as a notice, never as a catch', async () => {
+  const n = fixture('alert-notice');
+  assert.equal(n.notice, true); assert.equal(n.program, undefined);
+  const o = await open('home=protected&screen=settings&tier=light');
+  await o.page.evaluate(() => window.__abaDev.catchNow('notice'));
+  await o.page.evaluate(id => window.__aba.present(id), n.id);
+  await o.settle(9, 22);
+  await o.page.waitForFunction(() => document.querySelector('#announce').textContent.length > 0);
+  assert.equal(await text(o.page, '#announce'), 'A notice from ABA: Ransomware undo was turned off.');
+  assert.equal(await o.page.evaluate(() => document.body.dataset.screen), 'caught');
+  assert.equal(await o.page.locator('#caught').getAttribute('aria-label'), 'Notice');
+  assert.equal(await o.page.locator('#caught').getAttribute('data-tone'), 'warn');
+  let t = await screenText(o.page);
+  assert.equal(await text(o.page, '#caught h1'), 'Heads up.');
+  for (const w of ['Ransomware undo was turned off', 'This is a notice: no program was caught.', 'What it means:', 'turn it back on in Settings › Undo']) assert.ok(t.includes(w), w);
+  for (const w of [/Caught\./, /ABA caught/, /A program/, /Why ABA noticed/, /protection level/]) assert.doesNotMatch(t, w);
+  await o.page.locator('#caught [data-go=report]').click(); await o.settle(9, 12);
+  t = await screenText(o.page);
+  assert.ok(t.includes('Back to the notice')); assert.ok(!t.includes('Back to the catch'));
+  // History: an amber dot that isn't an ice cube ("every ice cube is something ABA caught")
+  await o.page.evaluate(() => window.__aba.go('history')); await o.settle(9, 12);
+  const cell = o.page.locator('#cal button[aria-label^="Nov 26"]');
+  assert.match(await cell.getAttribute('class'), /\bn\b/);
+  assert.doesNotMatch(await cell.getAttribute('class'), /\bf\b/);
+  assert.equal(await cell.locator('i').count(), 0, 'no ice cube');
+  assert.ok((await screenText(o.page)).includes('Notice, nothing caught'), 'the legend says what the dot is');
+  await o.done();
+});
+
+test('locked view opened for an alert nothing waits on: no "caught", no "decide"', async () => {
+  const { page, done } = await open('mode=locked&home=protected&alert=notice&open=1');
+  const t = await text(page, '#locked');
+  assert.match(t, /ABA has something to tell you/);
+  assert.match(t, /An administrator can open ABA to see what it is\./);
+  assert.doesNotMatch(t, /caught|needs to decide/);
+  await done();
+});
 
 /* ---------------- hostile strings are text ---------------- */
 test('hostile strings render as plain text', async () => {
