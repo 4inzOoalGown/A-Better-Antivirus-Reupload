@@ -8,11 +8,14 @@
 ;
 ; which protects the PC with the recommended baits, the Balanced response and
 ; automatic updates. The optional extras (phone alerts, the clipboard and
-; miner traps, ransomware undo, NetShield) stay off: the ABA app's welcome tour offers them
+; miner traps, NetShield) stay off: the ABA app's welcome tour offers them
 ; the first time it opens, which is what Setup's last page does (aba install
-; leaves it what to ask: internal/tour). Options on Setup's command line
-; (/NTFYTOPIC=, /MINERS=, /UNDO=, ...: for IT) are passed on, and the tour doesn't
-; ask those again.
+; leaves it what to ask: internal/tour). Ransomware undo stays off too and is
+; never offered: it uses disk space, so it's turned on in the app's
+; Settings > Undo only. Options on
+; Setup's command line (/NTFYTOPIC=, /MINERS=, ...: for IT) are passed on, and
+; the tour doesn't ask those again; /UNDO=1 is IT's explicit way to turn undo
+; on at install.
 ;
 ; from the copy it carries. ABA does everything itself: it copies itself to
 ; Program Files, creates the service, plants the baits, and adds its own entry
@@ -632,12 +635,28 @@ end;
 
 // ---- what changes ----
 
+// RtfText escapes S for the RTF in the "what changes" window: \ { } get a
+// backslash, and every character past ASCII is written as \uN? so accented
+// words (Setup's five languages) read right whatever the PC's code page is.
 function RtfText(const S: String): String;
+var
+  I, C: Integer;
 begin
-  Result := S;
-  StringChangeEx(Result, '\', '\\', True);
-  StringChangeEx(Result, '{', '\{', True);
-  StringChangeEx(Result, '}', '\}', True);
+  Result := '';
+  for I := 1 to Length(S) do
+  begin
+    C := Ord(S[I]);
+    if (S[I] = '\') or (S[I] = '{') or (S[I] = '}') then
+      Result := Result + '\' + S[I]
+    else if C > 127 then
+    begin
+      if C > 32767 then
+        C := C - 65536;
+      Result := Result + '\u' + IntToStr(C) + '?';
+    end
+    else
+      Result := Result + S[I];
+  end;
 end;
 
 // One "what changes" entry: a bold heading and a sentence or two under it.

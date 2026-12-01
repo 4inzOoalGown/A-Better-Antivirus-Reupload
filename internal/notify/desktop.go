@@ -146,9 +146,9 @@ func Details(a *alerts.Alert) string {
 	var b strings.Builder
 	fmt.Fprintln(&b, sentence(a.Summary))
 	if p := a.Process; p != nil {
-		fmt.Fprintf(&b, "\nProgram: %s (pid %d)\n", a.ExeName(), p.PID)
+		fmt.Fprintf(&b, "\nProgram: %s (pid %d)\n", alerts.Visible(a.ExeName()), p.PID)
 		if p.Image != "" {
-			fmt.Fprintln(&b, p.Image)
+			fmt.Fprintln(&b, alerts.Visible(p.Image))
 		}
 		sig := p.Signature.String()
 		if a.Kind == alerts.KindMiner && p.Signature.Valid {
@@ -158,10 +158,19 @@ func Details(a *alerts.Alert) string {
 		}
 		fmt.Fprintf(&b, "%s: %s\n", vouchLabel, sig)
 		if p.Origin != nil {
-			fmt.Fprintln(&b, p.Origin.Line(p.Image))
+			fmt.Fprintln(&b, alerts.Visible(p.Origin.Line(p.Image)))
 		}
-		if len(p.Parents) > 0 && !p.Parents[0].Exited {
-			fmt.Fprintf(&b, "Started by: %s\n", procBase(p.Parents[0].Image))
+		if h := p.Hosted; h != nil {
+			fmt.Fprintln(&b, h.Line(nil))
+		}
+		switch {
+		case len(p.Parents) > 1:
+			fmt.Fprintf(&b, "Started by: %s\n", alerts.StartChain(p, a.ExeName()))
+		case len(p.Parents) == 1 && !p.Parents[0].Exited:
+			fmt.Fprintf(&b, "Started by: %s\n", alerts.Visible(procBase(p.Parents[0].Image)))
+		}
+		for _, l := range alerts.SecurityLines(p) {
+			fmt.Fprintln(&b, l)
 		}
 	}
 	for _, h := range a.Baits {
@@ -277,9 +286,11 @@ func ShowPopup(a *alerts.Alert, cli string) {
 		// Nothing was done to it: one click to say it's yours.
 		icon := uint32(mbIconWarning)
 		ask := "\nShould " + a.ExeName() + " be reading " + baitWhat(a) + "?\n\n"
-		if _, why := trust.Rule(a); why == "" {
+		forGood := trust.ForGood(a)
+		if forGood {
 			ask += "Yes = It's mine: trust it for this, no more alerts about it\n"
 		} else {
+			_, why := trust.Rule(a)
 			ask += "Yes = It's mine (just this once: " + why + ")\n"
 		}
 		ask += "No = Not sure: keep alerting (review later with `aba alerts`)" + warnings(a)
@@ -287,7 +298,11 @@ func ShowPopup(a *alerts.Alert, cli string) {
 			icon = mbIconError
 		}
 		if messageBox(title, body+ask, mbYesNo|icon) == idYes && cli != "" {
-			RunElevated(cli, "trust", a.ID)
+			if forGood {
+				RunElevated(cli, "trust", a.ID)
+			} else {
+				RunElevated(cli, "trust", "--once", a.ID)
+			}
 		}
 	}
 }
@@ -306,7 +321,24 @@ func browserPopup(a *alerts.Alert, body string) (text string, flags uint32, yes,
 		isoNote = "\n\nYour " + platform.PC + " is isolated from the network too. When it's safe, run `aba release` as admin."
 	}
 	check := "Check " + b + "'s extensions and remove any you don't know. If you didn't add one lately, something on this " + platform.PC + " is running its code inside " + b + ": follow the steps in `aba alerts show " + a.ID + "`."
+	inj := alerts.InjectorNames(a)
 	switch {
+	case a.Verdict.OnScreen && frozen:
+		// (The summary, at the top, says plainly why the window froze.)
+		text = body + "\nIf you started that yourself, give it back with No (Resume). Otherwise kill it: code that isn't " + b + "'s ran inside it.\n\n" +
+			"Kill them?\n" +
+			"Yes = Kill it and what started it\n" +
+			"No = Resume: give it back (this time only: nothing gets trusted)\n" +
+			"Cancel = Decide later (it stays frozen)" + isoNote
+		return text, mbYesNoCancel | mbIconError, []string{"kill", a.ID}, []string{"resume", a.ID}
+	case a.Verdict.KeepRunning && frozen && len(inj) > 0:
+		// (The summary, at the top, says it was left running and cut off.)
+		text = body + "\nABA froze " + strings.Join(inj, ", ") + ": it holds a way into " + b + "'s memory, so it's the program that put its code there, and it would have sent on what that code took.\n" + check + "\n\n" +
+			"Kill it?\n" +
+			"Yes = Kill it (recommended). Then close " + b + " and open it again; it stays cut off until you give it its internet back from the alert\n" +
+			"No = Unfreeze it and give " + b + " its internet back (this time only: nothing gets trusted)\n" +
+			"Cancel = Decide later (it stays frozen, " + b + " stays cut off)" + isoNote
+		return text, mbYesNoCancel | mbIconError, []string{"kill", a.ID}, []string{"resume", a.ID}
 	case frozen:
 		text = body + "\nABA froze that " + b + ", all of it, and what started it: something ran its own code inside it.\n\n" +
 			"Kill them?\n" +

@@ -40,3 +40,6 @@ func xattr(path, name string) []byte {
 	}
 	return b[:n]
 }
+
+// FromZone is Windows' download mark (a Zone.Identifier stream): none here.
+func FromZone(path string, data []byte) *Origin { return nil }

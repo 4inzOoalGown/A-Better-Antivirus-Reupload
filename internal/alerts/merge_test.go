@@ -35,6 +35,22 @@ func TestMergeKeepsTheCLIsAnswer(t *testing.T) {
 	}
 }
 
+// The program that put its code into the browser you're using, killed from
+// the CLI, leaves the alert open (the browser is still cut off): the CLI's
+// note says so, and the service's later copy keeps it.
+func TestMergeKeepsTheCLIsNoteOnAnOpenAlert(t *testing.T) {
+	svc := &Alert{ID: "x", Status: "open"}
+	disk := &Alert{ID: "x", Status: "open", Note: "killed the program that put its code into Chrome; Chrome's internet stays cut until you give it back",
+		Actions: []ActionResult{{Action: config.ActionKill, OK: true, Detail: "by you", Time: time.Now()}}}
+	if got := Merge(disk, svc); got.Status != "open" || got.Note != disk.Note || !got.Did(config.ActionKill) {
+		t.Fatalf("merged: %+v", got)
+	}
+	svc.Note = "the service's own"
+	if got := Merge(disk, svc); got.Note != "the service's own" {
+		t.Fatalf("the service's note wins when it has one: %q", got.Note)
+	}
+}
+
 // Ticks and takedowns are written by the CLI only: the service's later
 // copy of the alert (an autopsy finishing) never takes them away.
 func TestMergeKeepsTicksAndTakedowns(t *testing.T) {

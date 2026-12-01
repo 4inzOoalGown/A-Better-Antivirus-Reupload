@@ -6,10 +6,11 @@
 // which repaints it when the theme changes.
 
 // The dark palette's colours (icons.js COLORS and a few of their own) and
-// what each is in the light theme: deeper, so they read on white.
+// what each is in the light theme: deeper, so they read on white (charts and
+// icons at 3:1 or more against the light background, WCAG 1.4.11).
 const LIGHT = {
-  '#6ee7a0': '#2fae6b', '#a6dbff': '#3d8fd6', '#ffcf66': '#e3a01b', '#ff5545': '#e2402c', '#eef1ec': '#5c6962',
-  '#8fe3d2': '#1fa08c', '#8d978f': '#a7b0aa', '#b9ffd6': '#36c27c', '#ff8fb1': '#df4f7c', '#57c487': '#2f9e62',
+  '#6ee7a0': '#23955a', '#a6dbff': '#3882c4', '#ffcf66': '#b8790a', '#ff5545': '#e2402c', '#eef1ec': '#5c6962',
+  '#8fe3d2': '#1b8c79', '#8d978f': '#a7b0aa', '#b9ffd6': '#36c27c', '#ff8fb1': '#df4f7c', '#57c487': '#1f8a52',
 };
 
 let pref = 'system', light = false, sys = null;

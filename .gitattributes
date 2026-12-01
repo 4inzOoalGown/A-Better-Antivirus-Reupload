@@ -5,3 +5,8 @@ internal/minertrap/miner-pools.txt -text
 # The desktop app embeds its frontend byte for byte (vendored files are
 # checked against their SHA-256): never convert line endings there.
 cmd/aba-app/frontend/** -text
+
+# The flight recorder's list of real stores' files: storelist.bin is
+# storelist.txt scrambled, byte for byte (a test checks), so neither may change.
+internal/baits/storelist.txt -text
+internal/baits/storelist.bin binary

@@ -10,6 +10,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/autopsy"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
+	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
 	"github.com/vulnix0x4/a-better-antivirus/internal/trust"
 )
 
@@ -40,6 +41,9 @@ func browserUser(t *testing.T, preset string, starter uint32, starterImage strin
 	for _, p := range b.PIDs {
 		f.browsers[p] = b
 		f.images[p] = b.Image
+		if p != b.Main {
+			f.parents[p] = []procinfo.Ancestor{{PID: b.Main, Image: b.Image, CreateTime: b.MainCreate}}
+		}
 	}
 	signed(f, b.Image, "Google LLC")
 	signed(f, explorerExe, "Microsoft Windows")
@@ -189,6 +193,298 @@ func TestTheBrowserYoureUsingKeepsRunning(t *testing.T) {
 		if _, why := trust.Rule(a); why == "" || trust.OneClick(a) {
 			t.Fatalf("%s: one click must not trust chrome.exe for its fake profile", preset)
 		}
+	}
+}
+
+// Code put into the browser you're using hands what it reads to the program
+// that put it there, which sends it on itself: cutting the browser's
+// internet doesn't stop that. The program holding a handle able to write into
+// the browser is frozen (the browser keeps running) and, being an unsigned
+// file in your folders, cut off; a signed one is only named, neutrally;
+// Windows' core processes and the browser's own are left out.
+func TestTheBrowserYoureUsingFreezesWhatPutItsCodeIn(t *testing.T) {
+	const discordExe = `C:\Users\bob\AppData\Local\Discord\app-1.0\Discord.exe`
+	const csrssExe = `C:\Windows\System32\csrss.exe`
+	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, nil)
+	f.visible[1000] = true
+	f.images[900], f.images[3000], f.images[688] = ghostExe, discordExe, csrssExe
+	signed(f, discordExe, "Discord Inc.")
+	signed(f, csrssExe, "Microsoft Windows")
+	f.holders = map[uint32][]procinfo.Holder{1000: {{PID: 688, Access: 0x1fffff}, {PID: 1001, Access: 0x1fffff}, {PID: 900, Access: 0x1fffff}, {PID: 3000, Access: 0x28}}}
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	a := only(f)
+	if a == nil || a.Tier != config.TierCritical || !a.Verdict.KeepRunning || a.Instant {
+		t.Fatalf("alert %+v", a)
+	}
+	if len(f.suspended) != 1 || f.suspended[0] != 900 || hasP(frozenPIDs(f), 1000) || !hasP(frozenPIDs(f), 900) {
+		t.Fatalf("suspended %v, frozen %v", f.suspended, frozenPIDs(f))
+	}
+	if got := strings.Join(f.blocked, "|"); got != chromeExe+"|"+ghostExe {
+		t.Fatalf("blocked %v", f.blocked)
+	}
+	if inj := alerts.InjectorNames(a); len(inj) != 1 || inj[0] != "ghost.exe (pid 900)" {
+		t.Fatalf("injectors %q, actions %+v", inj, a.Actions)
+	}
+	also := false
+	for _, x := range a.Actions {
+		also = also || (x.Action == config.ActionBlockProgram && x.Detail == config.AlsoBlocked+ghostExe)
+	}
+	if !also {
+		t.Fatalf("no action line for cutting off ghost.exe: %+v", a.Actions)
+	}
+	why := strings.Join(a.Verdict.Reasons, "\n")
+	if !strings.Contains(why, ghostExe+" holds a handle") || !strings.Contains(why, "also has access to this Chrome: Discord.exe (pid 3000), signed by Discord Inc. (usually normal: left alone)") || strings.Contains(why, "csrss") {
+		t.Fatalf("reasons:\n%s", why)
+	}
+	if !strings.Contains(a.Summary, "It froze ghost.exe (pid 900), the program that put its code in") || !a.Did(config.ActionLeftRunning) {
+		t.Fatalf("summary %q, actions %+v", a.Summary, a.Actions)
+	}
+	if got := alerts.Answers(a, f.state); strings.Join(got, ",") != "kill,resume" {
+		t.Fatalf("answers %v", got)
+	}
+	if steps := alerts.NextSteps(a); len(steps) != 2 || !strings.HasPrefix(steps[0][0], "aba kill") || !strings.Contains(steps[0][1], "Chrome keeps running") {
+		t.Fatalf("next steps %v", steps)
+	}
+	// The autopsy looks into ghost.exe, never Chrome.
+	time.Sleep(20 * time.Millisecond)
+	f.mu.Lock()
+	cases := append([]autopsy.Case(nil), f.cases...)
+	f.mu.Unlock()
+	if len(cases) != 1 || cases[0].PID != 900 || cases[0].Image != ghostExe || cases[0].Hijacked != "chrome-profile" || hasP(cases[0].Frozen, 1000) || cases[0].Running[1000] != "chrome-profile" {
+		t.Fatalf("autopsy cases %+v", cases)
+	}
+}
+
+// The program that put its code in started the browser too (a launcher keeps
+// a full handle to what it starts), and runs elevated (stealers elevate, so
+// the browser counts as yours): it's frozen with what else it started,
+// never the browser you're using or any process of it. Another copy of the
+// browser's program it started (not part of your browser) is frozen with it.
+func TestInjectorThatStartedTheBrowserNeverFreezesIt(t *testing.T) {
+	e, f, bait, b := browserUser(t, "balanced", 900, ghostExe, nil)
+	f.visible[1000] = true
+	f.elevated[900] = true
+	f.images[905], f.images[1500] = `C:\Users\bob\AppData\Local\Temp\x\helper.exe`, chromeExe
+	f.children = map[uint32][]uint32{900: {1000, 905, 1500}, 1000: {1001, 1002}}
+	f.holders = map[uint32][]procinfo.Holder{1000: {{PID: 900, Access: 0x1fffff}}}
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	a := only(f)
+	if a == nil || !a.Verdict.KeepRunning {
+		t.Fatalf("alert %+v (starter %d)", a, b.Starter)
+	}
+	for _, p := range f.suspended {
+		if p == 1000 || p == 1001 || p == 1002 {
+			t.Fatalf("the browser was frozen: %v", f.suspended)
+		}
+	}
+	if !hasP(f.suspended, 900) || !hasP(f.suspended, 905) || !hasP(f.suspended, 1500) || alerts.InjectorNames(a) == nil {
+		t.Fatalf("the elevated injector and its helper weren't frozen: %v, actions %+v", f.suspended, a.Actions)
+	}
+	for _, x := range f.state.Frozen {
+		if x.PID == 1000 || x.PID == 1001 || x.PID == 1002 {
+			t.Fatalf("the browser you're using on the frozen list (kill would end it): %+v", f.state.Frozen)
+		}
+	}
+}
+
+// A script host holding the handle (PowerShell, cmd) is frozen, but its file
+// isn't cut off for everyone: only an unsigned file in your folders is.
+func TestScriptHostInjectorIsFrozenNotBlocked(t *testing.T) {
+	const psExe = `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`
+	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, nil)
+	f.visible[1000] = true
+	f.images[700] = psExe
+	signed(f, psExe, "Microsoft Windows")
+	f.holders = map[uint32][]procinfo.Holder{1000: {{PID: 700, Access: 0x1fffff}}}
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	a := only(f)
+	if a == nil || !hasP(f.suspended, 700) || alerts.InjectorNames(a) == nil {
+		t.Fatalf("alert %+v, suspended %v", a, f.suspended)
+	}
+	if len(f.blocked) != 1 || f.blocked[0] != chromeExe {
+		t.Fatalf("blocked %v: PowerShell must not lose its internet for everyone", f.blocked)
+	}
+	for _, b := range f.state.Blocked {
+		if b.Path == psExe {
+			t.Fatalf("PowerShell on the blocked list")
+		}
+	}
+}
+
+// Holders that are gone, or whose program can't be found, are left alone;
+// with Alert only, a likely injector is named, nothing is frozen.
+func TestInjectorGoneOrAlertOnly(t *testing.T) {
+	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, nil)
+	f.visible[1000] = true
+	f.images[900] = ghostExe
+	f.gone[900] = true
+	f.holders = map[uint32][]procinfo.Holder{1000: {{PID: 900, Access: 0x1fffff}, {PID: 901, Access: 0x1fffff}}} // 901: no image
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	if a := only(f); a == nil || len(f.suspended) != 0 || alerts.InjectorNames(a) != nil {
+		t.Fatalf("alert %+v, suspended %v", a, f.suspended)
+	}
+	e, f, bait, _ = browserUser(t, "alert", 4410, explorerExe, nil)
+	f.visible[1000] = true
+	f.images[900] = ghostExe
+	f.holders = map[uint32][]procinfo.Holder{1000: {{PID: 900, Access: 0x1fffff}}}
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	a := only(f)
+	if a == nil || len(f.suspended) != 0 || len(a.Actions) != 0 || !strings.Contains(strings.Join(a.Verdict.Reasons, "\n"), ghostExe+" holds a handle") {
+		t.Fatalf("alert only: %+v, suspended %v", a, f.suspended)
+	}
+}
+
+// A stealer starts its own copy of the genuine browser (the same program
+// file), runs its code in it, and has that copy write into the browser
+// you're using: the copy isn't part of your browser (it isn't started by
+// it), so it's an injector, frozen with what started it, and the browser you
+// use is still spared.
+func TestASecondCopyOfTheBrowserIsAnInjector(t *testing.T) {
+	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, nil)
+	f.visible[1000] = true
+	cp := &procinfo.BrowserInstance{Main: 2000, MainCreate: 1, Image: chromeExe, PIDs: []uint32{2000}, Starter: 900, StarterImage: ghostExe, StarterCreate: 1}
+	f.browsers[2000], f.images[2000], f.images[900] = cp, chromeExe, ghostExe
+	f.parents[2000] = []procinfo.Ancestor{{PID: 900, Image: ghostExe, CreateTime: 1}}
+	f.children = map[uint32][]uint32{900: {2000}}
+	f.holders = map[uint32][]procinfo.Holder{1000: {{PID: 1001, Access: 0x1fffff}, {PID: 2000, Access: 0x1fffff}}}
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	a := only(f)
+	if a == nil || !a.Verdict.KeepRunning {
+		t.Fatalf("alert %+v", a)
+	}
+	if !hasP(f.suspended, 2000) || !hasP(f.suspended, 900) || hasP(f.suspended, 1000) || hasP(f.suspended, 1001) {
+		t.Fatalf("suspended %v", f.suspended)
+	}
+	inj := strings.Join(alerts.InjectorNames(a), "|")
+	why := strings.Join(a.Verdict.Reasons, "\n")
+	if inj != "chrome.exe (pid 2000)" || strings.Join(alerts.InjectorStarters(a), "|") != "ghost.exe (pid 900)" || !strings.Contains(why, "a second copy of Chrome, not part of the one you're using, started by ghost.exe") {
+		t.Fatalf("injectors %q\nreasons:\n%s", inj, why)
+	}
+	if got := strings.Join(f.blocked, "|"); got != chromeExe+"|"+ghostExe {
+		t.Fatalf("blocked %v (Chrome's own file is never cut off for the copy)", f.blocked)
+	}
+}
+
+// A stealer you opened from the browser's download bar has the browser as
+// its parent: it isn't the browser (it doesn't run the browser's program), so
+// it's an injector like any other, frozen; the browser's own processes,
+// including its crash handler (which holds a handle to the main process and
+// that the main process holds none to), are still left alone.
+func TestDownloadBarStealerIsAnInjector(t *testing.T) {
+	const stealer = `C:\Users\bob\Downloads\invoice.exe`
+	e, f, bait, b := browserUser(t, "balanced", 4410, explorerExe, nil)
+	f.visible[1000] = true
+	f.images[3000] = stealer
+	f.parents[3000] = []procinfo.Ancestor{{PID: 1000, Image: chromeExe, CreateTime: 1}, {PID: 4410, Image: explorerExe, CreateTime: 1}}
+	f.images[1009] = chromeExe // the crash handler: not in the list gathered earlier
+	f.parents[1009] = []procinfo.Ancestor{{PID: 1000, Image: chromeExe, CreateTime: 1}}
+	_ = b
+	f.holders = map[uint32][]procinfo.Holder{1000: {{PID: 1001, Access: 0x1fffff}, {PID: 1009, Access: 0x1f3fff}, {PID: 3000, Access: 0x1fffff}}}
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	a := only(f)
+	if a == nil || !a.Verdict.KeepRunning {
+		t.Fatalf("alert %+v", a)
+	}
+	if !hasP(f.suspended, 3000) || hasP(f.suspended, 1000) || hasP(f.suspended, 1001) || hasP(f.suspended, 1009) {
+		t.Fatalf("suspended %v", f.suspended)
+	}
+	if why := strings.Join(a.Verdict.Reasons, "\n"); !strings.Contains(why, stealer+" holds a handle") {
+		t.Fatalf("reasons:\n%s", why)
+	}
+}
+
+// A holder whose signature couldn't be checked in time (a slow or busy
+// disk: nothing about the file), where only administrators write, is named,
+// not frozen: the same rule the engine uses for a reader's kin.
+func TestInjectorUncheckedSignatureIsNamedNotFrozen(t *testing.T) {
+	const psExe = `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`
+	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, nil)
+	f.visible[1000] = true
+	f.images[3400] = psExe
+	f.sigs[psExe] = provenance.Result{Unknown: true, Unchecked: provenance.UncheckedSlow}
+	f.holders = map[uint32][]procinfo.Holder{1000: {{PID: 3400, Access: 0x1fffff}}}
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	a := only(f)
+	if a == nil || hasP(f.suspended, 3400) || !strings.Contains(strings.Join(a.Verdict.Reasons, "\n"), "powershell.exe (pid 3400)") {
+		t.Fatalf("suspended %v, alert %+v", f.suspended, a)
+	}
+}
+
+// Windows' own PowerShell run outside your session (a PC's management:
+// Intune, SCCM, an RMM agent) holding the browser's handle is named, not
+// frozen.
+func TestSystemPowerShellHolderIsNamedNotFrozen(t *testing.T) {
+	const psExe = `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`
+	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, nil)
+	f.visible[1000] = true
+	f.images[3300] = psExe
+	f.session0 = map[uint32]bool{3300: true}
+	signed(f, psExe, "Microsoft Windows")
+	f.holders = map[uint32][]procinfo.Holder{1000: {{PID: 3300, Access: 0x1fffff}}}
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	a := only(f)
+	why := strings.Join(a.Verdict.Reasons, "\n")
+	if hasP(f.suspended, 3300) || !strings.Contains(why, "powershell.exe (pid 3300)") || !strings.Contains(why, "named, not frozen") {
+		t.Fatalf("suspended %v\nreasons:\n%s", f.suspended, why)
+	}
+}
+
+// A program running outside your session (a stealer made into a SYSTEM
+// scheduled task) holding such a handle is named and, if ABA would stop it
+// for reading a bait, frozen; a signed service isn't even named.
+func TestInjectorOutsideYourSession(t *testing.T) {
+	const svcExe = `C:\ProgramData\Updater\svc.exe`
+	const avExe = `C:\Program Files\Some AV\avsvc.exe`
+	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, nil)
+	f.visible[1000] = true
+	f.images[3100], f.images[3200] = svcExe, avExe
+	f.session0 = map[uint32]bool{3100: true, 3200: true}
+	signed(f, avExe, "Some AV Ltd")
+	f.holders = map[uint32][]procinfo.Holder{1000: {{PID: 3100, Access: 0x1fffff}, {PID: 3200, Access: 0x1fffff}}}
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	a := only(f)
+	why := strings.Join(a.Verdict.Reasons, "\n")
+	if !hasP(f.suspended, 3100) || hasP(f.suspended, 3200) || !strings.Contains(why, svcExe+" holds a handle") || !strings.Contains(why, "outside your session") || strings.Contains(why, "avsvc") {
+		t.Fatalf("suspended %v\nreasons:\n%s", f.suspended, why)
+	}
+}
+
+// An injector already frozen for another alert isn't frozen twice (a second
+// suspension would outlive resuming the first alert): it's named with that
+// alert.
+func TestInjectorAlreadyFrozen(t *testing.T) {
+	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, nil)
+	f.visible[1000] = true
+	f.images[900] = ghostExe
+	f.state.Frozen = append(f.state.Frozen, config.FrozenProcess{PID: 900, CreateTime: 1, Image: ghostExe, AlertID: "20261130-120000-abcd"})
+	f.holders = map[uint32][]procinfo.Holder{1000: {{PID: 900, Access: 0x1fffff}}}
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	var a *alerts.Alert
+	for _, x := range f.saved {
+		a = x
+	}
+	if a == nil || hasP(f.suspended, 900) || !strings.Contains(strings.Join(a.Verdict.Reasons, "\n"), "already frozen by alert abcd") {
+		t.Fatalf("suspended %v, alert %+v", f.suspended, a)
+	}
+}
+
+// A browser with a window on your screen, frozen whole because a script in
+// Downloads started it: the alert says so plainly, and that Resume gives it
+// back.
+func TestBrowserOnScreenFrozenBecauseAScriptStartedIt(t *testing.T) {
+	const cmdExe = `C:\Windows\System32\cmd.exe`
+	e, f, bait, _ := browserUser(t, "balanced", 900, cmdExe, nil)
+	signed(f, cmdExe, "Microsoft Windows")
+	f.cmdlines[900] = `C:\Windows\System32\cmd.exe /c "C:\Users\bob\Downloads\open-browser.bat"`
+	f.visible[1000] = true
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	a := only(f)
+	if a == nil || a.Verdict.KeepRunning || !a.Verdict.OnScreen || !hasP(f.suspended, 1000) {
+		t.Fatalf("alert %+v, suspended %v", a, f.suspended)
+	}
+	want := "Your Chrome window froze because open-browser.bat in your Downloads folder started it, and then it opened ABA's fake profile. Resume gives it back."
+	if !strings.HasPrefix(a.Summary, want) || a.Verdict.Reasons[0] != want {
+		t.Fatalf("summary %q, reasons %q", a.Summary, a.Verdict.Reasons)
 	}
 }
 

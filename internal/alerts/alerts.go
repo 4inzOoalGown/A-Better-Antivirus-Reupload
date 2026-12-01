@@ -82,6 +82,10 @@ type Process struct {
 	User        string            `json:"user,omitempty"`
 	SHA256      string            `json:"sha256,omitempty"`
 	Signature   provenance.Result `json:"signature"`
+	// TooBig: its file was too big for its signature to be checked before
+	// the alert (Signature may show it checked afterwards). Every run is
+	// judged that way, so it can't be trusted for good: only let go once.
+	TooBig      bool              `json:"tooBig,omitempty"`
 	Parents     []procinfo.Parent `json:"parents,omitempty"`
 	Connections []procinfo.Conn   `json:"connections,omitempty"`
 	TreePIDs    []uint32          `json:"treePids,omitempty"`
@@ -90,6 +94,71 @@ type Process struct {
 	// (or the script it ran, or what started it). The program could have
 	// written that mark itself: it's a lead, not proof.
 	Origin *origin.Origin `json:"origin,omitempty"`
+	// Hosted is what a Windows host program (rundll32, regsvr32, mshta, a
+	// script host, PowerShell) was told to run: the DLL, script or code that
+	// was really at work. Its own file is Windows' and says nothing.
+	Hosted *Hosted `json:"hosted,omitempty"`
+	// Modules are the add-ons (DLLs) loaded in it that aren't the system's
+	// own (outside the Windows folder, and not signed by Microsoft), listed
+	// while it was frozen: unsigned ones first, at most MaxModules.
+	// ModulesMore counts the ones left out.
+	Modules     []Module `json:"modules,omitempty"`
+	ModulesMore int      `json:"modulesMore,omitempty"`
+	// ModulesIncomplete: ABA couldn't finish listing what it had loaded
+	// (it ran out of time, or there was too much): the list isn't all.
+	ModulesIncomplete bool `json:"modulesIncomplete,omitempty"`
+}
+
+// MaxModules is how many loaded add-ons an alert lists.
+const MaxModules = 20
+
+// Hosted is the payload of a host program (see package hosted).
+type Hosted struct {
+	Kind  string `json:"kind"`            // one of the hosted.Kind* values: dll, cpl, script, file, code, url, com
+	Path  string `json:"path,omitempty"`  // the file as Windows would find it, or the URL (kind url)
+	Entry string `json:"entry,omitempty"` // the function rundll32 called ("Start", "#1")
+	Via   string `json:"via,omitempty"`   // the Windows DLL that ran or opened it ("shell32.dll,Control_RunDLL")
+	Code  string `json:"code,omitempty"`  // code written into its command line (kind code), shortened
+	CLSID string `json:"clsid,omitempty"` // the COM object (kind com)
+	// Remote: on another computer, or not a plain path on a drive: ABA
+	// didn't look at it. Missing: not where Windows would look.
+	Remote  bool `json:"remote,omitempty"`
+	Missing bool `json:"missing,omitempty"`
+	// Bait: it's one of ABA's baits (its ID, matched by file, not by name):
+	// not read or checked.
+	Bait string `json:"bait,omitempty"`
+	// Skip says, in words, why ABA didn't look at the file though it's on
+	// this computer ("it's reached through a link", "another program is
+	// holding it"); "" when it did, or hasn't yet.
+	Skip string `json:"skip,omitempty"`
+	// LinkedBefore is a folder Windows searches before the one the file
+	// was found in, that's a link ABA didn't follow: the file Windows ran
+	// may be one there instead (LinkedBeforeWord).
+	LinkedBefore string `json:"linkedBefore,omitempty"`
+	// Unchecked: worked out from the command line only (the alert went out
+	// before ABA looked for the file; it fills the rest in afterwards).
+	Unchecked bool               `json:"unchecked,omitempty"`
+	SHA256    string             `json:"sha256,omitempty"`
+	Signature *provenance.Result `json:"signature,omitempty"` // nil: not checked
+	Origin    *origin.Origin     `json:"origin,omitempty"`
+	// Cwd and UserSID are what the program ran in and as, for looking for
+	// the file once the alert is out (kept in memory only).
+	Cwd     string `json:"-"`
+	UserSID string `json:"-"`
+}
+
+// File reports whether h names a file on this computer that ABA looked at.
+func (h *Hosted) File() bool {
+	return h != nil && h.Path != "" && !h.Remote && !h.Missing && !h.Unchecked && h.Skip == "" && h.Bait == "" && h.Kind != "url" && h.Kind != "code"
+}
+
+// Module is one add-on (DLL) loaded in a caught program, named by Windows
+// itself (the file mapped into its memory, not the program's own list).
+type Module struct {
+	Path      string            `json:"path"`
+	Skip      string            `json:"skip,omitempty"` // why ABA didn't look at it (see Hosted.Skip)
+	SHA256    string            `json:"sha256,omitempty"`
+	Signature provenance.Result `json:"signature"`
 }
 
 type ActionResult struct {
@@ -459,7 +528,8 @@ func SaveFromService(a *Alert) error {
 // the service's copy, plus what the CLI wrote to the file meanwhile. The
 // service adds to an alert (what it found, did and saw), the CLI resolves it.
 // So:
-//   - a resolution on disk (status "resolved" and its note) stays;
+//   - a resolution on disk (status "resolved" and its note) stays, and so
+//     does a note on disk the service's copy doesn't have;
 //   - the actions are both lists together (the CLI adds "killed by you");
 //   - the bait hits are both lists together;
 //   - an autopsy only on disk stays, and the evidence folder the CLI saved
@@ -475,6 +545,9 @@ func Merge(disk, svc *Alert) *Alert {
 	out := *svc
 	if disk.Status == "resolved" && out.Status != "resolved" {
 		out.Status, out.Note = disk.Status, disk.Note
+	}
+	if out.Note == "" {
+		out.Note = disk.Note // (what the CLI said while leaving it open: a kill that left the browser cut off)
 	}
 	if out.Undone.IsZero() {
 		out.Undone = disk.Undone
@@ -645,6 +718,11 @@ func Answers(a *Alert, st *config.State) []string {
 	isolated := st.Isolation != nil && st.Isolation.AlertID == a.ID
 	switch {
 	case a.Verdict.KeepRunning:
+		// The browser itself is never killed; the program that put its
+		// code in it, frozen, can be (see InjectorNames).
+		if st.IsFrozen(a.ID) {
+			out = append(out, "kill")
+		}
 		if held {
 			out = append(out, "resume")
 		}
@@ -725,8 +803,16 @@ func Checklist(a *Alert) []string {
 			platform.CleanupStep,
 		}
 	}
-	if a.Process != nil && a.Process.SHA256 != "" {
-		steps = append(steps, "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/"+a.Process.SHA256)
+	switch p := a.Process; {
+	case p != nil && p.Hosted.File() && p.Hosted.SHA256 != "":
+		// A host program's own file is Windows': what it ran is the one to look up.
+		n := p.Hosted.Noun()
+		if n != "DLL" {
+			n = strings.ToLower(n)
+		}
+		steps = append(steps, "Look the "+n+" it ran up on VirusTotal from another device: https://www.virustotal.com/gui/file/"+p.Hosted.SHA256)
+	case p != nil && p.SHA256 != "":
+		steps = append(steps, "Look the file up on VirusTotal from another device: https://www.virustotal.com/gui/file/"+p.SHA256)
 	}
 	return steps
 }
@@ -753,10 +839,18 @@ func NextSteps(a *Alert) [][2]string {
 	var rows [][2]string
 	switch {
 	case a.Verdict.KeepRunning:
-		// The browser you're using: nothing to kill, and it's never
-		// trusted for a fake profile.
-		if a.Did(config.ActionBlockProgram) {
-			rows = append(rows, [2]string{"aba resume " + id, "give " + BrowserName(a.ExeName()) + " its internet back (nothing gets trusted)"})
+		// The browser you're using: never killed, and never trusted for a
+		// fake profile. The program that put its code in it can be killed.
+		b := BrowserName(a.ExeName())
+		inj := InjectorNames(a)
+		if len(inj) > 0 && !a.Did(config.ActionKill) {
+			rows = append(rows, [2]string{"aba kill " + id, "end " + strings.Join(inj, ", ") + ", the program that put its code into " + b + " (" + b + " keeps running, still cut off)"})
+		}
+		switch {
+		case len(inj) > 0 && !a.Did(config.ActionKill):
+			rows = append(rows, [2]string{"aba resume " + id, "not sure: let " + strings.Join(inj, ", ") + " run again and give " + b + " its internet back (nothing gets trusted)"})
+		case a.Did(config.ActionBlockProgram):
+			rows = append(rows, [2]string{"aba resume " + id, "give " + b + " its internet back (nothing gets trusted)"})
 		}
 	case a.Verdict.Host:
 		if held {
@@ -776,4 +870,50 @@ func NextSteps(a *Alert) [][2]string {
 		rows = append(rows, [2]string{"aba release", "reconnect the " + platform.PC + " when it's safe"})
 	}
 	return rows
+}
+
+// InjectorNames are the programs ABA froze for having their hands in the
+// browser you're using (a KeepRunning alert): "ghost.exe (pid 900)".
+func InjectorNames(a *Alert) []string {
+	for _, x := range a.Actions {
+		if x.Action != config.ActionFreeze || !x.OK {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(x.Detail, config.InjectorFrozen); ok {
+			rest, _, _ = strings.Cut(rest, "; ")
+			return strings.Split(rest, ", ")
+		}
+	}
+	return nil
+}
+
+// OtherAccess are the programs named in a browser-you're-using alert as
+// also having access to the browser, left alone as usually normal
+// ("Discord.exe (pid 3000)"): see the engine's injector search.
+func OtherAccess(a *Alert) []string {
+	var out []string
+	prefix := "also has access to this " + BrowserName(a.ExeName()) + ": "
+	for _, r := range a.Verdict.Reasons {
+		if rest, ok := strings.CutPrefix(r, prefix); ok {
+			name, _, _ := strings.Cut(strings.TrimSuffix(rest, " (usually normal: left alone)"), ", ")
+			out = append(out, name) // its name and pid: the rest is English, for the reasons list
+		}
+	}
+	return out
+}
+
+// InjectorStarters are the programs ABA froze with a copy of the browser for
+// starting it, in a browser-you're-using alert ("hijacktest.exe (pid 900)").
+func InjectorStarters(a *Alert) []string {
+	for _, x := range a.Actions {
+		if x.Action != config.ActionFreeze || !x.OK || !strings.HasPrefix(x.Detail, config.InjectorFrozen) {
+			continue
+		}
+		for _, part := range strings.Split(x.Detail, "; ") {
+			if rest, ok := strings.CutPrefix(part, config.InjectorStarters); ok {
+				return strings.Split(rest, ", ")
+			}
+		}
+	}
+	return nil
 }

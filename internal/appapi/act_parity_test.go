@@ -85,7 +85,7 @@ var ParityCases = []ParityCase{
 	{"undo-now", "", "", []string{"undo", "now", "--json", "--yes"}, ""},
 	{"undo-every", "", "8", []string{"undo", "set", "--every=8h", "--json", "--yes"}, ""},
 	{"undo-keep", "", "7", []string{"undo", "set", "--keep=7d", "--json", "--yes"}, ""},
-	{"undo-cap", "", "15", []string{"undo", "set", "--cap=15", "--json", "--yes"}, ""},
+	{"undo-cap", "", "5", []string{"undo", "set", "--cap=5", "--json", "--yes"}, ""},
 	{"undo-preview", alertID, "", []string{"undo", "preview", "--json", "--yes", "--", alertID}, ""},
 	{"undo-restore", alertID, digest, []string{"undo", "restore", "--plan=" + digest, "--json", "--yes", "--", alertID}, ""},
 	{"undo-restore", alertID, digest + ",unsure", []string{"undo", "restore", "--plan=" + digest, "--unsure", "--json", "--yes", "--", alertID}, ""},
@@ -133,7 +133,7 @@ func TestParityRefused(t *testing.T) {
 		{"doctor", "", "--fix"}, {"doctor", "x", ""}, {"doctor-fix", "", "x"},
 		// ransomware undo
 		{"undo", "", ""}, {"undo", "", "maybe"}, {"undo", "x", "on"}, {"undo-now", "", "x"}, {"undo-every", "", "3"}, {"undo-every", "", "04"},
-		{"undo-every", "", "4h"}, {"undo-keep", "", "30"}, {"undo-cap", "", "50"}, {"undo-cap", "", "--cap=10"},
+		{"undo-every", "", "4h"}, {"undo-keep", "", "30"}, {"undo-cap", "", "50"}, {"undo-cap", "", "10"}, {"undo-cap", "", "--cap=3"},
 		{"undo-preview", "", ""}, {"undo-preview", "20261127-140207-0000", ""}, {"undo-preview", alertID, "x"},
 		{"undo-restore", alertID, "all"}, {"undo-restore", "../x", ""}, {"undo-restore", alertID, "--path=C:\\Windows"},
 		{"undo-restore", alertID, ""}, {"undo-restore", alertID, "unsure"}, {"undo-restore", alertID, digest + ",all"}, {"undo-restore", alertID, digest + " --from=x"},

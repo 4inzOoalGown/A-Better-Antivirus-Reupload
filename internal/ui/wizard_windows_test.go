@@ -13,8 +13,8 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/install"
 )
 
-// The setup tests below drive the screens as they were before ransomware
-// undo had a question; TestSetupAsksUndo drives that one.
+// The setup tests below drive the screens where ransomware undo doesn't work
+// (it never has a question anyway); TestSetupNeverAsksUndo checks that.
 func init() { UndoAvailable = func() bool { return false } }
 
 // Keys as a terminal sends them.
@@ -365,25 +365,19 @@ func TestReviewMentionsNetShield(t *testing.T) {
 	}
 }
 
-// Ransomware undo is asked after NetShield: yes is the default (on), "n"
-// keeps it off; either way it's a decision (never nil).
-func TestSetupAsksUndo(t *testing.T) {
+// Ransomware undo is never asked (it's turned on in Settings › Undo or with
+// `aba undo on`): the screens are the same where it works, and setup leaves
+// it as it is (nil); the review says how it is.
+func TestSetupNeverAsksUndo(t *testing.T) {
 	UndoAvailable = func() bool { return true }
 	defer func() { UndoAvailable = func() bool { return false } }()
-	// Recommended → phone: not now → clippers, miners → NetShield → undo → auto-update → Install.
-	o, ok, err := drive(t, wizardInput(), enter, enter, enter, enter, enter, enter, enter, enter)
+	// Recommended → phone: not now → clippers, miners → NetShield → auto-update → Install: no undo screen.
+	o, ok, err := drive(t, wizardInput(), enter, enter, enter, enter, enter, enter, enter)
 	if err != nil || !ok {
 		t.Fatalf("ok=%v err=%v", ok, err)
 	}
-	if o.Undo == nil || !*o.Undo {
-		t.Fatalf("undo: %v", o.Undo)
-	}
-	o, ok, err = drive(t, wizardInput(), enter, enter, enter, enter, enter, "n", enter, enter)
-	if err != nil || !ok {
-		t.Fatalf("ok=%v err=%v", ok, err)
-	}
-	if o.Undo == nil || *o.Undo {
-		t.Fatalf("undo answered no: %v", o.Undo)
+	if o.Undo != nil {
+		t.Fatalf("undo decided by setup: %v", *o.Undo)
 	}
 	// Keeping the settings asks nothing and leaves it as it is.
 	in := wizardInput()
@@ -392,5 +386,13 @@ func TestSetupAsksUndo(t *testing.T) {
 	in.Existing = ex
 	if k := KeepOptions(in); k.Undo != nil {
 		t.Fatalf("keep: %v", k.Undo)
+	}
+	off := reviewSummary(modeRecommended, 17, "balanced", "", "", false, true, "0", false, trapAnswers{undoOK: true})
+	if !strings.Contains(off, "aba undo on") || strings.Contains(off, "Recommended") {
+		t.Errorf("review, off: %s", off)
+	}
+	on := reviewSummary(modeRecommended, 17, "balanced", "", "", false, true, "0", false, trapAnswers{undoOK: true, undo: true})
+	if !strings.Contains(on, "Ransomware undo") || strings.Contains(on, "aba undo on") {
+		t.Errorf("review, on: %s", on)
 	}
 }

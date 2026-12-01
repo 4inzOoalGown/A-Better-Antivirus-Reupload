@@ -379,9 +379,9 @@ func AlertDetail(a *alerts.Alert) string {
 	}
 	if p := a.Process; p != nil {
 		b.WriteString(Heading("Reader") + "\n")
-		rows := [][2]string{{"Process", fmt.Sprintf("%s (pid %d)", a.ExeName(), p.PID)}}
+		rows := [][2]string{{"Process", fmt.Sprintf("%s (pid %d)", alerts.Visible(a.ExeName()), p.PID)}}
 		if p.Image != "" {
-			rows = append(rows, [2]string{"Path", p.Image})
+			rows = append(rows, [2]string{"Path", alerts.Visible(p.Image)})
 		}
 		sig := p.Signature.String()
 		if p.Signature.Valid {
@@ -391,7 +391,7 @@ func AlertDetail(a *alerts.Alert) string {
 		}
 		rows = append(rows, [2]string{"Signature", sig})
 		if p.CommandLine != "" {
-			rows = append(rows, [2]string{"Command", Truncate(p.CommandLine, Width()-14)})
+			rows = append(rows, [2]string{"Command", Truncate(alerts.Visible(p.CommandLine), Width()-14)})
 		}
 		if p.User != "" {
 			rows = append(rows, [2]string{"User", p.User})
@@ -400,7 +400,7 @@ func AlertDetail(a *alerts.Alert) string {
 			rows = append(rows, [2]string{"SHA-256", p.SHA256})
 		}
 		if o := p.Origin; o != nil {
-			rows = append(rows, [2]string{"Downloaded", Truncate(o.Where(), Width()-14)})
+			rows = append(rows, [2]string{"Downloaded", Truncate(alerts.Visible(o.Where()), Width()-14)})
 			if o.URL != "" && o.Referrer != "" {
 				rows = append(rows, [2]string{"  from page", Truncate(o.Referrer, Width()-14)})
 			}
@@ -411,6 +411,15 @@ func AlertDetail(a *alerts.Alert) string {
 				rows = append(rows, [2]string{"  marked on", Truncate(o.File, Width()-14)})
 			}
 		}
+		if h := p.Hosted; h != nil {
+			rows = append(rows, [2]string{"Ran", Truncate(h.Line(nil), Width()-14)})
+			if h.SHA256 != "" {
+				rows = append(rows, [2]string{"  SHA-256", h.SHA256})
+			}
+			if o := h.Origin; o != nil {
+				rows = append(rows, [2]string{"  downloaded", Truncate(alerts.Visible(o.Where()), Width()-14)})
+			}
+		}
 		for i, par := range p.Parents {
 			label := "Parent"
 			if i > 0 {
@@ -418,11 +427,36 @@ func AlertDetail(a *alerts.Alert) string {
 			}
 			v := fmt.Sprintf("pid %d (exited)", par.PID)
 			if !par.Exited {
-				v = fmt.Sprintf("%s (pid %d)", par.Image, par.PID)
+				v = fmt.Sprintf("%s (pid %d)", alerts.Visible(par.Image), par.PID)
+				if par.Signer != "" {
+					v += ", signed by " + alerts.Visible(par.Signer)
+				}
 			}
 			rows = append(rows, [2]string{label, v})
 		}
 		b.WriteString(indent(KV(rows), 2) + "\n")
+		for _, l := range alerts.SecurityLines(p) {
+			b.WriteString(wrap(Warn.Render(l), 2) + "\n")
+		}
+		if len(p.Modules) > 0 {
+			b.WriteString(Heading("Other add-ons (DLLs) it had loaded, not Windows' own") + "\n")
+			for _, m := range p.Modules {
+				st := Bad
+				if m.Signature.Valid {
+					st = Dim
+				}
+				b.WriteString("  " + Truncate(alerts.Visible(m.Path), Width()-6) + " " + st.Render("("+alerts.ModuleWord(m)+")") + "\n")
+				if !m.Signature.Valid && m.SHA256 != "" {
+					b.WriteString("    " + Fainter.Render("SHA-256 "+alerts.Visible(m.SHA256)) + "\n")
+				}
+			}
+			if p.ModulesMore > 0 {
+				b.WriteString(Fainter.Render(fmt.Sprintf("  …and %d more not listed", p.ModulesMore)) + "\n")
+			}
+		}
+		if p.ModulesIncomplete {
+			b.WriteString(wrap(Warn.Render(alerts.ModulesIncompleteWord+"."), 2) + "\n")
+		}
 		if len(p.Connections) > 0 {
 			// What matters is anything talking to another machine; listening
 			// sockets and connections to this PC itself are summarised.

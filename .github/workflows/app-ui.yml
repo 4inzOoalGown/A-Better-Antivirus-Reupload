@@ -32,11 +32,19 @@ concurrency:
 
 jobs:
   ui:
-    name: UI tests (ubuntu)
+    name: UI tests (ubuntu, ${{ matrix.part }})
     runs-on: ubuntu-latest
-    # The suite takes ~16 min on a normal runner and ~27 on a slow one; 45
-    # leaves room for that without letting a real hang run all day.
+    # The suite is split so no part runs long: "ui" (ui.test.mjs), "a11y"
+    # (a11y.test.mjs and i18n.test.mjs without the walk), "rest" (the other
+    # files), and the per-language walk through every screen (i18n.test.mjs's
+    # "every screen in <lang>", ~8 min a language on a CI runner) as one part
+    # per language. 45 min leaves room for a slow runner without letting a
+    # real hang run all day. (`npm test` still runs the lot locally.)
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [ui, a11y, rest, en, es, pt-BR, fr, de]
     defaults:
       run:
         working-directory: cmd/aba-app/uitest
@@ -51,16 +59,25 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
-      - name: UI tests
-        run: npm test
+      - name: UI tests (${{ matrix.part }})
+        if: contains(fromJSON('["ui","a11y","rest"]'), matrix.part)
+        run: npm run test:${{ matrix.part }}
+      - name: UI tests (every screen in ${{ matrix.part }})
+        if: ${{ !contains(fromJSON('["ui","a11y","rest"]'), matrix.part) }}
+        env:
+          LANG_PART: ${{ matrix.part }}
+        run: |
+          node --test --test-concurrency=1 --test-name-pattern="^i18n: every screen in ${LANG_PART} shows" i18n.test.mjs
       # The page's own rules (no markup parsing, no network, pinned vendored
       # files) are also checked from Go, where the app embeds it.
       - uses: actions/setup-go@v6
+        if: matrix.part == 'ui'
         with:
           go-version-file: go.mod
       # (On Linux the app is built with cgo against GTK and WebKitGTK 4.1:
       # docs/app-unix.md. Only their headers are needed here.)
       - name: Page checks (Go)
+        if: matrix.part == 'ui'
         working-directory: cmd/aba-app
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq libgtk-3-dev libwebkit2gtk-4.1-dev >/dev/null

@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vulnix0x4/a-better-antivirus/internal/alerts"
@@ -32,11 +33,12 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/classify"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/detect"
-	"github.com/vulnix0x4/a-better-antivirus/internal/origin"
+	"github.com/vulnix0x4/a-better-antivirus/internal/hosted"
 	"github.com/vulnix0x4/a-better-antivirus/internal/paths"
 	"github.com/vulnix0x4/a-better-antivirus/internal/platform"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
 	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
+	"github.com/vulnix0x4/a-better-antivirus/internal/safefile"
 )
 
 // Ops are the side effects the engine needs; the service provides real ones.
@@ -63,11 +65,35 @@ type Ops interface {
 	Hash(image string) string    // SHA-256 of a file (cached)
 	CommandLine(pid uint32) string
 	// InjectedCode looks inside a process for running code that isn't from any
-	// file on disk (a stealer injected into a legitimate program).
+	// file on disk (a stealer injected into a legitimate program). detail
+	// with found false is only a note (the look ran out of time).
 	InjectedCode(pid uint32) (string, bool)
-	// SideLoaded looks for an unsigned DLL loaded from the program's own folder
-	// (a stealer riding inside a signed program) and returns its path.
-	SideLoaded(pid uint32, image string) (string, bool)
+	// VerifyWithin is Verify with up to d for the check (see ownerCheck).
+	VerifyWithin(image string, d time.Duration) provenance.Result
+	// SideLoaded looks for a DLL loaded from the program's own folder that
+	// nothing vouches for (a stealer riding inside a signed program): dll is
+	// its path, why says why (not signed, or the program kept ABA from
+	// checking it: held, a link, padded too big to check in time). unsure
+	// says what couldn't be told for reasons the program had no hand in (a
+	// slow check, ABA too busy, a list it couldn't finish): that's only
+	// said, never held against it.
+	// d bounds checking the DLLs (see sideLoadLong).
+	SideLoaded(pid uint32, image string, d time.Duration) (dll, why, unsure string)
+	// Modules lists the files mapped into pid as its program and DLLs, as
+	// the system names them (nil where it doesn't say); complete is false
+	// when the list couldn't be finished (procinfo.Modules).
+	Modules(pid uint32) (files []string, complete bool)
+	// FileID is the file ID of the bait at path: through links to other
+	// local folders on the way, never a link in the bait's place
+	// (safefile.BaitID).
+	FileID(path string) (string, bool)
+	// Resolve works out, now looking for files (safely: package safefile),
+	// what host program image was told to run (see hosted.Machine).
+	Resolve(image, cmdline, cwd, userSID string) *hosted.Target
+	// Examine fingerprints a file and checks its signature without
+	// following links, waiting on another program or leaving this computer
+	// (safefile.Look). It may still take long: callers bound it.
+	Examine(path string, o safefile.Options) safefile.Facts
 	// Hold locks frozen processes so no other program can un-freeze them.
 	Hold(pids []uint32)
 	// Ancestors are the processes that started pid: parent first.
@@ -96,6 +122,16 @@ type Ops interface {
 	// the person using it. known is false when that couldn't be found out
 	// (which never means "hidden").
 	VisibleWindow(pids []uint32) (visible, known bool)
+	// HandleHolders lists the other processes holding a handle that could
+	// put code into any of pids: write its memory, map into it, or start a
+	// thread in it (see procinfo.HandleHolders). None where the system
+	// doesn't say.
+	HandleHolders(pids []uint32) []procinfo.Holder
+	// SuspendTreeSparing freezes root and what it started, elevated or not
+	// (never ABA itself), leaving out every process spare says to: the
+	// program that put its code into the browser you're using is frozen,
+	// the browser never, even when that program started it.
+	SuspendTreeSparing(root uint32, spare func(pid uint32, image string) bool) []uint32
 }
 
 // TestRequest marks a reader process started by `aba test`.
@@ -122,6 +158,8 @@ type Engine struct {
 	Touched   func(at time.Time, quiet bool)
 	touchSeen map[string]bool // (touchCount; under mu)
 
+	longHolds atomic.Int32 // long checks while held frozen (longHold)
+
 	mu          sync.Mutex
 	cfg         *config.Config
 	classifier  *classify.Classifier
@@ -145,7 +183,13 @@ type Engine struct {
 	hostLocks map[string]*hostLock // one decision at a time per browser instance
 	roots     map[uint32][]uint32  // what the instant path is to freeze for an opener it decided on (see InstantRoots)
 	adoptWait time.Duration        // how long to give a browser that may be taking a fake profile as its own (see host.go)
-	takeWait  time.Duration        // the same, when it went to delete or overwrite the fake's files
+	// detailsWait bounds looking at what a caught program ran and loaded
+	// (afterAlert), stepWait each file looked at: a file it holds can
+	// only cost that much, never the autopsy or the kill after it.
+	detailsWait, stepWait time.Duration
+	takeWait              time.Duration        // the same, when it went to delete or overwrite the fake's files
+	snapWait              time.Duration        // how long to wait for a browser's update-snapshot copy (see snapshot.go)
+	snapUsed              map[string]time.Time // update-snapshot copies that have explained a read, and when (under mu)
 }
 
 // mark notes that a process did something only evasion explains.
@@ -239,6 +283,7 @@ func New(ops Ops, selfPID uint32) *Engine {
 		seen: map[string]time.Time{}, touched: map[uint32]*sweep{}, wrecked: map[uint32]*sweep{}, sids: map[uint32]string{},
 		pending: map[uint32]chan struct{}{}, later: map[uint32][]alerts.BaitHit{}, eventFrozen: map[uint32]time.Time{}, marks: map[uint32]mark{},
 		hosts: map[uint32]hostSeen{}, hostLocks: map[string]*hostLock{}, roots: map[uint32][]uint32{}, adoptWait: adoptWait, takeWait: takeWait,
+		detailsWait: detailsWait, stepWait: stepWait, snapWait: snapshotWait,
 		ownDeletes: map[string]ownDel{}}
 }
 
@@ -403,6 +448,16 @@ func (e *Engine) DecideInstantOpWhy(pid uint32, path string, op detect.Op) (bool
 		}
 	}
 	sig := e.Ops.Verify(image)
+	if elevated && sig.Unchecked == provenance.UncheckedSlow && !cls.UserWritable(image) {
+		// An administrator's program from a folder only administrators can
+		// write to whose signature couldn't be checked in time: not a
+		// reason to freeze it on the spot. The event log judges its read.
+		// (Only a slow check: one the program kept from happening, holding
+		// its file or behind a link, counts as no signature; and ABA being
+		// too busy to look is no reason to let anything go.)
+		done(false)
+		return false, image + "'s signature couldn't be checked in time" + asAdmin
+	}
 	if elevated && classify.OSVendorSigned(sig) {
 		// A part of Windows running as administrator is an admin console
 		// (PowerShell, cmd) or a system tool: Windows often doesn't say what
@@ -410,6 +465,17 @@ func (e *Engine) DecideInstantOpWhy(pid uint32, path string, op detect.Op) (bool
 		// read here. The event log sees what it actually did, a moment later.
 		done(false)
 		return false, image + " is part of " + platform.OSName() + asAdmin + ": left to the event log"
+	}
+	if ownerSlow(cls, image, e.baitRef(baitID), sig) {
+		// Where the genuine app installs, its signature not checked in time:
+		// held while it's checked, with more time (handle). A fake padded
+		// to be slow there gets no pass for it.
+		if !config.Has(cfg.ActionsFor(config.TierCritical, time.Now()), config.ActionFreeze) {
+			done(false)
+			return false, image + " is where the genuine app installs, its signature not checked yet; critical readers aren't frozen right now"
+		}
+		done(true)
+		return true, image + " is where the genuine app installs, but its signature couldn't be checked in time: held while ABA checks it"
 	}
 	v := cls.Final(image, pid, e.baitRef(baitID), sig)
 	exempt := cls.SweepExempt(image, pid, &sig)
@@ -973,7 +1039,53 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	if image != "" {
 		sig = e.Ops.Verify(image)
 	}
+	ownerHeld := false
+	// What's frozen before its verdict, while ABA takes long to decide, is on
+	// record as pending (a service that stops meanwhile lets it go when it
+	// starts again); off the record once handle is done with it.
+	var pendingDone func()
+	defer func() {
+		if pendingDone != nil {
+			pendingDone()
+		}
+	}()
+	pending := func() {
+		if pendingDone == nil && len(frozen) > 0 && !test {
+			pendingDone = e.pendingHold(frozen, image)
+		}
+	}
+	// Long checks while a program is held frozen are capped (longHolds): one
+	// takes a worker for up to a minute.
+	var longDone func()
+	defer func() {
+		if longDone != nil {
+			longDone()
+		}
+	}()
+	if ownerSlow(cls, image, ref, sig) {
+		// Where the genuine app installs (its decoy's owner), but its
+		// signature couldn't be checked in time (right after you sign in, on
+		// a slow disk; or a fake there padded to be slow): held frozen while
+		// it's checked with up to ownerCheck, then judged on what that finds.
+		// (Not frozen where critical readers aren't, as in learning mode.)
+		if len(frozen) == 0 && canTouch && config.Has(actionsFor(config.TierCritical), config.ActionFreeze) && (instant || tryFreeze()) {
+			frozen, _ = e.Ops.SuspendTree(oa.PID)
+			latency = time.Since(oa.Time)
+		}
+		if done, ok := e.longHold(); ok {
+			longDone = done
+			pending()
+			sig = e.Ops.VerifyWithin(image, ownerCheck)
+		} else {
+			e.Ops.Logf("%s: %d long checks under way already; not checked longer", image, maxLongHolds)
+		}
+		ownerHeld = sig.Unknown
+	}
 	v := cls.Final(image, oa.PID, ref, sig)
+	if ownerHeld {
+		v = classify.Verdict{Tier: config.TierCritical, Reasons: []string{
+			filepath.Base(image) + " is where the genuine app installs, but ABA couldn't check its signature even in " + ownerCheck.String() + ": it isn't let go on its place alone", sig.String()}}
+	}
 	if isSweep && !cls.SweepExempt(image, oa.PID, &sig) {
 		v = e.sweepVerdict(v, swept)
 	}
@@ -999,9 +1111,12 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	// don't skip this; Defender and Windows Search do.)
 	if !test && !v.Builtin && !v.DecoyOwner && v.Tier != config.TierCritical && access == "read" &&
 		cls.SystemBinary(image) && e.Ops.UserSession(oa.PID) && !e.Ops.Elevated(oa.PID) {
-		if detail, found := e.Ops.InjectedCode(oa.PID); found {
+		switch detail, found := e.Ops.InjectedCode(oa.PID); {
+		case found:
 			v = classify.Verdict{Tier: config.TierCritical,
 				Reasons: append([]string{filepath.Base(image) + " is part of " + platform.OSName() + ", but " + detail}, v.Reasons...)}
+		case detail != "":
+			v.Reasons = append(v.Reasons, detail) // (only said: see InjectedCode)
 		}
 	}
 	// Tricks that only evasion explains make it critical whatever it is, trusted
@@ -1017,13 +1132,29 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		case why != "":
 			v = evasive(v, why)
 		}
-		// A signed program in a folder anyone can write to, running an unsigned
-		// DLL from that same folder: the stealer is the DLL (sideloading). That
-		// also means it isn't "the real app reading its own data".
+		// A signed program in a folder anyone can write to, running a DLL
+		// from that same folder that nothing vouches for: the stealer is the
+		// DLL (sideloading). That also means it isn't "the real app reading
+		// its own data".
 		if !v.Evasion && !v.ByRule && sig.Valid && cls.UserWritable(image) && (v.DecoyOwner || (!v.Ignored && v.Tier != config.TierCritical)) {
-			if dll, found := e.Ops.SideLoaded(oa.PID, image); found {
+			budget := sideLoadQuick
+			if longDone != nil {
+				budget = sideLoadLong
+			} else if done, ok := e.longHold(); ok {
+				longDone, budget = done, sideLoadLong
+			}
+			if budget == sideLoadLong {
+				pending()
+			}
+			switch dll, why, unsure := e.Ops.SideLoaded(oa.PID, image, budget); {
+			case dll != "":
 				v = classify.Verdict{Tier: config.TierCritical, Swept: v.Swept, Reasons: append([]string{
-					filepath.Base(image) + " is signed, but it's running an unsigned DLL from its own folder (" + filepath.Base(dll) + "): that's how stealers ride inside legitimate programs", "the DLL: " + dll}, v.Reasons...)}
+					filepath.Base(image) + " is signed, but it's running a DLL from its own folder that nothing vouches for (" + filepath.Base(dll) + ": " + why + "): that's how stealers ride inside legitimate programs", "the DLL: " + dll}, v.Reasons...)}
+			case unsure != "":
+				// Not judged on what couldn't be checked (a slow laptop, a cold
+				// cache: a genuine app reading its own decoy mustn't be frozen
+				// for that); only said.
+				v.Reasons = append(v.Reasons, "ABA couldn't check everything it loaded from its own folder: "+unsure)
 			}
 		}
 	}
@@ -1072,6 +1203,16 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		}
 		if p := e.hostPlanFor(cls, oa.PID, image, !instant); !p.unsupported {
 			host = &p
+		}
+		// The browser backing up its profile folders after an update (see
+		// snapshot.go): a copy of the bait, nothing running inside it.
+		if access == "read" && !instant && e.snapshotReader(oa, host) {
+			if c := e.snapshotCopy(baitID, oa.Path, oa.Time); c != "" {
+				e.Ops.Resume(frozen)
+				e.Ops.Logf("%s (pid %d): %s", image, oa.PID, snapshotWhy(image, oa.Path, c))
+				e.touchCount(oa, true)
+				return
+			}
 		}
 	}
 	if host != nil {
@@ -1191,7 +1332,9 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 				if hasPID(frozen, s.PID) || !cls.SystemBinary(s.Image) || !e.touchable(s.PID, s.Image) || e.isFrozen(s.PID, s.CreateTime) {
 					continue
 				}
-				if _, found := e.Ops.InjectedCode(s.PID); found {
+				// (Memory in too many pieces is a sign for the reader, not
+				// for the programs around it.)
+				if d, found := e.Ops.InjectedCode(s.PID); found && !strings.HasPrefix(d, procinfo.ManyPieces) {
 					grow(s.PID, s.Image)
 				}
 			}
@@ -1213,7 +1356,6 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		}
 		delete(blockToo, image)
 	}
-
 	a := &alerts.Alert{
 		ID: alerts.NewID(now), Time: now, Kind: alerts.KindRead, Tier: v.Tier, Verdict: v,
 		Learning: learning && v.Tier != config.TierCritical && len(cfg.Responses[v.Tier]) > 0, Test: test, Status: "open",
@@ -1310,10 +1452,16 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 			err := e.Ops.BlockProgram(image)
 			a.AddAction(act, err, image)
 			blocked = err == nil
+			var did []string
 			for img := range blockToo {
 				if e.Ops.BlockProgram(img) == nil {
 					alsoBlocked = append(alsoBlocked, img)
+					did = append(did, img)
 				}
+			}
+			if len(did) > 0 {
+				sort.Strings(did)
+				a.AddAction(act, nil, config.AlsoBlocked+strings.Join(did, ", "))
 			}
 		case config.ActionKill:
 			if !canTouch {
@@ -1348,6 +1496,100 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		}
 	}
 
+	// The browser you're using is left running, its internet cut by now; the
+	// program that put its code into it isn't left free (see injectors).
+	var injFrozen []uint32 // its processes, frozen
+	var injectedBy, injStarters []string
+	var injRoot injector
+	if host != nil && v.KeepRunning && !test && canTouch {
+		var cutOff []string
+		spare := e.spareForInjector(*host, oa.PID, &frozen)
+		for _, in := range e.injectors(cls, *host, oa.PID) {
+			name := fmt.Sprintf("%s (pid %d)", filepath.Base(in.image), in.pid)
+			switch {
+			case !in.stop:
+				why := ""
+				if in.why != "" {
+					why = ", " + in.why
+				}
+				a.Verdict.Reasons = append(a.Verdict.Reasons, "also has access to this "+alerts.BrowserName(image)+": "+name+why+" (usually normal: left alone)")
+				continue
+			case !wouldStop:
+				a.Verdict.Reasons = append(a.Verdict.Reasons, in.image+" holds a handle that can write into this "+alerts.BrowserName(image)+"'s memory and start threads in it, so it's most likely what put its code there (your settings don't freeze programs: it's still running)")
+				continue
+			case e.Ops.CreateTime(in.pid) != in.ct:
+				continue // exited since, or its PID was reused
+			}
+			if id := e.frozenBy(in.pid, in.ct); id != "" {
+				a.Verdict.Reasons = append(a.Verdict.Reasons, in.image+" holds a handle that can write into this "+alerts.BrowserName(image)+"'s memory and start threads in it, so it's what put its code there: already frozen by alert "+alerts.ShortID(id))
+				continue
+			}
+			root, also := in.pid, ""
+			if c := in.copy; c != nil && c.inst != nil && c.inst.Main != host.inst.Main && !e.inInstance(*host, c.inst.Main) {
+				// A second copy of the browser a stealer runs its code in:
+				// all of that copy, and what started it unless that's one of
+				// Windows' own, ABA, or beyond reach.
+				root = c.inst.Main
+				if c.starter == starterUntrusted || c.starter == starterWarn {
+					if e.Ops.CreateTime(c.inst.Starter) == c.inst.StarterCreate && e.touchable(c.inst.Starter, c.inst.StarterImage) && !e.Ops.IsSelf(c.inst.StarterImage) && e.frozenBy(c.inst.Starter, c.inst.StarterCreate) == "" {
+						root, also = c.inst.Starter, c.inst.StarterImage
+					}
+				}
+			}
+			// (What was chosen to freeze isn't spared for looking like the
+			// browser: a copy with a forged parent does.)
+			chosen := func(r uint32) func(pid uint32, image string) bool {
+				return func(pid uint32, image string) bool {
+					if pid == r && pid != oa.PID && pid != host.inst.Main {
+						return false
+					}
+					return spare(pid, image)
+				}
+			}
+			more := e.Ops.SuspendTreeSparing(root, chosen(root))
+			if !hasPID(more, in.pid) && !hasPID(frozen, in.pid) && root != in.pid {
+				more = append(more, e.Ops.SuspendTreeSparing(in.pid, chosen(in.pid))...)
+			}
+			if len(injFrozen) == 0 {
+				injRoot = in
+			}
+			frozen = append(frozen, more...)
+			injFrozen = append(injFrozen, more...)
+			injectedBy = append(injectedBy, name)
+			why := ""
+			if in.why != "" {
+				why = ": " + in.why
+			}
+			a.Verdict.Reasons = append(a.Verdict.Reasons, in.image+" holds a handle that can write into this "+alerts.BrowserName(image)+"'s memory and start threads in it, so it's what put its code there"+why)
+			if also != "" {
+				injStarters = append(injStarters, fmt.Sprintf("%s (pid %d)", filepath.Base(also), in.copy.inst.Starter))
+				if sg := e.Ops.Verify(also); config.Has(acts, config.ActionBlockProgram) && cls.UserWritable(also) && !sg.Valid && !sg.NotItsDoing() && e.Ops.BlockProgram(also) == nil {
+					alsoBlocked = append(alsoBlocked, also)
+					cutOff = append(cutOff, also)
+				}
+			}
+			// Its file loses its internet only where a program like it could
+			// have been put by the stealer (unsigned, in your folders): never
+			// cmd.exe, PowerShell or anything else of Windows' or signed, for
+			// everyone, for one process's doing (it's frozen; kill ends it).
+			if sg := e.Ops.Verify(in.image); config.Has(acts, config.ActionBlockProgram) && cls.UserWritable(in.image) && !sg.Valid && !sg.NotItsDoing() && e.Ops.BlockProgram(in.image) == nil {
+				alsoBlocked = append(alsoBlocked, in.image)
+				cutOff = append(cutOff, in.image)
+			}
+		}
+		if len(injectedBy) > 0 {
+			started := ""
+			if len(injStarters) > 0 {
+				started = "; " + config.InjectorStarters + strings.Join(injStarters, ", ")
+			}
+			a.AddAction(config.ActionFreeze, nil, config.InjectorFrozen+strings.Join(injectedBy, ", ")+started+fmt.Sprintf("; %d process(es) frozen, the %s itself keeps running", len(injFrozen), alerts.BrowserName(image)))
+		}
+		if len(cutOff) > 0 {
+			a.AddAction(config.ActionBlockProgram, nil, config.AlsoBlocked+strings.Join(cutOff, ", "))
+		}
+		v = a.Verdict
+	}
+
 	if v.KeepRunning {
 		name := alerts.BrowserName(image)
 		detail := "it's the " + name + " you're using"
@@ -1362,6 +1604,18 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 	if stopHost {
 		// "Possible stealer: a Chrome started suspended by ghost.exe opened your bait"
 		a.Title = strings.Replace(a.Title, " inside "+alerts.BrowserName(image)+": a copy of it", ": "+host.which(), 1)
+		// Frozen only because of what started it, and it had a window on
+		// your screen: maybe your own window (a shortcut to a script), so
+		// say plainly why it froze and how to get it back.
+		if len(frozen) > 0 && !test && host.starter == starterUntrusted && !host.inst.CreatedSuspended && len(host.inst.Hidden) == 0 {
+			if vis, known := e.Ops.VisibleWindow(host.inst.PIDs); known && vis {
+				words, name, where := e.starterWords(host)
+				line := "Your " + alerts.BrowserName(image) + " window froze because " + words + " started it, and then it opened ABA's fake profile. Resume gives it back."
+				a.Verdict.OnScreen, a.Verdict.StartedBy, a.Verdict.StartedWhere = true, name, where
+				a.Verdict.Reasons = append([]string{line}, a.Verdict.Reasons...)
+				a.Summary = line + " " + a.Summary
+			}
+		}
 	}
 	if v.DecoyOwner {
 		a.Kind = alerts.KindDecoyRetired
@@ -1372,6 +1626,12 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 			a.Summary += ". ABA left it running, since it's the browser you're using, and cut the internet of every " + name + " window instead"
 		} else {
 			a.Summary += ". ABA left it running: it's the browser you're using"
+		}
+		if len(injectedBy) > 0 {
+			a.Summary += ". It froze " + strings.Join(injectedBy, ", ") + ", the program that put its code in"
+			if len(injStarters) > 0 {
+				a.Summary += ", and " + strings.Join(injStarters, ", ") + ", which started it"
+			}
 		}
 	}
 
@@ -1412,6 +1672,29 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		}
 		return nil
 	})
+	// Once handle is done with a (the alert saved, held, told, or noted
+	// quietly), its program's details that need its files are looked up
+	// in the background, unless the autopsy does it (it lists what's
+	// loaded while the program is frozen): see Engine.afterAlert. A
+	// warning or a note gets the cheap part only (a program of up to
+	// cheapProgram fingerprinted), not seconds of reading for every alert.
+	autopsied := false
+	defer func() {
+		if test || autopsied || a.Process == nil {
+			return
+		}
+		full := a.Tier == config.TierCritical || len(frozen) > 0
+		go func() {
+			defer func() {
+				if r := recover(); r != nil {
+					e.Ops.Logf("PANIC looking at what %s ran: %v", a.ID, r)
+				}
+			}()
+			if e.afterAlert(a, autopsy.Case{AlertID: a.ID, PID: oa.PID, Image: image}, full) {
+				e.saveCopy(a, "with its program's details")
+			}
+		}()
+	}()
 	if err := e.Ops.SaveAlert(a); err != nil {
 		e.Ops.Logf("save alert: %v", err)
 	}
@@ -1506,6 +1789,9 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		e.Ops.Logf("alert %s: repeat of %s reading %s, not notified again", a.ID, image, baitID)
 		return
 	}
+	if !test {
+		e.quickOrigin(a, image)
+	}
 	e.tell(a)
 	if v.DecoyOwner {
 		e.Ops.RetireDecoy(baitID, a.Summary)
@@ -1553,7 +1839,22 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		} else {
 			go e.autopsy(a, c, kill...)
 		}
+		autopsied = true
+	} else if len(injFrozen) > 0 {
+		// The browser you're using gets none (it reads your real data all
+		// day); the program that put its code into it does, while it's
+		// frozen: where it was sending, what it staged, its memory. What its
+		// code read inside the browser can't be told from the browser's own
+		// opens: that store is "can't tell" (Case.Hijacked).
+		c := autopsy.Case{AlertID: a.ID, PID: injRoot.pid, Image: injRoot.image, Frozen: append([]uint32(nil), injFrozen...),
+			BaitAt: oa.Time, Blocked: hasString(alsoBlocked, injRoot.image), Hijacked: baitID, HijackedName: alerts.BrowserName(image)}
+		// The browser's own processes (in its tree when it started the
+		// browser) open your real data and send all day: "can't tell".
+		c.Running = e.ownApps(cls, append(append([]uint32{oa.PID}, host.inst.PIDs...), host.inst.Main))
+		go e.autopsy(a, c)
+		autopsied = true
 	}
+
 	if test {
 		e.Ops.KillTree(oa.PID)
 		// The test reader is gone: don't leave it on the frozen list.
@@ -1712,6 +2013,21 @@ func (e *Engine) autopsy(a *alerts.Alert, c autopsy.Case, kill ...uint32) {
 			}
 		}
 	}()
+	// What it ran, what it had loaded and who started it, while it's still
+	// frozen (the list can't change then): after the alert is out, never
+	// before.
+	// Bounded (Engine.detailsWait, 10 s, plus a second's grace): a file the
+	// program holds can't hold this up, or the kill. So a kill that waits
+	// for the autopsy comes at most about 11 s later than it used to;
+	// meanwhile the program stays frozen and held (Hold came before the
+	// alert went out).
+	more := !c.Test && e.afterAlert(a, c, true)
+	if more {
+		// Saved now, not after the autopsy (seconds later): "It's mine" on
+		// an unsigned program trusts its fingerprint, and you may well say
+		// so before the autopsy is done.
+		e.saveCopy(a, "with what it ran and loaded")
+	}
 	res := e.Ops.Autopsy(c)
 	if res == nil {
 		return
@@ -1729,6 +2045,15 @@ func (e *Engine) autopsy(a *alerts.Alert, c autopsy.Case, kill ...uint32) {
 	}
 }
 
+func hasString(list []string, x string) bool {
+	for _, s := range list {
+		if s == x {
+			return true
+		}
+	}
+	return false
+}
+
 func hasPID(pids []uint32, pid uint32) bool {
 	for _, p := range pids {
 		if p == pid {
@@ -1736,6 +2061,68 @@ func hasPID(pids []uint32, pid uint32) bool {
 		}
 	}
 	return false
+}
+
+// Checks that may take long while a program is held frozen (the genuine
+// app's signature, the DLLs from a signed program's folder) take a worker
+// for up to a minute: at most maxLongHolds at once; past that, the quick
+// budget (sideLoadQuick) and no longer owner check. sideLoadLong is how
+// long the DLLs may take otherwise.
+const (
+	maxLongHolds  = 4
+	sideLoadQuick = 3 * time.Second
+	sideLoadLong  = 30 * time.Second
+)
+
+// longHold takes one of the maxLongHolds (ok false: none free).
+func (e *Engine) longHold() (done func(), ok bool) {
+	if e.longHolds.Add(1) > maxLongHolds {
+		e.longHolds.Add(-1)
+		return nil, false
+	}
+	return func() { e.longHolds.Add(-1) }, true
+}
+
+// pendingHold records pids, frozen before their verdict (see
+// config.State.Pending); the func it returns takes them off the record.
+func (e *Engine) pendingHold(pids []uint32, image string) func() {
+	recs := make([]config.FrozenProcess, 0, len(pids))
+	for _, p := range pids {
+		recs = append(recs, config.FrozenProcess{PID: p, CreateTime: e.Ops.CreateTime(p), Image: image, Since: time.Now()})
+	}
+	e.Ops.UpdateState(func(st *config.State) error {
+		st.Pending = append(st.Pending, recs...)
+		return nil
+	})
+	return func() {
+		e.Ops.UpdateState(func(st *config.State) error {
+			keep := st.Pending[:0]
+			for _, f := range st.Pending {
+				mine := false
+				for _, r := range recs {
+					mine = mine || (f.PID == r.PID && f.CreateTime == r.CreateTime)
+				}
+				if !mine {
+					keep = append(keep, f)
+				}
+			}
+			st.Pending = keep
+			return nil
+		})
+	}
+}
+
+// ownerCheck is how long the signature of what may be the genuine app at
+// home (its decoy's owner) is checked, while it's held frozen, when the
+// usual check was too slow.
+const ownerCheck = 30 * time.Second
+
+// ownerSlow: image is where the genuine app the bait imitates installs, in
+// a folder anyone can write to, and its signature couldn't be checked for
+// reasons that say nothing about it (slow, busy): its place alone doesn't
+// make it genuine.
+func ownerSlow(cls *classify.Classifier, image string, ref classify.Bait, sig provenance.Result) bool {
+	return image != "" && sig.NotItsDoing() && cls.UserWritable(image) && cls.OwnerCandidate(image, ref)
 }
 
 // partOfIt reports whether a process related to a critical reader (the
@@ -1746,8 +2133,26 @@ func (e *Engine) partOfIt(cls *classify.Classifier, pid uint32, image string) bo
 	if image == "" || !e.touchable(pid, image) || !e.Ops.UserSession(pid) || e.Ops.Elevated(pid) || e.Ops.IsSelf(image) {
 		return false
 	}
-	v := cls.Final(image, pid, classify.Bait{}, e.Ops.Verify(image))
+	sig := e.Ops.Verify(image)
+	if sig.Unchecked == provenance.UncheckedSlow && !cls.UserWritable(image) {
+		return false // (couldn't be checked in time, but where only administrators write: not frozen with it)
+	}
+	v := cls.Final(image, pid, classify.Bait{}, sig)
 	return !v.Ignored && v.Tier == config.TierCritical
+}
+
+// frozenBy is the alert a process is on record as frozen for ("" if none).
+func (e *Engine) frozenBy(pid uint32, createTime int64) string {
+	id := ""
+	e.Ops.UpdateState(func(st *config.State) error {
+		for _, f := range st.Frozen {
+			if f.PID == pid && f.CreateTime == createTime {
+				id = f.AlertID
+			}
+		}
+		return errReadOnly
+	})
+	return id
 }
 
 // isFrozen reports whether pid is already on record as frozen (freezing it
@@ -2374,6 +2779,16 @@ func ProcessDetails(pid uint32, p *alerts.Process) {
 	}
 	p.CommandLine, _ = procinfo.CommandLine(pid)
 	p.Dir = procinfo.WorkingDir(pid)
+	if p.CommandLine != "" && hosted.Host(p.Image) {
+		sid, _ := procinfo.UserID(pid)
+		// From the command line alone: no file is looked at before the alert
+		// is out (see Engine.afterAlert).
+		cwd := procinfo.CurrentDir(pid)
+		if t := hosted.Machine(p.Image, p.CommandLine, cwd, sid, false); t != nil {
+			p.Hosted = toHosted(t)
+			p.Hosted.Cwd, p.Hosted.UserSID = cwd, sid
+		}
+	}
 	if snap, err := procinfo.Snapshot(); err == nil {
 		p.Parents = procinfo.ParentChain(snap, pid, 4)
 		p.TreePIDs = procinfo.Tree(snap, pid)
@@ -2383,27 +2798,33 @@ func ProcessDetails(pid uint32, p *alerts.Process) {
 		pids = []uint32{pid}
 	}
 	p.Connections, _ = procinfo.Connections(pids)
-	if p.Image != "" {
-		p.SHA256, _ = procinfo.FileSHA256(p.Image)
-	}
-	p.Origin = origin.Find(originCandidates(p)...)
+	// Its fingerprint and download mark are read once the alert is out
+	// (Engine.afterAlert): its file is its own choice, and it could hold
+	// it (an oplock), pad it to gigabytes or put a link in its way.
 }
 
 // originCandidates are the files whose download mark says where this came
-// from: the script a runtime runs, the program itself, then what started it
-// (a downloaded installer that unpacked the stealer into Temp).
+// from, before the alert: the program itself, then what started it (a
+// downloaded installer that unpacked the stealer into Temp), files Windows
+// named. The script a runtime runs comes from its command line, which the
+// program chose: that one's mark is read after the alert, safely (see
+// droppedScript and Engine.look).
 func originCandidates(p *alerts.Process) []string {
-	var files []string
-	if classify.ScriptHost(p.Image) {
-		if s, _ := classify.DroppedScript(p.CommandLine); s != "" {
-			files = append(files, s)
-		}
-	}
-	files = append(files, p.Image)
+	files := []string{p.Image}
 	for _, par := range p.Parents {
 		if !par.Exited && par.Image != "" {
 			files = append(files, par.Image)
 		}
 	}
 	return files
+}
+
+// droppedScript is the script a script host or runtime runs from a folder
+// downloads land in ("" none), as its command line names it.
+func droppedScript(p *alerts.Process) string {
+	if p == nil || !classify.ScriptHost(p.Image) {
+		return ""
+	}
+	s, _ := classify.DroppedScript(p.CommandLine)
+	return s
 }
