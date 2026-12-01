@@ -300,8 +300,10 @@ test('absent parts are hidden, with no empty boxes', async () => {
   await o.done();
   o = await open('home=protected&screen=home&tier=light&empty=1'); // just installed: the chart, empty, says so
   assert.match(await o.page.locator('.h-activity').textContent(), /Nothing touched a bait in the last 30 days\./);
-  // ...and only that: "Before ABA" (the days before the install, most of the chart) would sit on top of it
-  assert.equal((await o.page.locator('.tch-bef').innerText()).trim(), '', 'the empty chart\'s words overlap "Before ABA"');
+  // ...and "Before ABA" (the days before the install, most of the chart) doesn't sit on top of it
+  const box = async sel => o.page.locator(sel).evaluate(e => { const r = (e.querySelector('span') || e).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
+  const [a, b] = [await box('#home .tch-bef'), await box('#home .tch-note')];
+  assert.ok(a[3] <= b[1] || b[3] <= a[1] || a[2] <= b[0] || b[2] <= a[0], `the empty chart's words overlap "Before ABA": ${a} / ${b}`);
   await o.done();
   o = await open('home=protected&screen=home&tier=light&empty=1&notouch=1'); // and without the chart, nothing lately: no box at all
   assert.equal(await o.page.locator('.h-activity').isVisible(), false);
