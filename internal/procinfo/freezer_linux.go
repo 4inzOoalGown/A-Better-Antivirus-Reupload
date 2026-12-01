@@ -245,7 +245,41 @@ func Suspend(pid uint32) error {
 		os.Remove(originFile(pid, ct))
 		return fmt.Errorf("freeze pid %d: %w", pid, err)
 	}
+	// The kernel takes the PID of a process that is exiting (or has exited
+	// since CreateTime looked: a zombie) without a word, and moves nothing.
+	// Frozen it isn't: said so, or the engine would go on to freeze what
+	// started it as if it had frozen this (a script's rm, gone a moment after
+	// it deleted a bait: the script, and the terminal or CI runner above it).
+	// One live thread moved is the process frozen.
+	if !anyThreadIn(pid, "/"+holdGroup) {
+		os.Remove(originFile(pid, ct))
+		return fmt.Errorf("freeze pid %d: %w", pid, errExited)
+	}
 	return nil
+}
+
+// errExited: the process had exited (it was only waiting to be reaped).
+var errExited = errors.New("it has exited")
+
+// anyThreadIn reports whether a thread of pid is in control group cg. (The
+// first thread can have ended while the others run on: then the PID's own
+// entry still names where the process was.)
+func anyThreadIn(pid uint32, cg string) bool {
+	if cgroupOf(pid) == cg {
+		return true
+	}
+	tids, err := os.ReadDir(fmt.Sprintf("/proc/%d/task", pid))
+	if err != nil {
+		return false
+	}
+	for _, t := range tids {
+		for _, line := range readLines(fmt.Sprintf("/proc/%d/task/%s/cgroup", pid, t.Name())) {
+			if line == "0::"+cg {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Resume lets a frozen process run again, back in the control group it came

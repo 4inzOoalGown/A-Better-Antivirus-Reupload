@@ -71,6 +71,7 @@ const (
 	maxSavedBytes  = 8 << 20
 	defaultWindow  = 2500 * time.Millisecond
 	defaultConfirm = 1500 * time.Millisecond
+	restoreWait    = 3 * time.Second // see writeClipboard
 )
 
 // Formats that are only there to go with text: browsers, editors and
@@ -435,8 +436,13 @@ func (g *Guard) restore() {
 // writeClipboard puts saved back on the clipboard, opened with hwnd, unless
 // something new was copied in the meantime (isBait tells a bait from that).
 // It reports false if the clipboard couldn't be opened.
+//
+// It waits longer for the clipboard than anything else here: giving up leaves
+// the person a bait (or, after a catch, the attacker's address) to paste. The
+// clipper, just let go, or a clipboard manager may have it open for a moment
+// on a busy PC.
 func writeClipboard(hwnd uintptr, saved []clipFormat, isBait func(string) bool) bool {
-	if !openClip(hwnd) {
+	if !openClipFor(hwnd, restoreWait) {
 		return false
 	}
 	defer closeClip()
@@ -729,8 +735,12 @@ func lastInput() uint32 {
 // It keeps answering the window's messages meanwhile: the program that has
 // the clipboard open may be waiting for this window to answer one (it's
 // emptying a clipboard this window owns).
-func openClip(hwnd uintptr) bool {
-	for i := 0; i < 100; i++ {
+func openClip(hwnd uintptr) bool { return openClipFor(hwnd, 0) }
+
+// openClipFor is openClip, but keeps trying for at least d.
+func openClipFor(hwnd uintptr, d time.Duration) bool {
+	t0 := time.Now()
+	for i := 0; i < 100 || time.Since(t0) < d; i++ {
 		if r, _, _ := pOpenClipboard.Call(hwnd); r != 0 {
 			return true
 		}

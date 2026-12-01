@@ -1,7 +1,8 @@
 // What the machine can draw, decided once.
 //   full:   a real GPU. Bloom, glass ice, moving icons, blurred panels.
 //   light:  software WebGL (a VM, Remote Desktop, no driver). The same scene
-//           without the costly parts, at half the frame rate.
+//           without the costly parts, at half the frame rate, and still
+//           whenever nothing is moving (no idle drift: each frame is CPU).
 //   none:   no WebGL at all. A still backdrop and flat icons.
 // Reduced motion (the system setting) keeps whichever scene but draws it
 // still: one frame whenever something changes.

@@ -25,8 +25,9 @@ after(async () => { await browser.close(); await srv.close(); });
 
 // Opens the page and fails the test on any console error, page error,
 // request that leaves the app, dialog, or CSP violation.
-async function open(query, { manual = true, width = 1440, height = 900 } = {}) {
+async function open(query, { manual = true, width = 1440, height = 900, init } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height } });
+  if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage();
   const problems = [];
   page.on('console', m => { if (m.type() === 'error') problems.push('console: ' + m.text()); });
@@ -123,7 +124,7 @@ for (const name of ALERTS) {
       let t = await screenText(o.page);
       if (a.program) assert.ok(t.includes(a.program.name), 'the program');
       // (the browser you're using is never frozen: it's cut off, what put its code in is frozen)
-      assert.match(t, a.keptRunning && a.cutOff ? /Cut off\./ : a.frozenNow ? /Frozen\./ : a.test ? /Test passed\./ : /Killed\.|Trusted\.|Noted\.|Stopped\./);
+      assert.match(t, a.keptRunning && a.cutOff ? /Cut off\./ : a.frozenNow ? /Frozen\./ : a.test ? /Test passed\./ : a.notice ? /Heads up\./ : /Killed\.|Trusted\.|Noted\.|Stopped\./);
       assert.equal(await o.page.locator('.c-actions button').count(), a.buttons.length, 'its answers');
       if (a.report && !a.report.pending) assert.ok(t.includes(a.report.headline), 'did it take real data');
       // (its words, shown or not: the badge shows only over the 3D scene, and is hidden from screen readers when it isn't)
@@ -175,6 +176,50 @@ for (const home of ['protected', 'frozen']) {
     await done();
   });
 }
+
+/* ---------------- a notice is not a catch ---------------- */
+// An alert with no program (ransomware undo turned off, file auditing off, a
+// decoy retired, restore copies gone) is ABA telling you something about
+// itself. Turning undo off in Settings › Undo showed "Caught." and announced
+// "ABA caught A program." (0.11 release test). It still opens by itself (a
+// program clicking in the app could be what turned undo off), as a notice.
+test('a notice (no program caught) opens by itself as a notice, never as a catch', async () => {
+  const n = fixture('alert-notice');
+  assert.equal(n.notice, true); assert.equal(n.program, undefined);
+  const o = await open('home=protected&screen=settings&tier=light');
+  await o.page.evaluate(() => window.__abaDev.catchNow('notice'));
+  await o.page.evaluate(id => window.__aba.present(id), n.id);
+  await o.settle(9, 22);
+  await o.page.waitForFunction(() => document.querySelector('#announce').textContent.length > 0);
+  assert.equal(await text(o.page, '#announce'), 'A notice from ABA: Ransomware undo was turned off.');
+  assert.equal(await o.page.evaluate(() => document.body.dataset.screen), 'caught');
+  assert.equal(await o.page.locator('#caught').getAttribute('aria-label'), 'Notice');
+  assert.equal(await o.page.locator('#caught').getAttribute('data-tone'), 'warn');
+  let t = await screenText(o.page);
+  assert.equal(await text(o.page, '#caught h1'), 'Heads up.');
+  for (const w of ['Ransomware undo was turned off', 'This is a notice: no program was caught.', 'What it means:', 'turn it back on in Settings › Undo']) assert.ok(t.includes(w), w);
+  for (const w of [/Caught\./, /ABA caught/, /A program/, /Why ABA noticed/, /protection level/]) assert.doesNotMatch(t, w);
+  await o.page.locator('#caught [data-go=report]').click(); await o.settle(9, 12);
+  t = await screenText(o.page);
+  assert.ok(t.includes('Back to the notice')); assert.ok(!t.includes('Back to the catch'));
+  // History: an amber dot that isn't an ice cube ("every ice cube is something ABA caught")
+  await o.page.evaluate(() => window.__aba.go('history')); await o.settle(9, 12);
+  const cell = o.page.locator('#cal button[aria-label^="Nov 26"]');
+  assert.match(await cell.getAttribute('class'), /\bn\b/);
+  assert.doesNotMatch(await cell.getAttribute('class'), /\bf\b/);
+  assert.equal(await cell.locator('i').count(), 0, 'no ice cube');
+  assert.ok((await screenText(o.page)).includes('Notice, nothing caught'), 'the legend says what the dot is');
+  await o.done();
+});
+
+test('locked view opened for an alert nothing waits on: no "caught", no "decide"', async () => {
+  const { page, done } = await open('mode=locked&home=protected&alert=notice&open=1');
+  const t = await text(page, '#locked');
+  assert.match(t, /ABA has something to tell you/);
+  assert.match(t, /An administrator can open ABA to see what it is\./);
+  assert.doesNotMatch(t, /caught|needs to decide/);
+  await done();
+});
 
 /* ---------------- hostile strings are text ---------------- */
 test('hostile strings render as plain text', async () => {
@@ -242,6 +287,53 @@ test('a caught rundll32 names the DLL it ran, what it loaded and who started it'
   await done();
 });
 
+/* ---------------- no GPU: nothing loops forever ---------------- */
+// Drawn in software (a PC or VM without a GPU, Remote Desktop), an endless CSS
+// animation repaints the whole window ~60 times a second, focused or not: the
+// 0.11 release test saw the app's WebView2 use several cores on a GPU-less x64
+// PC with Home just sitting there. Only a spinner may turn forever there.
+test('no endless decorations without a GPU', async () => {
+  const endless = page => page.evaluate(() => document.getAnimations()
+    .filter(a => a.playState === 'running' && a.effect && a.effect.getTiming().iterations === Infinity)
+    .map(a => a.animationName || 'unnamed').filter(n => n !== 'spin').sort());
+  for (const q of ['home=protected&screen=home', 'home=protected&screen=home&welcome=1', 'home=protected&screen=home&whatsnew=1']) {
+    const full = await open(q + '&tier=full', { manual: false });
+    await full.page.waitForTimeout(1200);
+    const withGPU = await endless(full.page);
+    await full.done();
+    for (const tier of ['light', 'none']) {
+      const o = await open(`${q}&tier=${tier}`, { manual: false });
+      await o.page.waitForTimeout(1200);
+      assert.deepEqual(await endless(o.page), [], `${q} (${tier}): endless animations (with a GPU: ${withGPU.join(', ')})`);
+      await o.done();
+    }
+    if (q.endsWith('screen=home')) assert.ok(withGPU.includes('ping'), 'with a GPU the bait labels still pulse: ' + withGPU.join(', '));
+  }
+});
+
+// Drawn in software, every frame of the 3D scene is CPU: there it stands still
+// whenever nothing moves, focused or not (with a GPU it drifts on while focused).
+test('software drawing: the scene is still between moves', async () => {
+  const count = () => {
+    window.__draws = 0;
+    for (const P of [WebGLRenderingContext.prototype, WebGL2RenderingContext.prototype]) for (const m of ['drawElements', 'drawArrays']) {
+      const f = P[m]; P[m] = function (...a) { window.__draws++; return f.apply(this, a); };
+    }
+  };
+  const drawsIn = async (page, ms) => { const a = await page.evaluate(() => window.__draws); await page.waitForTimeout(ms); return (await page.evaluate(() => window.__draws)) - a; };
+  const settled = async page => { for (let i = 0; i < 15; i++) if (await drawsIn(page, 2000) === 0) return true; return false; };
+  const o = await open('home=protected&screen=home&tier=light', { manual: false, init: count });
+  assert.ok(await o.page.evaluate(() => document.hasFocus()), 'the page has focus');
+  assert.ok(await settled(o.page), 'light: the scene keeps drawing with nothing happening');
+  await o.page.evaluate(() => window.__abaDev.catchNow());
+  assert.ok(await drawsIn(o.page, 3000) > 0, 'light: a catch is drawn');
+  await o.done();
+  const f = await open('home=protected&screen=home&tier=full', { manual: false, init: count });
+  await f.page.waitForTimeout(12000);
+  assert.ok(await drawsIn(f.page, 2000) > 0, 'full: the scene drifts on while focused');
+  await f.done();
+});
+
 /* ---------------- what Phase 1 has no data for is not there ---------------- */
 test('absent parts are hidden, with no empty boxes', async () => {
   // the 30-day chart is there when the service keeps its counts; an older service's isn't
@@ -252,6 +344,10 @@ test('absent parts are hidden, with no empty boxes', async () => {
   await o.done();
   o = await open('home=protected&screen=home&tier=light&empty=1'); // just installed: the chart, empty, says so
   assert.match(await o.page.locator('.h-activity').textContent(), /Nothing touched a bait in the last 30 days\./);
+  // ...and "Before ABA" (the days before the install, most of the chart) doesn't sit on top of it
+  const box = async sel => o.page.locator(sel).evaluate(e => { const r = (e.querySelector('span') || e).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
+  const [a, b] = [await box('#home .tch-bef'), await box('#home .tch-note')];
+  assert.ok(a[3] <= b[1] || b[3] <= a[1] || a[2] <= b[0] || b[2] <= a[0], `the empty chart's words overlap "Before ABA": ${a} / ${b}`);
   await o.done();
   o = await open('home=protected&screen=home&tier=light&empty=1&notouch=1'); // and without the chart, nothing lately: no box at all
   assert.equal(await o.page.locator('.h-activity').isVisible(), false);
@@ -493,12 +589,14 @@ test('3D icons are drawn with a margin all round', async () => {
 });
 
 /* ---------------- performance: no drawing when nobody is looking ---------------- */
+// (With a GPU. Drawn in software the scene stands still between moves even in
+// front: 'software drawing: the scene is still between moves'.)
 test('the scene idles at a capped rate and stops when the window is not in front', async () => {
-  const { page, done } = await open('home=protected&screen=history&tier=light&motion=1', { manual: false });
+  const { page, done } = await open('home=protected&screen=history&tier=full&motion=1', { manual: false });
   const frames = () => page.evaluate(() => window.__aba.scene().frames());
   await page.waitForTimeout(5500); // the entrance is over
   let a = await frames(); await page.waitForTimeout(2000); let b = await frames();
-  assert.ok(b - a > 5 && b - a <= 48, `idle: ${b - a} frames in 2 s (cap is 20 a second on the light scene)`);
+  assert.ok(b - a > 2 && b - a <= 70, `idle: ${b - a} frames in 2 s (cap is 30 a second when idle)`);
   await page.evaluate(() => { document.hasFocus = () => false; });
   await page.waitForTimeout(600); a = await frames(); await page.waitForTimeout(1500); b = await frames();
   assert.equal(b - a, 0, 'no frames while unfocused');

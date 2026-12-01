@@ -110,6 +110,23 @@ func TestUntrustedWriters(t *testing.T) {
 	}
 }
 
+func TestACEKind(t *testing.T) {
+	for typ, want := range map[uint8][2]bool{
+		0x0: {true, true},   // allowed
+		0x1: {false, true},  // denied
+		0x9: {true, true},   // allowed, conditional: counts as allowed
+		0xA: {false, true},  // denied, conditional
+		0x5: {false, false}, // object entries: not read, refused
+		0x6: {false, false},
+		0xB: {false, false},
+		0xC: {false, false},
+	} {
+		if allow, ok := ACEKind(typ); allow != want[0] || ok != want[1] {
+			t.Errorf("ACEKind(%#x) = %v, %v; want %v, %v", typ, allow, ok, want[0], want[1])
+		}
+	}
+}
+
 func TestValidAlertID(t *testing.T) {
 	for _, id := range []string{"20261128-153012-ab12", "a", "x.y_z-1"} {
 		if !ValidAlertID(id) {

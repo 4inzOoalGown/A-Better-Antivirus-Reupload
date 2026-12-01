@@ -18,12 +18,15 @@ export function createLocked(app) {
   el.append(h('div.lk-card', h('div.lk-mark', h('span.mark.big'), cube), title, text, open, err, facts));
 
   function update(l, alertId) {
-    const frozen = !!(l && l.somethingFrozen), waiting = frozen || !!alertId || (l && l.openAlerts > 0);
+    // (opened for an alert that waits for no answer: a notice, or a catch
+    // ABA already dealt with; this view can't read which, so it says neither.
+    // Without the status yet, it's a catch until the status says otherwise.)
+    const frozen = !!(l && l.somethingFrozen), waiting = frozen || (l ? l.openAlerts > 0 : !!alertId), told = !!alertId && !waiting;
     el.dataset.state = l ? l.state : 'unknown';
     cube.hidden = !frozen;
-    title.textContent = frozen ? t('state.frozen') : alertId || (l && l.openAlerts > 0) ? t('locked.caught')
+    title.textContent = frozen ? t('state.frozen') : waiting ? t('locked.caught') : told ? t('locked.notice')
       : l && (l.state === 'stopped' || l.state === 'attention') ? t('state.' + l.state) : t('locked.protecting');
-    text.textContent = waiting ? t('locked.decide') : l && l.isolated ? t('locked.isolated') : t('locked.onlyAdmin');
+    text.textContent = waiting ? t('locked.decide') : told ? t('locked.seeIt') : l && l.isolated ? t('locked.isolated') : t('locked.onlyAdmin');
     const rows = [];
     if (l) {
       rows.push([l.baitsHealthy === l.baits, t('locked.baitsInPlace', { healthy: l.baitsHealthy, n: l.baits })]);

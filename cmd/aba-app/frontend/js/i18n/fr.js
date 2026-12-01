@@ -92,8 +92,8 @@ export default {
  "home.inPlace": "{healthy} appâts sur {total} en place.",
  "home.quiet": "{n, plural, one {Calme depuis {days} jour.} other {Calme depuis {days} jours.}}",
  "home.lastCatchToday": "Dernière prise : aujourd’hui.",
- "home.learning": "Mode apprentissage : pour l’instant, ABA se contente de noter ce qui touche les appâts.",
- "home.learningUntil": "Mode apprentissage : pour l’instant, ABA se contente de noter ce qui touche les appâts, jusqu’au {day}.",
+ "home.learning": "Mode apprentissage : les programmes suspects sont seulement notés, pas arrêtés. Les voleurs probables sont toujours gelés.",
+ "home.learningUntil": "Mode apprentissage jusqu’au {day} : les programmes suspects sont seulement notés, pas arrêtés. Les voleurs probables sont toujours gelés.",
  "home.versionReady": "La version {v} est prête",
  "home.heldWaiting": "Pris dans la glace, en attente de votre réponse.",
  "home.decide": "Décider",
@@ -1326,5 +1326,16 @@ export default {
  "go:stored in the cloud, not downloaded, so ABA didn't read it": "stocké dans le cloud, pas téléchargé, alors ABA ne l’a pas lu",
  "go:ABA can't look at it safely on this version of Windows": "ABA ne peut pas l’examiner sans risque sur cette version de Windows",
  "go:not a plain file": "pas un simple fichier",
- "go:ABA couldn't open it": "ABA n’a pas pu l’ouvrir"
+ "go:ABA couldn't open it": "ABA n’a pas pu l’ouvrir",
+ "head.notice": "Attention.",
+ "screen.notice": "Avis",
+ "caught.notice": "C’est un avis : aucun programme n’a été attrapé.",
+ "caught.whatItMeans": "Ce que cela signifie :",
+ "a11y.notice": "Un avis d’ABA : {title}.",
+ "hist.legNotice": "Avis, rien d’attrapé",
+ "report.backNotice": "Retour à l’avis",
+ "locked.notice": "ABA a quelque chose à vous dire",
+ "locked.seeIt": "Un administrateur peut ouvrir ABA pour voir de quoi il s’agit.",
+ "go:Ransomware undo was turned off": "La restauration après rançongiciel a été désactivée",
+ "go:File auditing was switched off": "L’audit des fichiers a été désactivé"
 };

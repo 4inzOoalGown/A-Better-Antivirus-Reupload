@@ -113,7 +113,7 @@ func (g *Guard) put(t *testing.T, text string, extra ...string) {
 	t.Helper()
 	ok := false
 	g.do(func() {
-		if !openClip(g.hwnd) {
+		if !openClipFor(g.hwnd, testOpenWait) {
 			return
 		}
 		defer closeClip()
@@ -134,10 +134,21 @@ type clipState struct {
 	formats []string
 }
 
+// testOpenWait is how long the tests' own looks at the clipboard wait for it.
+// A fake program may have it open: on a busy PC (CI runs every package's tests
+// at once), one can be kept off the CPU for a good part of a second while it
+// does, and a look that gave up after openClip's moment came back as "" (as if
+// the clipboard were empty).
+const testOpenWait = 10 * time.Second
+
+// notOpened is get's text when the clipboard stayed busy for testOpenWait.
+const notOpened = "(the test couldn't open the clipboard)"
+
 func (g *Guard) get() clipState {
 	var s clipState
 	g.do(func() {
-		if !openClip(g.hwnd) {
+		if !openClipFor(g.hwnd, testOpenWait) {
+			s.text = notOpened
 			return
 		}
 		defer closeClip()
@@ -205,8 +216,24 @@ func start(t *testing.T, roles ...string) []child {
 		t.Cleanup(func() { windows.CloseHandle(h) })
 		out = append(out, child{role, pi.ProcessId, pi.Process})
 	}
-	time.Sleep(700 * time.Millisecond) // let them get going
+	// Wait until each one is watching the clipboard: on a busy PC a fixed
+	// pause wasn't always enough for one to get going.
+	deadline := time.Now().Add(testOpenWait)
+	for _, c := range out {
+		// The space: "nowindow: ready" isn't "window: ready".
+		for !strings.Contains(readLog(logPath), " "+c.role+": ready\n") {
+			if time.Now().After(deadline) {
+				t.Fatalf("the fake %s program (pid %d) didn't get going", c.role, c.pid)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
 	return out
+}
+
+func readLog(p string) string {
+	b, _ := os.ReadFile(p)
+	return string(b)
 }
 
 var logPaths = map[*testing.T]string{}
@@ -265,7 +292,8 @@ func swapIn(hwnd uintptr, role string) bool {
 		flog("%s: couldn't open the clipboard", role)
 		return false
 	}
-	defer closeClip()
+	holding = true
+	defer func() { closeClip(); holding = false; flushLog() }()
 	t := readText()
 	if t == "" {
 		h, _, e := pGetClipboardData.Call(cfUnicodeText)
@@ -297,12 +325,31 @@ func swapIn(hwnd uintptr, role string) bool {
 	return true
 }
 
-var fakeLog *os.File
+var (
+	fakeLog *os.File
+	// holding: the fake has the clipboard open. What it logs meanwhile waits
+	// until it's closed, so that it never keeps others waiting on a disk write.
+	holding bool
+	pending []string
+)
 
 func flog(format string, a ...any) {
-	if fakeLog != nil {
-		fmt.Fprintf(fakeLog, time.Now().Format("15:04:05.000 ")+format+"\n", a...)
+	if fakeLog == nil {
+		return
 	}
+	line := fmt.Sprintf(time.Now().Format("15:04:05.000 ")+format+"\n", a...)
+	if holding {
+		pending = append(pending, line)
+		return
+	}
+	fakeLog.WriteString(line)
+}
+
+func flushLog() {
+	for _, line := range pending {
+		fakeLog.WriteString(line)
+	}
+	pending = nil
 }
 
 func fake(role string) {
@@ -314,6 +361,7 @@ func fake(role string) {
 	// manages to open it (real clippers retry too).
 	poll := func(fn func() bool) {
 		last := uint32(0) // look at once: the bait may be out before this starts
+		flog("%s: ready", role)
 		for {
 			// last becomes the number seen before fn ran, so a change made
 			// while fn ran isn't missed (fn's own swap is seen and ignored).
@@ -331,6 +379,7 @@ func fake(role string) {
 	case "window", "checker": // the classic: a hidden window Windows notifies of every change
 		h := makeWindow()
 		pAddClipboardFormatListener.Call(h)
+		flog("%s: ready", role)
 		var m [48]byte
 		for {
 			if r, _, _ := pGetMessageW.Call(uintptr(unsafe.Pointer(&m[0])), 0, 0, 0); int32(r) <= 0 {
@@ -349,12 +398,15 @@ func fake(role string) {
 			if !openClip(0) {
 				return false
 			}
+			holding = true
 			t := readText()
 			if t == "" {
 				h, _, e := pGetClipboardData.Call(cfUnicodeText)
 				flog("%s: read nothing at seq %d (%d formats, handle %x, %v)", role, seq(), countFormats(), h, e)
 			}
 			closeClip()
+			holding = false
+			flushLog()
 			if t == "" {
 				return false
 			}
@@ -406,12 +458,29 @@ func pids(cs []child) func() []uint32 {
 
 // ---------- tests ----------
 
+// cycle is g.Cycle, run again (a few times) when no bait went out only
+// because a fake program had the clipboard open: on a busy PC one can be kept
+// off the CPU while it does, longer than a cycle waits for the clipboard.
+// That's not what these tests are about (ABA tries again later too).
+func cycle(t *testing.T, g *Guard, c Coin) (*Finding, error) {
+	t.Helper()
+	for i := 0; ; i++ {
+		f, err := g.Cycle(c)
+		var skip Skipped
+		if i < 3 && errors.As(err, &skip) && strings.Contains(string(skip), "has the clipboard open") {
+			t.Logf("%s: %v; trying again", c, err)
+			continue
+		}
+		return f, err
+	}
+}
+
 func TestNoClipperNothingFound(t *testing.T) {
 	g := newGuard(t, &Guard{})
 	cs := start(t, "reader")
 	g.Candidates = pids(cs)
 	g.put(t, "notes from yesterday", "HTML Format")
-	f, err := g.Cycle(Bitcoin)
+	f, err := cycle(t, g, Bitcoin)
 	if err != nil || f != nil {
 		t.Fatalf("Cycle = %+v, %v; want nothing", f, err)
 	}
@@ -433,7 +502,7 @@ func TestCatchesEachKindOfClipper(t *testing.T) {
 			clipper := cs[1]
 			g.put(t, "a shopping list")
 			for _, coin := range []Coin{Bitcoin, Ethereum} {
-				f, err := g.Cycle(coin)
+				f, err := cycle(t, g, coin)
 				if err != nil || f == nil {
 					t.Fatalf("%s: Cycle = %+v, %v; want a finding", coin, f, err)
 				}
@@ -519,7 +588,7 @@ func TestSomethingCopiedIsNotAClipper(t *testing.T) {
 	cs := start(t, "copier")
 	g.Candidates = pids(cs)
 	g.put(t, "old text")
-	f, err := g.Cycle(Tron)
+	f, err := cycle(t, g, Tron)
 	if f != nil {
 		t.Fatalf("blamed pid %d for copying text over the bait", f.PID)
 	}
@@ -602,13 +671,13 @@ func TestCarefulClipperNeedsRealBaits(t *testing.T) {
 	cs := start(t, "checker")
 	g.Candidates = pids(cs)
 	g.put(t, "a shopping list")
-	if f, err := g.Cycle(Bitcoin); f != nil || err != nil {
+	if f, err := cycle(t, g, Bitcoin); f != nil || err != nil {
 		t.Fatalf("a careful clipper swapped a lookalike: %+v, %v", f, err)
 	}
 	keys := &Keys{Seed: NewSeed()}
 	g.NewBait = keys.Bait
 	for _, coin := range []Coin{Bitcoin, Ethereum} {
-		f, err := g.Cycle(coin)
+		f, err := cycle(t, g, coin)
 		if err != nil || f == nil || f.PID != cs[0].pid || !f.Keyed {
 			t.Fatalf("%s: a real bait should catch the careful clipper (pid %d): %+v, %v", coin, cs[0].pid, f, err)
 		}

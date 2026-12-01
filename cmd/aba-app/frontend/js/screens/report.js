@@ -469,7 +469,7 @@ export function createReport(app) {
     const title = p ? t('report.title', { name: p.name }) : goT(a.title);
     const n = ready ? r.steps.length : 0;
     const head = h('div.r-head', { data: { tone: r ? (r.pending ? 'wait' : r.tone) : 'info' } },
-      h('button.back.lnk', { type: 'button', on: { click: () => app.go('caught', { id: a.id }) } }, line('back'), t('report.back')),
+      h('button.back.lnk', { type: 'button', on: { click: () => app.go('caught', { id: a.id }) } }, line('back'), t(a.notice ? 'report.backNotice' : 'report.back')),
       h('h1', { class: title.length > 30 ? 'long' : '' }, title),
       h('p', r && r.pending ? [spinner(), t('report.pending')]
         : ready ? [language() === 'en' ? h('span', r.headline) : h('span', h('b', gist(r)), ' ', goN(r.headline)), n ? h('span', t(r.stepsUrgent ? 'report.stepsNow' : 'report.stepsSafe', { n })) : null]

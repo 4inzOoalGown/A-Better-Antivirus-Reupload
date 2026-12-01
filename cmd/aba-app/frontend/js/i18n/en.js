@@ -90,8 +90,8 @@ export default {
  "home.inPlace": "{healthy} of {total} baits in place.",
  "home.quiet": "{n, plural, one {Quiet for {days} day.} other {Quiet for {days} days.}}",
  "home.lastCatchToday": "Last catch: today.",
- "home.learning": "Learning mode: for now ABA only notes what touches the baits.",
- "home.learningUntil": "Learning mode: for now ABA only notes what touches the baits, until {day}.",
+ "home.learning": "Learning mode: suspicious programs are only noted, not stopped. Likely stealers are still frozen.",
+ "home.learningUntil": "Learning mode until {day}: suspicious programs are only noted, not stopped. Likely stealers are still frozen.",
  "home.versionReady": "Version {v} is ready",
  "home.heldWaiting": "Held in ice, waiting for your answer.",
  "home.decide": "Decide now",
@@ -1169,5 +1169,14 @@ export default {
  "caught.kept": "ABA left it running (it’s the {browser} you’re using){cut, select, yes { and cut its internet} other {}}{n, plural, =0 {} one {; it froze {injectors}, the program that put its code in} other {; it froze {injectors}, the programs that put their code in}}.",
  "caught.keptStarters": "{n, plural, one {It also froze {starters}, which started that copy.} other {It also froze {starters}, which started those copies.}}",
  "caught.otherAccess": "Also has access to {browser}, usually normal and left alone: {names}.",
- "caught.onScreen": "Your {browser} window froze because {starter} {where, select, downloads {in your Downloads folder} desktop {on your Desktop} temp {in your Temp folder} other {in {folder}}} started it, and then it opened ABA’s fake profile. “Unfreeze once” gives it back."
+ "caught.onScreen": "Your {browser} window froze because {starter} {where, select, downloads {in your Downloads folder} desktop {on your Desktop} temp {in your Temp folder} other {in {folder}}} started it, and then it opened ABA’s fake profile. “Unfreeze once” gives it back.",
+ "head.notice": "Heads up.",
+ "screen.notice": "Notice",
+ "caught.notice": "This is a notice: no program was caught.",
+ "caught.whatItMeans": "What it means:",
+ "a11y.notice": "A notice from ABA: {title}.",
+ "hist.legNotice": "Notice, nothing caught",
+ "report.backNotice": "Back to the notice",
+ "locked.notice": "ABA has something to tell you",
+ "locked.seeIt": "An administrator can open ABA to see what it is."
 };

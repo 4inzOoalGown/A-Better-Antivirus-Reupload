@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "id": "20261126-100200-7c1a",
+  "shortId": "7c1a",
+  "time": "2026-11-26T10:02:00Z",
+  "category": "tamper",
+  "tier": "warn",
+  "outcome": "alerted",
+  "status": "open",
+  "title": "Ransomware undo was turned off",
+  "summary": "ABA takes no new copies of your disk. Its 3 copies stay until they're 7 days old, so files can still be put back meanwhile. If you didn't turn it off, something else did: turn it back on in Settings › Undo, and check this PC.",
+  "test": false,
+  "learning": false,
+  "notice": true,
+  "frozenNow": false,
+  "cutOff": false,
+  "isolated": false,
+  "instant": false,
+  "latencyMs": 0,
+  "baits": [],
+  "reasons": [
+    "ABA takes no new copies of your disk. Its 3 copies stay until they're 7 days old, so files can still be put back meanwhile. If you didn't turn it off, something else did: turn it back on in Settings › Undo, and check this PC."
+  ],
+  "did": [],
+  "buttons": [],
+  "trustForGood": false,
+  "checklist": [],
+  "absent": [
+    "blockedSends",
+    "programSize"
+  ]
+}

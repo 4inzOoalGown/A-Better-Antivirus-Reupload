@@ -73,6 +73,10 @@ func init() {
 		"vi", "vim", "vim.basic", "vim.tiny", "nvim", "view", "nano", "emacs", "ed", "micro", "pico", "bat", "batcat",
 		// copy, pack
 		"cp", "mv", "dd", "install", "rsync", "tar", "bsdtar", "cpio", "pax", "zip", "7z", "7za", "7zr", "gzip", "bzip2", "xz", "zstd", "lz4", "ar", "gio", "rclone",
+		// remove: how a shell or a script deletes a file (cmd and PowerShell
+		// do it themselves on Windows). A script deleting one bait is you,
+		// put back and told; one deleting folder after folder is a wiper.
+		"rm", "unlink", "rmdir", "shred", "srm", "wipe", "trash", "trash-put",
 		// send
 		"curl", "wget", "nc", "ncat", "netcat", "nc.openbsd", "nc.traditional", "socat", "scp", "sftp", "ssh", "ftp", "lftp", "telnet", "xclip", "xsel", "wl-copy",
 		// start something else
@@ -313,8 +317,21 @@ func (l *link) actsAs() string {
 	return ""
 }
 
+// toolName is the name a program goes by for what kind of program it is.
+// Ubuntu 26.04 has the Rust coreutils for most tools and GNU's for a few (rm,
+// mv, cp), installed as /usr/bin/gnurm and so on, with /usr/bin/rm a link to
+// it: the file that runs is called gnurm. It's still rm.
+func toolName(name string) string {
+	if _, ok := kinds[name]; !ok && strings.HasPrefix(name, "gnu") {
+		if _, ok := kinds[name[3:]]; ok {
+			return name[3:]
+		}
+	}
+	return name
+}
+
 func inspect(pid uint32, image string) link {
-	l := link{pid: pid, image: image, name: filepath.Base(image)}
+	l := link{pid: pid, image: image, name: toolName(filepath.Base(image))}
 	l.kind = kinds[l.name]
 	l.sig = view.Verify(image)
 	l.rootOnly = l.sig.Valid || view.RootOnly(image)
