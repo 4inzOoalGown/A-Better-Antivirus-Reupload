@@ -237,6 +237,10 @@ func OpenUserFile(p string) (*os.File, error) {
 	return f, err
 }
 
+// OpenCaughtFile opens a file a caught program chose, to read it (see
+// guard_windows.go): as OpenUserFile here.
+func OpenCaughtFile(p string) (*os.File, error) { return OpenUserFile(p) }
+
 // ReadUserFile reads at most max bytes of the file at p (see OpenUserFile).
 func ReadUserFile(p string, max int64) ([]byte, error) {
 	f, err := OpenUserFile(p)

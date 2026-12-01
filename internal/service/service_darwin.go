@@ -472,3 +472,8 @@ const holdOtherOpens = 0
 
 // openHeld: nothing on macOS reports an open while it's still paused.
 func (s *server) openHeld(holdKey) bool { return false }
+
+func (s *server) isolate() error { return netguard.Isolate(s.selfExe) }
+
+// baitPathID: safefile has no safe open here yet.
+func (s *server) baitPathID(path string) (string, bool) { return "", false }

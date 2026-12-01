@@ -720,9 +720,15 @@ func (e *Engine) injectors(cls *classify.Classifier, p hostPlan, opener uint32) 
 			continue
 		}
 		session := e.Ops.UserSession(h.PID)
-		sig := e.Ops.Verify(img)
+		sig := e.Ops.Verify(img) // (bounded, no link followed: the service's safefile look)
 		v := cls.Final(img, h.PID, classify.Bait{}, sig)
 		stop := v.Tier == config.TierCritical && !v.Ignored
+		if stop && sig.NotItsDoing() && !cls.UserWritable(img) {
+			// Its signature couldn't be checked in time, for a reason that
+			// says nothing about it, and only administrators write where it
+			// is: named, not frozen (as the engine does for a reader's kin).
+			stop = false
+		}
 		if !stop && (v.Ignored || v.Tier == config.TierInfo || cls.SystemBinary(img) || (!session && sig.Valid)) {
 			continue
 		}

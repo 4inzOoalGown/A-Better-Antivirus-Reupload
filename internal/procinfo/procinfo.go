@@ -278,3 +278,8 @@ func siblingsIn(snap map[uint32]Entry, pid uint32, within int64) []uint32 {
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out
 }
+
+// ManyPieces starts what InjectedCode says when a process had its memory
+// mapped in more pieces than any program needs and the walk gave up: a sign
+// for the program that read a bait, not for its neighbours.
+const ManyPieces = "it has its memory mapped in so many pieces"

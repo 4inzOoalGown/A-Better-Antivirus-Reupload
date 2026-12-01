@@ -177,9 +177,27 @@ func (e Env) expand(p string) string {
 	return r.Replace(p)
 }
 
+// userWritableWinDirs are the folders inside the Windows folder that a
+// standard user can put a program in (by default: Windows' own ACLs).
+// A program there is judged like one in your own folders.
+var userWritableWinDirs = []string{
+	`Temp`, `Tasks`, `Tracing`, `Registration\CRMLog`,
+	`System32\FxsTmp`, `System32\com\dmp`, `System32\Microsoft\Crypto\RSA\MachineKeys`,
+	`System32\spool\PRINTERS`, `System32\spool\SERVERS`, `System32\spool\drivers\color`,
+	`System32\Tasks`, `System32\Tasks_Migrated`,
+	`SysWOW64\FxsTmp`, `SysWOW64\com\dmp`, `SysWOW64\Tasks`,
+}
+
 func (e Env) locate(image string, pid uint32) location {
 	if pid == 4 || image == "" || strings.EqualFold(image, "System") {
 		return locKernel
+	}
+	if e.WinDir != "" && paths.Under(image, e.WinDir) {
+		for _, d := range userWritableWinDirs {
+			if paths.Under(image, filepath.Join(e.WinDir, d)) {
+				return locUserWritable
+			}
+		}
 	}
 	switch {
 	case paths.Under(image, e.WinTemp):
@@ -204,9 +222,9 @@ func (c *Classifier) byLocation(image, name string, pid uint32, loc location, si
 	}
 	switch loc {
 	case locSystem:
-		// Being in the Windows folder proves nothing by itself: a few of its
-		// subfolders (Tasks, tracing, spool\drivers\color…) can be written to
-		// without admin rights. What Windows ships is signed by Microsoft.
+		// Being in the Windows folder proves little by itself (the few of
+		// its subfolders anyone can write to count as user folders: see
+		// userWritableWinDirs). What Windows ships is signed by Microsoft.
 		microsoft := valid && strings.Contains(signer, "Microsoft")
 		if microsoft && (windowsReaders[name] || (c.UserSession != nil && !c.UserSession(pid))) {
 			return Verdict{Tier: config.TierInfo, Reasons: []string{"Windows component", sigNote}}
@@ -217,10 +235,14 @@ func (c *Classifier) byLocation(image, name string, pid uint32, loc location, si
 		if valid {
 			return Verdict{Tier: config.TierWarn, Reasons: []string{"program inside the Windows folder that isn't from Microsoft", sigNote}}
 		}
-		if sig == nil {
+		if sig == nil || sig.NotItsDoing() {
+			// (Not checked yet, or couldn't be for reasons that say nothing
+			// about the file: a slow disk after an update, ABA too busy.
+			// Where only administrators can put a program, that's not held
+			// against it.)
 			return Verdict{Tier: config.TierWarn, Reasons: []string{"program inside the Windows folder", sigNote}}
 		}
-		return Verdict{Tier: config.TierCritical, Reasons: []string{"unsigned program inside the Windows folder (" + shortDir(image) + "): everything Windows ships is signed, and parts of that folder can be written to without admin rights", sigNote}}
+		return Verdict{Tier: config.TierCritical, Reasons: []string{"unsigned program inside the Windows folder (" + shortDir(image) + "): everything Windows ships is signed", sigNote}}
 	case locProgramFiles:
 		if valid {
 			return Verdict{Tier: config.TierInfo, Reasons: []string{"installed program (Program Files)", sigNote}}

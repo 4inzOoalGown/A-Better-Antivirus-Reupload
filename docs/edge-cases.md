@@ -833,3 +833,51 @@ The account items below (A01–A12) are the edge-case view of it.
    *Recommendation: no*: if it was done in Explorer by the account's own
    person, put it back quietly and note it in the app. Deletion by anything
    else still alerts.
+
+## P. The caught program's own files (Windows)
+
+### P01: a program that holds, pads or links its own file
+
+Before its alert, ABA looks at a caught program's file (its signature, its fingerprint, whether it's ABA's own
+program, the DLLs it loaded from its own folder) without following a link, never waiting on an oplock the program
+holds, and within a time limit (internal/safefile, service/filesafety_windows.go). What couldn't be checked is never
+trusted, and two kinds of "couldn't" are kept apart (safefile.Unchecked):
+
+- **What the program caused itself** (it holds its file, a link or stream, another computer, a file it deleted or
+  made unreadable) counts as no signature: such a DLL next to a signed program is sideloading (critical), and such
+  a program earns no pass anywhere. A file bigger than 512 MB isn't checked before the alert (that means reading
+  all of it): a DLL that big next to a signed program is held against it; a program that big is "Unknown" but
+  never earns a pass or counts as the genuine app.
+- **What it didn't** (the check was slow, ABA had too many looks under way, ABA's own look failed) is "Unknown":
+  never held against the genuine app at home reading its own decoy (warning, the decoy kept), a program in a folder
+  only administrators can write to (warning) or the search indexer; a slow check of an administrator's program
+  there isn't frozen on the spot either (the event log judges its read; ABA being busy is no such pass). A program
+  in your own folders is still taken as unsigned (a stealer could otherwise make ABA slow or busy and walk past).
+  A slow or busy check of a DLL next to a signed program is said in the alert, not held against it; DLLs with no
+  signature of their own are checked first, and running out of time before one of them is held against it.
+  A loaded DLL whose contents aren't on the PC is held against it too.
+
+The folders inside Windows that standard users can write to (Tasks, Temp, tracing, spool\drivers\color and the
+like) count as user folders: a fixed list of Windows' defaults (classify.userWritableWinDirs), not a look at each
+folder's permissions; it only changes anything when a signature couldn't be checked. One look runs per file at a time (a file that never answers takes one of the 32 look
+slots, not all of them); ABA's own firewall name is learnt when the service starts, and isolation cuts the PC off
+even if it couldn't be. What's found about a file is kept (a day) only by its change journal number (USN): its owner
+can put its times back, not that. A drive without a change journal (FAT, exFAT: most USB sticks) keeps nothing:
+each look reads the file again. A OneDrive file that's on the PC (in sync) is read like any; `attrib +O` is just a
+mark. A trust rule pinned to a fingerprint never matches a program on another computer, or one bigger than 512 MB.
+Known limits of these checks: where the genuine app of a decoy installs in your own folders (Discord, a browser
+installed per user), a merely slow signature check holds that program frozen for up to 30 s while it's checked (the
+genuine app pauses, then runs on); at most 4 such long checks (or long DLL checks) run at once, and past that the
+program is judged without the longer check (critical, as unchecked). For a signed program's DLLs, ones carrying a
+signature of their own (a plausible certificate table) that are still unchecked after 30 s are only mentioned; a
+stealer could fake such a table well enough to be checked last. Something frozen during such a long check and a
+service stop is let go when ABA starts again (no verdict was reached). Its fingerprint and full download mark are
+added a moment after the alert; the popup and the phone alert carry
+"Downloaded from" when the mark alone can be read within 0.2 s.
+
+### P02: a copy of ABA's program running something else (process herpaderping, ghosting)
+
+"Is this ABA's own program?" compares the file on disk (its identity, then its size and SHA-256), not the image the
+process is running. A process created from a file that was then overwritten with a copy of aba.exe would be taken for
+ABA's own tool if it runs as administrator. This only matters for an attacker who already has administrator rights;
+a check of the running image against the file (reading its in-memory headers) is a possible follow-up.

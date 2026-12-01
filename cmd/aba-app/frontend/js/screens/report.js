@@ -297,7 +297,8 @@ export function createReport(app) {
   function payload(pl) {
     if (!pl) return null;
     const what = pl.kind === 'code' ? pl.code : pl.path;
-    const sub = [pl.entry ? t('pl.function', { name: pl.entry }) : '', pl.note ? sentence(goN(pl.note)) : sigSentence(pl)].filter(Boolean);
+    const sub = [pl.entry ? t('pl.function', { name: pl.entry }) : '', pl.note ? sentence(goN(pl.note)) : sigSentence(pl),
+      pl.linkedBefore ? t('pl.linkedBefore', { dir: pl.linkedBefore }) : ''].filter(Boolean);
     const sha = pl.sha256 ? pl.sha256.replace(/(.{4})/g, '$1 ').trim() : '';
     let copy = null;
     if (sha) { copy = copyButton(app.bridge, () => pl.sha256, t('ui.copy'), 'sm ghost'); copy.setAttribute('aria-label', t('pl.copySha')); }

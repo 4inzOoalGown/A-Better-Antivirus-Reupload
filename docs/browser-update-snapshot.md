@@ -83,15 +83,17 @@ The copy:
   `Network\Cookies`);
 - the `Snapshots` folder has at most 64 entries (Chrome keeps 3 snapshots); with more, ABA doesn't look at all;
 - `Snapshots\<a version number>` was made at most 2 minutes before the read;
-- `Snapshots\<version>`, and `<the fake folder>` in it, are plain folders (no link, junction or other reparse point),
-  each looked at by itself; the copy is a plain file, opened once for its attributes only (no oplock is waited on or
-  broken) without following a link, and is not the bait itself under another name (file ID);
+- `Snapshots\<version>`, and `<the fake folder>` in it, are plain folders (not a link, junction or other reparse point
+  themselves); the copy is a plain file, opened once for its attributes only (no oplock is waited on or broken), not
+  a link itself, and is not the bait itself under another name (file ID). On Windows these looks are package
+  safefile's (`FileAttrs`, `DirCreated`): a local drive only, and a link in a folder on the way only when it leads to
+  another folder on a local drive (a `User Data` moved by a junction), checked the same way; each look is bounded;
 - it's the bait's size, on Windows with the bait's time of last write (`CopyFile` keeps it; on a Mac
   `copyfile(COPYFILE_DATA)` doesn't), and **made within 10 s of the read**;
 - that copy hasn't explained a read already (one copy, one read; marks are let go after 30 minutes).
 
 ABA spends at most 2 s on one read (looking included), waiting only while a snapshot folder made in the last 2 minutes
-is there. TODO: the looks should move to `internal/safefile` (#84) once it's merged.
+is there.
 
 macOS: `base::CopyFile` is `copyfile(from, to, NULL, COPYFILE_DATA)` (base/files/file_util_apple.mm). Checked on a
 Mac: the copy is a new file, with its own birth time and time of last write (now), and the same size, so the 10 s

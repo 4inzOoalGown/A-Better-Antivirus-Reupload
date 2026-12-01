@@ -379,9 +379,9 @@ func AlertDetail(a *alerts.Alert) string {
 	}
 	if p := a.Process; p != nil {
 		b.WriteString(Heading("Reader") + "\n")
-		rows := [][2]string{{"Process", fmt.Sprintf("%s (pid %d)", a.ExeName(), p.PID)}}
+		rows := [][2]string{{"Process", fmt.Sprintf("%s (pid %d)", alerts.Visible(a.ExeName()), p.PID)}}
 		if p.Image != "" {
-			rows = append(rows, [2]string{"Path", p.Image})
+			rows = append(rows, [2]string{"Path", alerts.Visible(p.Image)})
 		}
 		sig := p.Signature.String()
 		if p.Signature.Valid {
@@ -400,7 +400,7 @@ func AlertDetail(a *alerts.Alert) string {
 			rows = append(rows, [2]string{"SHA-256", p.SHA256})
 		}
 		if o := p.Origin; o != nil {
-			rows = append(rows, [2]string{"Downloaded", Truncate(o.Where(), Width()-14)})
+			rows = append(rows, [2]string{"Downloaded", Truncate(alerts.Visible(o.Where()), Width()-14)})
 			if o.URL != "" && o.Referrer != "" {
 				rows = append(rows, [2]string{"  from page", Truncate(o.Referrer, Width()-14)})
 			}

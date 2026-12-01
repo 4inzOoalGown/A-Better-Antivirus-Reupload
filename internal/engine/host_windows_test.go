@@ -10,6 +10,7 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/autopsy"
 	"github.com/vulnix0x4/a-better-antivirus/internal/config"
 	"github.com/vulnix0x4/a-better-antivirus/internal/procinfo"
+	"github.com/vulnix0x4/a-better-antivirus/internal/provenance"
 	"github.com/vulnix0x4/a-better-antivirus/internal/trust"
 )
 
@@ -389,6 +390,23 @@ func TestDownloadBarStealerIsAnInjector(t *testing.T) {
 	}
 	if why := strings.Join(a.Verdict.Reasons, "\n"); !strings.Contains(why, stealer+" holds a handle") {
 		t.Fatalf("reasons:\n%s", why)
+	}
+}
+
+// A holder whose signature couldn't be checked in time (a slow or busy
+// disk: nothing about the file), where only administrators write, is named,
+// not frozen: the same rule the engine uses for a reader's kin.
+func TestInjectorUncheckedSignatureIsNamedNotFrozen(t *testing.T) {
+	const psExe = `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`
+	e, f, bait, _ := browserUser(t, "balanced", 4410, explorerExe, nil)
+	f.visible[1000] = true
+	f.images[3400] = psExe
+	f.sigs[psExe] = provenance.Result{Unknown: true, Unchecked: provenance.UncheckedSlow}
+	f.holders = map[uint32][]procinfo.Holder{1000: {{PID: 3400, Access: 0x1fffff}}}
+	e.HandleAccess(ev(1000, chromeExe, bait, 1))
+	a := only(f)
+	if a == nil || hasP(f.suspended, 3400) || !strings.Contains(strings.Join(a.Verdict.Reasons, "\n"), "powershell.exe (pid 3400)") {
+		t.Fatalf("suspended %v, alert %+v", f.suspended, a)
 	}
 }
 
