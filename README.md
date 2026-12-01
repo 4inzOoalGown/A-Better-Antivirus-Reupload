@@ -2,10 +2,9 @@
 
 # A Better Antivirus
 
-**It's not an antivirus. It's a better one.**
+ABA is a free, open-source infostealer detector for Windows, macOS and Linux. It plants fake passwords, crypto wallets, Discord tokens and browser logins where stealers look, and freezes any program that opens one. Use it alongside Windows Defender.
 
-Catch infostealers in the act. ABA plants fake passwords, wallets and app data<br>
-that honest software has no reason to read, and freezes whatever goes for them.
+**It's not an antivirus. It's a better one.**
 
 **[abetterantivirus.com](https://abetterantivirus.com)**
 
@@ -18,7 +17,7 @@ that honest software has no reason to read, and freezes whatever goes for them.
 
 <a href="docs/demo.mp4"><img src="docs/demo.gif" alt="A real Discord token stealer, Windows Defender off: ABA freezes it the moment it opens a bait" width="800"></a>
 
-<sub>A real Discord token stealer with Windows Defender off. It went for a fake Discord token and was frozen 158 ms later.<br><a href="docs/demo.mp4">Watch the full video with sound (47 s)</a></sub>
+<sub>A real Discord token stealer with Windows Defender off. It went for a fake Discord token and was frozen 158 ms later.<br><a href="docs/demo.mp4">Watch the full video with sound (46 s)</a></sub>
 
 </div>
 
@@ -103,6 +102,8 @@ Infostealers (Lumma, RedLine, Vidar, StealC…) are the most common malware on p
 - **Canary tokens** (optional): the fake AWS keys and a link in `passwords.txt` are real [canarytokens.org](https://canarytokens.org) tokens. If an infostealer gets your data and someone *uses* them later, you get an email — even if your PC was never online to tell you.
 
 ABA catches infostealers by **what they do**, not by recognising the file, so it works on brand-new ones no antivirus has a signature for yet.
+
+Longer guides on the website: [What is an infostealer?](https://abetterantivirus.com/what-is-an-infostealer/) · [How to check your PC for an infostealer](https://abetterantivirus.com/check-for-infostealers/) · [Canary files against infostealers](https://abetterantivirus.com/canary-files/) · [ABA vs antivirus](https://abetterantivirus.com/aba-vs-antivirus/)
 
 ```
 > aba test

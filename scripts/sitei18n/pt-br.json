@@ -245,8 +245,8 @@
    "<h3>Um infostealer real, gravado</h3>"
   ],
   [
-   "<p id=\"proof-text\">A real Discord token stealer, disguised as a game, on a Windows 11 test machine with Defender switched off. It went for a fake Discord token. ABA froze it 158&nbsp;ms later. 47 seconds, music only.</p>",
-   "<p id=\"proof-text\">Um ladrão de tokens do Discord real, disfarçado de jogo, em uma máquina de testes com Windows 11 e o Defender desligado. Ele foi atrás de um token falso do Discord. O ABA o congelou 158&nbsp;ms depois. 47 segundos, só música.</p>"
+   "<p id=\"proof-text\">A real Discord token stealer, disguised as a game, on a Windows 11 test machine with Defender switched off. It went for a fake Discord token. ABA froze it 158&nbsp;ms later. 46 seconds, music only.</p>",
+   "<p id=\"proof-text\">Um ladrão de tokens do Discord real, disfarçado de jogo, em uma máquina de testes com Windows 11 e o Defender desligado. Ele foi atrás de um token falso do Discord. O ABA o congelou 158&nbsp;ms depois. 46 segundos, só música.</p>"
   ],
   [
    "<summary>Read what happens in the video</summary>",
@@ -543,6 +543,46 @@
   [
    "hreflang=\"en\">ABA vs antivirus</a></li>",
    "hreflang=\"en\">ABA ou antivírus (em inglês)</a></li>"
+  ],
+  [
+   "<summary>What about a stealer that hides inside my browser?</summary>",
+   "<summary>E um ladrão de dados que se esconde dentro do meu navegador?</summary>"
+  ],
+  [
+   "<p>ABA also puts a fake profile inside Chrome, Edge and Brave. The browser itself never opens it, so when it does, other code is running inside it. On Windows, a browser started hidden or by an untrusted program is frozen whole. The browser you're using stays open with its internet cut, and ABA freezes the program that injected the code if it still has access to the browser's memory. A signed program is named in the report, not frozen.</p>",
+   "<p>O ABA também coloca um perfil falso dentro do Chrome, do Edge e do Brave. O próprio navegador nunca o abre, então, quando ele é aberto, há outro código rodando dentro do navegador. No Windows, um navegador iniciado de forma oculta ou por um programa não confiável é congelado inteiro. O navegador que você está usando continua aberto, sem internet, e o ABA congela o programa que injetou o código, se ele ainda tiver acesso à memória do navegador. Um programa assinado aparece pelo nome no relatório, mas não é congelado.</p>"
+  ],
+  [
+   "<summary>Does it help against ransomware?</summary>",
+   "<summary>Ele ajuda contra ransomware?</summary>"
+  ],
+  [
+   "<p>Partly. ABA freezes ransomware when it reaches a bait, but files it encrypted before that are lost, unless ransomware undo is on (Windows and macOS). Then the system keeps a copy of the disk every few hours, and after a catch the report can put back the files that changed. It's off until you turn it on in Settings › Undo, because the copies use disk space: on Windows, at most 3% of the disk by default.</p>",
+   "<p>Em parte. O ABA congela o ransomware quando ele chega a uma isca, mas os arquivos que ele criptografou antes disso se perdem, a não ser que o Desfazer ransomware esteja ligado (Windows e macOS). Aí o sistema guarda uma cópia do disco a cada poucas horas e, depois de uma captura, o relatório pode trazer de volta os arquivos que mudaram. Ele fica desligado até você ligá-lo em Configurações › Desfazer, porque as cópias ocupam espaço: no Windows, no máximo 3% do disco por padrão.</p>"
+  ],
+  [
+   "<summary>What does the app show after a catch?</summary>",
+   "<summary>O que o app mostra depois de uma captura?</summary>"
+  ],
+  [
+   "<p>Which bait the program opened, which of your real files it read before that (browser cookies, wallets), whether anything left the PC, and what to do now. When the program is one of Windows' own hosts, such as rundll32, PowerShell or wscript, the app shows what it really ran: the DLL or script, whether it's signed, where it was downloaded from, and the programs that started it.</p>",
+   "<p>Qual isca o programa abriu, quais dos seus arquivos reais ele leu antes (cookies do navegador, carteiras), se algo saiu do PC e o que fazer agora. Quando o programa é um dos hospedeiros do próprio Windows, como rundll32, PowerShell ou wscript, o app mostra o que ele realmente executou: a DLL ou o script, se é assinado, de onde foi baixado e os programas que o iniciaram.</p>"
+  ],
+  [
+   "<summary>Which languages is it in?</summary>",
+   "<summary>Em quais idiomas ele está?</summary>"
+  ],
+  [
+   "<p>The app, Setup and this page are in English, Spanish, Portuguese (Brazil), French and German. The app uses your system's language and its light or dark setting; you can change both in Settings › Display. The guides and ABA's reports are in English.</p>",
+   "<p>O app, o instalador e esta página estão em inglês, espanhol, português (Brasil), francês e alemão. O app usa o idioma do seu sistema e o modo claro ou escuro dele; você pode mudar os dois em Configurações › Exibição. Os guias e os relatórios do ABA estão em inglês.</p>"
+  ],
+  [
+   "<summary>How does it update?</summary>",
+   "<summary>Como ele se atualiza?</summary>"
+  ],
+  [
+   "<p>With automatic updates on (the default on Windows), ABA checks GitHub about once a day and installs a new version only if it's signed with ABA's release key. To get new versions a few days early, turn on <b>Get new versions early (beta)</b> in Settings › Updates. Betas are signed and checked like every release.</p>",
+   "<p>Com as atualizações automáticas ligadas (o padrão no Windows), o ABA consulta o GitHub mais ou menos uma vez por dia e só instala uma versão nova se ela for assinada com a chave de lançamento do ABA. Para receber as versões novas alguns dias antes, ligue <b>Receber versões antes (beta)</b> em Configurações › Atualizações. As betas são assinadas e verificadas como qualquer versão.</p>"
   ]
  ]
 }
