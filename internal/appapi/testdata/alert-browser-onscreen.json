@@ -1,0 +1,116 @@
+{
+  "schema": 1,
+  "id": "20261130-213435-deab",
+  "shortId": "deab",
+  "time": "2026-11-30T21:34:35.51Z",
+  "category": "stealer",
+  "tier": "critical",
+  "outcome": "frozen",
+  "status": "open",
+  "title": "Possible stealer: a Chrome started by cmd.exe opened your bait",
+  "summary": "Your Chrome window froze because open-browser.bat in your Downloads folder started it, and then it opened ABA's fake profile. Resume gives it back. Caught the moment it opened the bait (instant freeze).",
+  "test": false,
+  "learning": false,
+  "browser": "Chrome",
+  "onScreen": true,
+  "startedBy": "open-browser.bat",
+  "startedWhere": "downloads",
+  "frozenNow": true,
+  "frozenSince": "2026-11-30T21:34:35.51Z",
+  "cutOff": false,
+  "isolated": false,
+  "instant": true,
+  "latencyMs": 168,
+  "program": {
+    "name": "chrome.exe",
+    "path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "pid": 6192,
+    "signed": true,
+    "signer": "Google LLC",
+    "signature": "Signed by Google LLC.",
+    "folder": "Program Files",
+    "exited": false
+  },
+  "baits": [
+    {
+      "id": "chrome-profile",
+      "label": "Chrome passwords",
+      "icon": "chrome",
+      "name": "extra profile inside your Chrome",
+      "path": "C:\\Users\\sam\\AppData\\Local\\Google\\Chrome\\User Data\\Profile 17\\Login Data",
+      "access": "read",
+      "time": "2026-11-30T21:34:35.342Z"
+    }
+  ],
+  "reasons": [
+    "Your Chrome window froze because open-browser.bat in your Downloads folder started it, and then it opened ABA's fake profile. Resume gives it back.",
+    "Chrome was started by cmd.exe, then went through a fake profile only a stealer would open: that's a stealer running its own code inside a genuine Chrome, to get at the passwords and cookies it protects"
+  ],
+  "did": [
+    {
+      "action": "freeze",
+      "ok": true,
+      "words": "Froze that whole Chrome (from its main process, pid 6192) and what started it: cmd.exe (pid 6068), the moment it opened the bait",
+      "time": "2026-11-30T21:34:35.51Z"
+    }
+  ],
+  "buttons": [
+    "kill",
+    "resume"
+  ],
+  "trustForGood": false,
+  "checklist": [
+    "Keep this PC offline. Don't log in to anything from it until it's cleaned.",
+    "From another device (your phone), change your passwords: email first (it resets everything else), then banking, then anything saved in this PC's browsers.",
+    "Log out everywhere: stolen browser cookies keep sessions alive after a password change. Use 'Sign out of all devices' for Google, Microsoft, Discord, Steam, Telegram (Settings \u003e Devices \u003e Terminate all), social media.",
+    "Crypto: move funds to a NEW wallet created on a clean device. Treat every seed phrase this PC has ever seen as burned.",
+    "Turn on 2FA with an authenticator app (not SMS) for important accounts.",
+    "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware."
+  ],
+  "todo": {
+    "urgent": true,
+    "steps": [
+      {
+        "id": "c40987a191e4",
+        "text": "Keep this PC offline. Don't log in to anything from it until it's cleaned.",
+        "done": false
+      },
+      {
+        "id": "08316fe31a8b",
+        "text": "From another device (your phone), change your passwords: email first (it resets everything else), then banking, then anything saved in this PC's browsers.",
+        "done": false
+      },
+      {
+        "id": "adc21ecf90a4",
+        "text": "Log out everywhere: stolen browser cookies keep sessions alive after a password change. Use 'Sign out of all devices' for Google, Microsoft, Discord, Steam, Telegram (Settings \u003e Devices \u003e Terminate all), social media.",
+        "done": false
+      },
+      {
+        "id": "3a9780dba099",
+        "text": "Crypto: move funds to a NEW wallet created on a clean device. Treat every seed phrase this PC has ever seen as burned.",
+        "done": false
+      },
+      {
+        "id": "87fb67fcb463",
+        "text": "Turn on 2FA with an authenticator app (not SMS) for important accounts.",
+        "done": false
+      },
+      {
+        "id": "86b40bf45f38",
+        "text": "Run a Microsoft Defender Offline scan, then strongly consider resetting Windows: stealers often drop more malware.",
+        "done": false
+      }
+    ],
+    "done": 0
+  },
+  "undo": {
+    "ransomware": false,
+    "supported": true,
+    "on": false,
+    "copies": 0
+  },
+  "absent": [
+    "blockedSends",
+    "programSize"
+  ]
+}

@@ -204,6 +204,21 @@
 - **Weekly phone summary, off unless you switch it on** (Settings › Phone alerts, `aba phone weekly on`): one short
   message on Sunday evening (or when the computer is next on, by Wednesday, between 9:00 and 21:00), counts only.
 
+**Code put into the browser you're using: the program behind it is stopped too**
+
+- When the browser you're using opens its fake profile, something put its code into it. ABA already left the browser
+  running (you'd lose your tabs) and cut its internet. Now it also finds **the program that put the code there** (it
+  holds a handle that can write into the browser's memory) and, if ABA would stop it for reading a bait itself, freezes
+  it (elevated or not, never the browser, even when that program started it) and looks into it: that program is where
+  the stolen data goes next. Its file loses its internet only when it's an unsigned program in your folders. The popup offers to kill it; the browser
+  stays cut off until you give it its internet back. Tested with real tools: ChromElevator (App-Bound Encryption
+  bypass) on Chrome, Edge and Brave 158 caught 9 of 9 times, frozen 132–235 ms after it opened the fake profile.
+  Details and evidence: docs/browser-hijack.md.
+- Fixed: `aba kill` on such an alert could raise an alert against ABA's own program (the evidence step read a bait
+  from the command line). The command line's evidence step never opens a bait now.
+- The keyboard-listener trap from the roadmap is **not** built: a two-line AutoHotkey script and PowerToys install the
+  same keyboard hook as real keyloggers, and Defender for Endpoint already watches that. Evidence: docs/keylogger-trap.md.
+
 **The ABA app on macOS and Linux**
 
 - **The same app as on Windows, now on a Mac and on Linux** (GNOME, KDE and others; Wayland and X11): Home, the

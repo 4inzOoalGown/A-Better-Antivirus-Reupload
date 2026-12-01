@@ -59,6 +59,15 @@ type Verdict struct {
 	// tier says (it's the browser you're using: its internet is cut instead).
 	// Only the engine sets it, for a Host verdict.
 	KeepRunning bool `json:"keepRunning,omitempty"`
+	// OnScreen: a browser frozen whole because an untrusted program or
+	// script started it had a window on your screen (it may have been your
+	// own): the alert says so plainly. Only the engine sets it.
+	OnScreen bool `json:"onScreen,omitempty"`
+	// StartedBy names what started such a browser (a script's or program's
+	// file name), StartedWhere where it is: "downloads", "desktop", "temp",
+	// or a folder's path. For the app to say it in its own language.
+	StartedBy    string `json:"startedBy,omitempty"`
+	StartedWhere string `json:"startedWhere,omitempty"`
 }
 
 // ScriptHost reports whether name (an executable's file name) runs code it's

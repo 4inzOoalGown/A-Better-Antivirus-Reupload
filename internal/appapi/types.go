@@ -281,6 +281,26 @@ type Alert struct {
 	Test     bool      `json:"test"`
 	Learning bool      `json:"learning"`
 
+	// KeptRunning: it's the browser you're using, left running (its internet
+	// cut instead); FrozenNow is then about Injectors, the programs frozen for
+	// putting their code into it, never the browser.
+	KeptRunning bool     `json:"keptRunning,omitempty"`
+	Injectors   []string `json:"injectors,omitempty"`
+	// InjectorStarters: frozen with them for starting a copy of the browser
+	// they put their code in through.
+	InjectorStarters []string `json:"injectorStarters,omitempty"`
+	// OtherAccess: programs that also have access to that browser, left
+	// alone as usually normal (signed ones).
+	OtherAccess []string `json:"otherAccess,omitempty"`
+	// OnScreen: a browser with a window on your screen frozen whole because
+	// an untrusted program or script started it (StartedBy, in StartedWhere:
+	// "downloads", "desktop", "temp" or a folder's path).
+	// Browser: the browser's name ("Chrome") for an alert about a genuine
+	// browser going through its fake profile.
+	Browser      string `json:"browser,omitempty"`
+	OnScreen     bool   `json:"onScreen,omitempty"`
+	StartedBy    string `json:"startedBy,omitempty"`
+	StartedWhere string `json:"startedWhere,omitempty"`
 	// FrozenNow: ABA holds it frozen right now; FrozenSince since when.
 	FrozenNow   bool       `json:"frozenNow"`
 	FrozenSince *time.Time `json:"frozenSince,omitempty"`

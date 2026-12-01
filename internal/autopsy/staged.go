@@ -32,7 +32,10 @@ const (
 // program's own (its unpacked code, see ownCode) aren't listed, only counted
 // by folder in mine, so a program that unpacks thousands of files can't push
 // what it collected off the list.
-func findStaged(dirs []Dir, since time.Time, skip map[string]bool, evidence string, own func(p string) bool) (out []*alerts.Staged, where []string, mine map[string]*alerts.Unpacked) {
+//
+// twin (nil: none) says a file is a bait under another name: it's left out
+// unopened (see baitTwins).
+func findStaged(dirs []Dir, since time.Time, skip map[string]bool, evidence string, own func(p string) bool, twin func(p string) bool) (out []*alerts.Staged, where []string, mine map[string]*alerts.Unpacked) {
 	mine = map[string]*alerts.Unpacked{}
 	visited := 0
 	done := map[string]bool{}
@@ -81,6 +84,9 @@ func findStaged(dirs []Dir, since time.Time, skip map[string]bool, evidence stri
 			}
 			at := appeared(fi)
 			if at.Before(since) {
+				continue
+			}
+			if twin != nil && twin(p) {
 				continue
 			}
 			if own != nil && own(p) {

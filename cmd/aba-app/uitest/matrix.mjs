@@ -16,6 +16,8 @@ export const SCREENS = {
   'home-setup': ['home=protected&welcomed=1&tour=phone,clipboard,miners,netshield'],
   caught: ['home=frozen&screen=caught'],
   'caught-killed': ['home=protected&alert=frozen-sent&screen=caught', 'kill'],
+  'caught-browser-kept': ['home=protected&alert=browser-kept&screen=caught'],
+  'caught-browser-onscreen': ['home=protected&alert=browser-onscreen&screen=caught'],
   report: ['home=frozen&screen=report&stageh=900', 'tall'],
   history: ['home=frozen&screen=history'],
   baits: ['home=protected&screen=baits'],

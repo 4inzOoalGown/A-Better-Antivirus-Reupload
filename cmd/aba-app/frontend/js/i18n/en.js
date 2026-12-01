@@ -1163,5 +1163,11 @@ export default {
  "ud.lRestore": "Files to restore",
  "ud.lUnsure": "Changed, but not scrambled",
  "ud.lNew": "New files",
- "ud.lFailed": "Files that couldn’t be restored"
+ "ud.lFailed": "Files that couldn’t be restored",
+ "event.kept": "Kept running",
+ "event.keptCut": "Kept running, cut off",
+ "caught.kept": "ABA left it running (it’s the {browser} you’re using){cut, select, yes { and cut its internet} other {}}{n, plural, =0 {} one {; it froze {injectors}, the program that put its code in} other {; it froze {injectors}, the programs that put their code in}}.",
+ "caught.keptStarters": "{n, plural, one {It also froze {starters}, which started that copy.} other {It also froze {starters}, which started those copies.}}",
+ "caught.otherAccess": "Also has access to {browser}, usually normal and left alone: {names}.",
+ "caught.onScreen": "Your {browser} window froze because {starter} {where, select, downloads {in your Downloads folder} desktop {on your Desktop} temp {in your Temp folder} other {in {folder}}} started it, and then it opened ABA’s fake profile. “Unfreeze once” gives it back."
 };
