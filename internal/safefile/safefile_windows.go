@@ -335,16 +335,69 @@ func ID(path string) (string, bool) {
 // target the same way; a link to anywhere else (another computer, a
 // device) or a link at the bait itself (it says nothing about the bait)
 // gives no identity.
-func BaitID(path string) (string, bool) { return baitID(path, 0) }
+func BaitID(path string) (string, bool) {
+	h, ok := openLocal(path, false, 0)
+	if !ok {
+		return "", false
+	}
+	defer windows.CloseHandle(h)
+	var fi windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(h, &fi) != nil {
+		return "", false
+	}
+	return idOfHandle(h, fi), true
+}
 
-func baitID(path string, depth int) (string, bool) {
+// Attrs is what a file's attributes say (opened as BaitID opens it): its
+// identity, size, last write and creation times.
+type Attrs struct {
+	ID               string
+	Size             int64
+	Written, Created time.Time
+}
+
+// FileAttrs is the Attrs of the plain file at path, reached as BaitID
+// reaches it (attributes only: no oplock is broken or waited on).
+func FileAttrs(path string) (Attrs, bool) {
+	h, ok := openLocal(path, false, 0)
+	if !ok {
+		return Attrs{}, false
+	}
+	defer windows.CloseHandle(h)
+	var fi windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(h, &fi) != nil {
+		return Attrs{}, false
+	}
+	return Attrs{ID: idOfHandle(h, fi), Size: int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow),
+		Written: time.Unix(0, fi.LastWriteTime.Nanoseconds()), Created: time.Unix(0, fi.CreationTime.Nanoseconds())}, true
+}
+
+// DirCreated is when the folder at path was made, reached as BaitID
+// reaches a file (never a link in its own place).
+func DirCreated(path string) (time.Time, bool) {
+	h, ok := openLocal(path, true, 0)
+	if !ok {
+		return time.Time{}, false
+	}
+	defer windows.CloseHandle(h)
+	var fi windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(h, &fi) != nil {
+		return time.Time{}, false
+	}
+	return time.Unix(0, fi.CreationTime.Nanoseconds()), true
+}
+
+// openLocal opens path for its attributes (dir: a folder, else a plain
+// file), through links in the folders on the way that lead to another
+// local folder (each checked the same way), never a link at path itself.
+func openLocal(path string, dir bool, depth int) (windows.Handle, bool) {
 	root, rest, ok := split(path)
 	if !ok || depth > 8 {
-		return "", false
+		return 0, false
 	}
 	r, err := rootOf(root)
 	if err != nil {
-		return "", false
+		return 0, false
 	}
 	defer windows.CloseHandle(r)
 	parts := strings.Split(rest, `\`)
@@ -353,17 +406,18 @@ func baitID(path string, depth int) (string, bool) {
 		if cur != r {
 			windows.CloseHandle(cur)
 		}
+		cur = r
 	}
 	for i, part := range parts {
 		last := i == len(parts)-1
-		opts := uint32(0)
-		if last {
+		opts := uint32(windows.FILE_DIRECTORY_FILE)
+		if last && !dir {
 			opts = windows.FILE_NON_DIRECTORY_FILE
 		}
 		next, err := ntOpenOpts(cur, part, windows.FILE_READ_ATTRIBUTES, opts)
 		closeCur()
 		if err != nil {
-			return "", false
+			return 0, false
 		}
 		cur = next
 		tag := tagOf(cur)
@@ -372,22 +426,22 @@ func baitID(path string, depth int) (string, bool) {
 		}
 		if last {
 			closeCur()
-			return "", false // (the bait itself is a link)
+			return 0, false // (a link in its own place)
 		}
 		target, ok := localLinkTarget(cur, root+strings.Join(parts[:i], `\`))
 		closeCur()
 		if !ok {
-			return "", false
+			return 0, false
 		}
-		return baitID(target+`\`+strings.Join(parts[i+1:], `\`), depth+1)
+		return openLocal(target+`\`+strings.Join(parts[i+1:], `\`), dir, depth+1)
 	}
-	defer closeCur()
-	var fi windows.ByHandleFileInformation
-	if t, _ := windows.GetFileType(cur); t != windows.FILE_TYPE_DISK || windows.GetFileInformationByHandle(cur, &fi) != nil ||
-		fi.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 {
-		return "", false
+	if t, _ := windows.GetFileType(cur); t != windows.FILE_TYPE_DISK {
+		closeCur()
+		return 0, false
 	}
-	return idOfHandle(cur, fi), true
+	h := cur
+	cur = r // (kept open: the caller closes it)
+	return h, true
 }
 
 // localLinkTarget is where the junction or symbolic link open as h leads,
