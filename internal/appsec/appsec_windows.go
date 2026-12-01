@@ -179,15 +179,15 @@ func readACEs(acl *windows.ACL) ([]ACE, error) {
 			return nil, err
 		}
 		e := ACE{Mask: uint32(a.Mask), InheritOnly: a.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0}
-		switch a.Header.AceType {
-		case windows.ACCESS_ALLOWED_ACE_TYPE:
-			e.Allow = true
-		case windows.ACCESS_DENIED_ACE_TYPE:
-		default:
-			// Object and callback entries: none are expected on these
-			// folders, so don't try to read them. Treat as a refusal.
+		allow, ok := ACEKind(a.Header.AceType)
+		if !ok {
+			// Object entries: none are expected on files and folders, and
+			// their SID isn't where this reads it. Treat as a refusal.
 			return nil, fmt.Errorf("unexpected access entry type %d", a.Header.AceType)
 		}
+		// Plain and conditional (callback) entries both start with the
+		// mask and the SID; a callback entry's condition comes after.
+		e.Allow = allow
 		e.SID = (*windows.SID)(unsafe.Pointer(&a.SidStart)).String()
 		out = append(out, e)
 	}
