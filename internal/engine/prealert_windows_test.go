@@ -303,7 +303,7 @@ func TestOwnerSlowHeldWhileChecked(t *testing.T) {
 	e, f := setup("balanced")
 	f.images[300] = installed
 	f.sigs[installed] = slow
-	if ok, why := e.DecideInstantOpWhy(300, "discord", detect.OpRead); !ok || !strings.Contains(why, "held while ABA checks it") {
+	if ok, why := e.DecideInstantOpWhy(300, discordBait, detect.OpRead); !ok || !strings.Contains(why, "held while ABA checks it") {
 		t.Errorf("instant: %v %q", ok, why)
 	}
 }
