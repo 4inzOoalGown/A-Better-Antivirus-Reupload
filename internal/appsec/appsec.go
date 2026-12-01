@@ -146,6 +146,37 @@ type ACE struct {
 	SID         string // who
 }
 
+// Access entry types (ACE_HEADER.AceType) whose layout is a mask and then a
+// SID, the way ACCESS_ALLOWED_ACE has them.
+const (
+	aceAllowed         = 0x0 // ACCESS_ALLOWED_ACE_TYPE
+	aceDenied          = 0x1 // ACCESS_DENIED_ACE_TYPE
+	aceAllowedCallback = 0x9 // ACCESS_ALLOWED_CALLBACK_ACE_TYPE: allowed when a condition holds
+	aceDeniedCallback  = 0xA // ACCESS_DENIED_CALLBACK_ACE_TYPE: denied when a condition holds
+)
+
+// ACEKind says what an access entry of type t means for UntrustedWriters:
+// an allow entry, or a deny entry (which only takes rights away). ok is
+// false for the types this doesn't read (object entries, whose SID sits
+// after optional GUIDs): the caller refuses those.
+//
+// A conditional entry (a "callback" type, "XA"/"XD" in SDDL) counts as if
+// its condition always held: a conditional allow is an allow, so a write
+// right it grants to someone untrusted is caught all the same. Windows
+// itself puts conditional allows on files under Program Files: the
+// Microsoft 365 app (Microsoft.MicrosoftOfficeHub) gets read and execute on
+// the WebView2 runtime's EmbeddedBrowserWebView.dll and on Edge's msedge.dll
+// through (XA;ID;0x1200a9;;;BU;(WIN://SYSAPPID Contains "...")).
+func ACEKind(t uint8) (allow, ok bool) {
+	switch t {
+	case aceAllowed, aceAllowedCallback:
+		return true, true
+	case aceDenied, aceDeniedCallback:
+		return false, true
+	}
+	return false, false
+}
+
 // Rights that let someone change a file or folder, or what's in it, or who
 // may: write/add a file, append/add a folder, delete children, delete,
 // change the access list or the owner, and the generic forms.
