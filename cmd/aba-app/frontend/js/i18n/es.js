@@ -1326,5 +1326,16 @@ export default {
  "go:stored in the cloud, not downloaded, so ABA didn't read it": "guardado en la nube sin descargar, así que ABA no lo leyó",
  "go:ABA can't look at it safely on this version of Windows": "ABA no puede revisarlo de forma segura en esta versión de Windows",
  "go:not a plain file": "no es un archivo normal",
- "go:ABA couldn't open it": "ABA no pudo abrirlo"
+ "go:ABA couldn't open it": "ABA no pudo abrirlo",
+ "head.notice": "Atención.",
+ "screen.notice": "Aviso",
+ "caught.notice": "Es un aviso: no se atrapó ningún programa.",
+ "caught.whatItMeans": "Qué significa:",
+ "a11y.notice": "Un aviso de ABA: {title}.",
+ "hist.legNotice": "Aviso, nada atrapado",
+ "report.backNotice": "Volver al aviso",
+ "locked.notice": "ABA tiene algo que decirte",
+ "locked.seeIt": "Un administrador puede abrir ABA para ver qué es.",
+ "go:Ransomware undo was turned off": "Deshacer ransomware se desactivó",
+ "go:File auditing was switched off": "La auditoría de archivos se desactivó"
 };

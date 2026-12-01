@@ -18,6 +18,8 @@ export function headWord(a) {
   if (a.keptRunning && a.cutOff) return [t('head.cutOff'), 'ice'];
   if (a.frozenNow) return [t('head.frozen'), 'ice'];
   if (a.test) return [t('head.test'), 'ok'];
+  // (no program was caught: ABA telling you something about itself, AlertRow.notice)
+  if (a.notice) return [t('head.notice'), 'warn'];
   if (a.isolated) return [t('head.offline'), 'ice'];
   switch (a.outcome) {
     case 'cut-off': return [t('head.cutOff'), 'ice'];
@@ -136,6 +138,7 @@ export function createCaught(app) {
     if (!A || A.id !== a.id) { fill(result); delete result.dataset.kind; }
     A = a;
     const [word, tone] = headWord(a); h1.textContent = word; h1.classList.toggle('long', word.length > 9); el.dataset.tone = tone;
+    el.setAttribute('aria-label', t(a.notice ? 'screen.notice' : 'screen.caught'));
     const p = a.program;
 
     // what happened, in two sentences
@@ -157,7 +160,7 @@ export function createCaught(app) {
       const done = a.did.filter(d => d.ok).map(d => goT(d.words));
       if (done.length) l2 = tx('caught.abaDid', { what: done.join(t('caught.didJoin')) });
       else if (a.outcome === 'noted') l2 = [t('caught.noted')];
-      else if (a.outcome === 'alerted') l2 = [t('caught.alerted')];
+      else if (a.outcome === 'alerted') l2 = [t(a.notice ? 'caught.notice' : 'caught.alerted')];
       if (a.note && a.status === 'resolved' && !/^(killed|test)$/.test(a.note)) l2.push(' ', t('caught.note', { note: cap(goT(a.note)) }));
     }
     fill(lede, h('span.c-l1', l1), h('span.c-l2', l2, a.frozenNow ? null : h('time', ' ' + t('caught.when', { when: dayTime(a.time) }))));
@@ -180,7 +183,7 @@ export function createCaught(app) {
       body = language() === 'en' ? [h('b', r.headline), extra && (r.headline.length + extra.length) < 210 ? ' ' + extra : '']
         : [h('b', gist(r)), ' ', goN(r.headline)];
     } else if (a.test) { tn = 'good'; vicon = 'check'; body = [h('b', t('caught.testOk')), ' ', t('caught.testOkSub')]; }
-    else if (a.summary) body = [h('b', t('caught.why')), ' ', goN(a.summary + (/[.!?]$/.test(a.summary) ? '' : '.'))];
+    else if (a.summary) body = [h('b', t(a.notice ? 'caught.whatItMeans' : 'caught.why')), ' ', goN(a.summary + (/[.!?]$/.test(a.summary) ? '' : '.'))];
     verdict.hidden = !body; verdict.dataset.tone = tn;
     if (body) fill(verdict, tn === 'wait' ? spinner() : line(vicon), h('p', body));
 

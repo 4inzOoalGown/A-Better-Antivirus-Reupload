@@ -238,6 +238,9 @@ type AlertRow struct {
 	Access string `json:"access,omitempty"`
 	Icon   string `json:"icon"` // stealer | miner | clipper | trusted | quiet | test | system
 	Test   bool   `json:"test"`
+	// Notice: no program was caught; ABA tells you something about itself
+	// (Notice). The page says "Heads up.", not "Caught."
+	Notice bool `json:"notice,omitempty"`
 }
 
 // What an alert was about.
@@ -280,6 +283,7 @@ type Alert struct {
 	Summary  string    `json:"summary,omitempty"`
 	Test     bool      `json:"test"`
 	Learning bool      `json:"learning"`
+	Notice   bool      `json:"notice,omitempty"` // as AlertRow.Notice
 
 	// KeptRunning: it's the browser you're using, left running (its internet
 	// cut instead); FrozenNow is then about Injectors, the programs frozen for
