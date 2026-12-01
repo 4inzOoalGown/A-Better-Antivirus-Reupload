@@ -78,8 +78,9 @@ export function createTouchChart(app) {
       // one day so far (installed today): a dot, not a line
       pts.length === 1 ? s('circle', { class: 'tch-dot', cx: pts[0][0].toFixed(1), cy: pts[0][1].toFixed(1), r: 5 }) : null);
     // the days before ABA was installed, when they're a good part of the chart
-    // (not with nothing to show: "Nothing touched a bait..." goes there, and the two overlapped)
-    fill(before, first > 4 && T.total !== 0 ? h('span', t('chart.beforeAba')) : null);
+    fill(before, first > 4 ? h('span', t('chart.beforeAba')) : null);
+    // with nothing to show, "Nothing touched a bait..." sits mid-chart: the label goes to the top, or they overlapped
+    before.classList.toggle('top', T.total === 0);
     before.style.setProperty('--w', first > 4 ? (xOf(first, n) / W0 * 100) + '%' : '0%');
     // The catches: a diamond above the day, a thin stem down to the line.
     const byDay = new Map();
