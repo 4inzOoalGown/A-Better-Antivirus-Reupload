@@ -284,7 +284,7 @@ func runSystemGuard(out io.Writer) {
 			g.Candidates = func() []uint32 { return cs }
 			ok := false
 			g.do(func() {
-				if !openClip(g.hwnd) {
+				if !openClipFor(g.hwnd, testOpenWait) {
 					return
 				}
 				defer closeClip()
@@ -303,9 +303,11 @@ func runSystemGuard(out io.Writer) {
 			rep.Found = f
 			g.Finish()
 			g.do(func() {
-				if openClip(g.hwnd) {
+				if openClipFor(g.hwnd, testOpenWait) {
 					rep.Restored = readText()
 					closeClip()
+				} else {
+					rep.Restored = notOpened
 				}
 			})
 		}()
