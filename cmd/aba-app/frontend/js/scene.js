@@ -407,13 +407,18 @@ vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=
   let raf = 0, lastWall = 0, activeUntil = 0, keepAwake = false, clockT = 0, scrollY_ = 0;
   const hooks = [];
   const busy = sec => { activeUntil = Math.max(activeUntil, clockT + sec); wake(); };
-  const idleFps = light ? 20 : 30, busyFps = light ? 30 : 60;
+  const idleFps = 30, busyFps = light ? 30 : 60; // (idle: full only; light stands still)
   let slow = 0, measured = 0, downgraded = 0;
   function tick(wall) {
     raf = 0;
     if (document.hidden) return;
     const active = clockT < activeUntil;
-    if (!active && !keepAwake && !document.hasFocus()) return; // unfocused and nothing moving: stop until focus comes back
+    // Nothing moving: stop until something does (busy, focus). Unfocused, always.
+    // Drawn in software (light: no GPU), also while focused: there every idle
+    // frame costs real CPU (a GPU-less x64 PC: the app's WebView2 used several
+    // cores on Home with nothing happening), so the scene stands still between
+    // moves the way it does with reduced motion.
+    if (!active && !keepAwake && (light || !document.hasFocus())) return;
     raf = requestAnimationFrame(tick);
     const want = 1000 / (active ? busyFps : idleFps);
     const since = wall - lastWall; if (since < want - 3) return;

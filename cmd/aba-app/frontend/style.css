@@ -1412,3 +1412,12 @@ body.narrow .wl-card,body.narrow .wn-card{left:16px!important;right:16px;width:a
 body.narrow .wl-hero,body.narrow .wn-main .wn-hero{display:none}
 body.narrow #gl{opacity:.35}
 .hs-t span:not(.hs-bar){white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.25}
+
+/* ---------- no GPU (light, none): the endless decorations stand still ----------
+   Pulsing dots on every bait label, a glowing play button, floating tiles: next to
+   free with a GPU, but drawn in software they repaint the window about 60 times a
+   second, focused or not (a GPU-less x64 PC: the app's WebView2 used several cores
+   on Home with nothing happening). Spinners and one-off entrances stay. */
+html:not([data-gfx=full]) .live::after{display:none}
+html:not([data-gfx=full]) .play.big,html:not([data-gfx=full]) .wl-phone .phone,html:not([data-gfx=full]) .wl-orbs .tile,html:not([data-gfx=full]) .wn-glow{animation:none}
+html:not([data-gfx=full]) .wn-hero.in>.tile{animation:aPop .9s cubic-bezier(.2,1.2,.4,1) both}
