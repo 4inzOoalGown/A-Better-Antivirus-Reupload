@@ -46,6 +46,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/logger"
@@ -309,9 +310,56 @@ func (a *App) startup(ctx context.Context) {
 			// Fail closed: nothing is shown with the WebView unguarded.
 			a.fatal(err)
 		}
+		fitWorkArea(findOwnWindow(windowClass))
 		runtime.WindowShow(ctx)
 		a.markShown()
 	}()
+}
+
+// fitWorkArea makes the (still hidden) window fit the work area of the
+// screen it's on when 1440x900 doesn't: a 1366x768 or 1280x800 screen, or
+// 1920x1080 at 125 or 150%, the usual laptop. Without it Windows squeezed
+// it to the screen and left its top bar, which holds the frameless
+// window's minimise and close buttons, above the screen's edge, and its
+// bottom under the taskbar.
+func fitWorkArea(hwnd uintptr) {
+	if hwnd == 0 {
+		return
+	}
+	const monitorDefaultToNearest = 2
+	mon, _, _ := procMonitorFromWindow.Call(hwnd, monitorDefaultToNearest)
+	if mon == 0 {
+		return
+	}
+	var mi struct {
+		size          uint32
+		monitor, work windows.Rect
+		flags         uint32
+	}
+	mi.size = uint32(unsafe.Sizeof(mi))
+	if r, _, _ := procGetMonitorInfo.Call(mon, uintptr(unsafe.Pointer(&mi))); r == 0 {
+		return
+	}
+	var cur windows.Rect
+	if r, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&cur))); r == 0 {
+		return
+	}
+	w0 := mi.work
+	if cur.Left >= w0.Left && cur.Top >= w0.Top && cur.Right <= w0.Right && cur.Bottom <= w0.Bottom {
+		return // it fits as it is
+	}
+	dpi, _, _ := procGetDpiForWindow.Call(hwnd)
+	if dpi == 0 {
+		dpi = 96
+	}
+	px := func(v int) int { return v * int(dpi) / 96 } // the window's sizes are at 96 DPI
+	x, y, w, h, ok := fitInWorkArea(int(w0.Left), int(w0.Top), int(w0.Right-w0.Left), int(w0.Bottom-w0.Top), px(1440), px(900), px(1100), px(720))
+	trace("screen work area %v at %d DPI, window %v: now %dx%d at %d,%d", w0, dpi, cur, w, h, x, y)
+	if !ok {
+		return
+	}
+	const swpNoZOrder, swpNoActivate = 0x4, 0x10
+	procSetWindowPos.Call(hwnd, 0, uintptr(int32(x)), uintptr(int32(y)), uintptr(w), uintptr(h), swpNoZOrder|swpNoActivate)
 }
 
 // markShown tells the service, which started this app for an alert, that
