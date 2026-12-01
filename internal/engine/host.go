@@ -723,12 +723,6 @@ func (e *Engine) injectors(cls *classify.Classifier, p hostPlan, opener uint32) 
 		sig := e.Ops.Verify(img) // (bounded, no link followed: the service's safefile look)
 		v := cls.Final(img, h.PID, classify.Bait{}, sig)
 		stop := v.Tier == config.TierCritical && !v.Ignored
-		if stop && sig.NotItsDoing() && !cls.UserWritable(img) {
-			// Its signature couldn't be checked in time, for a reason that
-			// says nothing about it, and only administrators write where it
-			// is: named, not frozen (as the engine does for a reader's kin).
-			stop = false
-		}
 		if !stop && (v.Ignored || v.Tier == config.TierInfo || cls.SystemBinary(img) || (!session && sig.Valid)) {
 			continue
 		}
@@ -738,6 +732,16 @@ func (e *Engine) injectors(cls *classify.Classifier, p hostPlan, opener uint32) 
 		}
 		if !stop && sig.Valid {
 			why = "signed by " + sig.Signer
+		}
+		if stop && sig.NotItsDoing() && !cls.UserWritable(img) {
+			// Its signature couldn't be checked in time, for a reason that
+			// says nothing about it (a slow or busy disk), and only
+			// administrators write where it is: not escalated (#84's rule for
+			// a reader's kin), so named, not frozen. A file the program kept
+			// from being checked, or an unsigned one in your folders, is
+			// still held against it.
+			stop = false
+			why += "; its signature couldn't be checked in time: named, not frozen"
 		}
 		if !session {
 			why += "; it runs outside your session (a service or scheduled task)"
