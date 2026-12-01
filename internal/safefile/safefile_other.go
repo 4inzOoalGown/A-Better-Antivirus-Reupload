@@ -29,6 +29,19 @@ func Stat(path string) (st Stamp, skip string) { return Stamp{}, SkipFailed }
 // FinalPath is Windows only.
 func FinalPath(path string) (string, error) { return "", errors.New("not on this system") }
 
+// Attrs: see safefile_windows.go.
+type Attrs struct {
+	ID               string
+	Size             int64
+	Written, Created time.Time
+}
+
+// FileAttrs is Windows only for now.
+func FileAttrs(path string) (Attrs, bool) { return Attrs{}, false }
+
+// DirCreated is Windows only for now.
+func DirCreated(path string) (time.Time, bool) { return time.Time{}, false }
+
 // BaitID is Windows only for now.
 func BaitID(path string) (string, bool) { return "", false }
 
