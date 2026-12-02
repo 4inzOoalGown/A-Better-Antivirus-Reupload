@@ -1,8 +1,8 @@
 name: Security
 
 # Static checks that look for security problems rather than test behaviour:
-#   - govulncheck: known vulnerabilities in the Go code ABA actually calls
-#     (main module, the desktop app, and the vendored WFP copy);
+#   - govulncheck: known vulnerabilities in the Go code ABA actually ships
+#     (aba for each system and the Windows desktop app, scanned as built);
 #   - CodeQL: Go and the desktop app's JavaScript;
 #   - OpenSSF Scorecard: the repository's own supply-chain hygiene.
 
@@ -33,22 +33,22 @@ jobs:
           go-version-file: go.mod
       # Pinned like the actions: a vulnerability scanner is code that runs here.
       - run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
-      - name: govulncheck (aba)
+      # The binaries ABA ships are scanned, not the source: govulncheck's
+      # source mode can't type-check the Go 1.27 standard library ("generic
+      # method requires go1.27 or later"). A binary holds every module it was
+      # built from, third_party/wf included (linked into the Windows aba).
+      - name: Build aba (and, on Windows, the desktop app)
         env:
           GOOS: ${{ matrix.goos }}
-        run: govulncheck ./...
-      - name: govulncheck (aba-app)
-        if: matrix.goos == 'windows'
-        working-directory: cmd/aba-app
-        env:
-          GOOS: windows
-        run: govulncheck ./...
-      - name: govulncheck (third_party/wf)
-        if: matrix.goos == 'windows'
-        working-directory: third_party/wf
-        env:
-          GOOS: windows
-        run: govulncheck ./...
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p vb
+          go build -o vb/aba ./cmd/aba
+          if [ "$GOOS" = windows ]; then
+            (cd cmd/aba-app && go build -tags desktop,production -o ../../vb/aba-app .)
+          fi
+      - name: govulncheck
+        run: for b in vb/*; do echo "== $b"; govulncheck -mode=binary "$b" || exit 1; done
 
   codeql:
     runs-on: ubuntu-latest
