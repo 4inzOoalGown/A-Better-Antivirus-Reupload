@@ -2,7 +2,8 @@
 
 How ABA's releases are protected, and what the maintainer has to set up for it. The short version: **the release
 key is the most valuable secret ABA has.** Whoever can sign with it can make every PC with automatic updates on run
-their code as SYSTEM. Everything here is about making that key hard to use for anyone but the maintainer.
+their code as SYSTEM. Everything here is about making that key hard to use for anyone but the maintainer, and
+survivable if it leaks.
 
 ## What protects a release
 
@@ -10,6 +11,7 @@ their code as SYSTEM. Everything here is about making that key hard to use for a
 |---|---|
 | `SHA256SUMS*.txt` signed with the ed25519 release key; the public half is compiled into ABA | a swapped file on GitHub's CDN, a mirror, a TLS-intercepting proxy |
 | Versions are in the signed file names; `Newer()` refuses anything not strictly newer | replaying an old signed release, downgrades |
+| Next keys and revoked keys (`update.NextKeys`, `update.RevokedKeys`) | a lost or leaked key being the end of automatic updates |
 | Every job that can read `ABA_SIGNING_KEY` runs in the `release` environment (Windows, Linux and macOS) | a workflow or job outside the release path reaching the key |
 | No default token permissions in `release.yml`; each job asks for what it needs; checkouts don't keep the token | a step (or a compromised dependency) using the token for more than its job |
 | Third-party actions pinned by full commit SHA, the tag in a comment (Dependabot keeps them current) | a moved or hijacked tag of an action running with the signing key in its environment |
@@ -36,6 +38,62 @@ These live in the repository's settings, not in the code, so a pull request can'
 
 Steps 1 to 3 together mean a stolen GitHub token, or a contributor with write access, can push a tag but can't
 get it signed.
+
+## Making the next key (once, offline)
+
+A next key is made ahead of time and kept on no computer that's online; its public half ships in ABA already. If
+the current key leaks, the release that rotates is signed with the next one, which every PC already trusts.
+
+```sh
+# On an offline machine (a live USB with no network is enough), from a checkout of the repository:
+go run ./scripts/keygen next.key
+# prints the public half (base64): put it in update.NextKeys
+# Copy next.key to two encrypted USB drives kept in different places. Then wipe it from the machine.
+```
+
+Then, in a normal release:
+
+```go
+// internal/update/update.go
+var NextKeys = []string{"<base64 public half of next.key>"}
+```
+
+From that version on, PCs accept releases signed with either key.
+
+## If the release key leaks
+
+1. **Take the bad version(s) down** at once: delete them on GitHub, so no more PCs install them.
+2. **Revoke and rotate**, in one release signed with the next key:
+
+   ```go
+   var PublicKey = "<the next key's public half>"
+   var NextKeys = []string{"<a new next key, made offline as above>"}
+   var RevokedKeys = []string{"<the leaked key's public half>"}
+   ```
+
+   Sign its checksum lists on the offline machine, for example
+   `ABA_SIGNING_KEY_FILE=next.key go run ./scripts/sign SHA256SUMS.txt SHA256SUMS.txt.sig` (the same for the Linux
+   and macOS lists), and upload the `.sig` files to the release.
+3. Update `$releaseKey` in `install.ps1` and `RELEASE_KEY` in `install.sh` to the new key in the same commit.
+4. Replace the `ABA_SIGNING_KEY` environment secret with the new current key, or stop keeping it on GitHub at all
+   (below).
+5. Publish an advisory saying which versions were affected, and asking people who updated by hand to reinstall.
+
+A PC still on a version from before `NextKeys` had a key can only be moved to the new key by hand (reinstalling
+with the updated `install.ps1` or `install.sh`).
+
+## Moving signing off GitHub (a next step)
+
+With the settings above, signing needs an approved run, but the key still sits on GitHub. To take it off:
+
+1. CI builds and publishes the release **as a draft**, with the unsigned checksum lists and their attestations.
+2. The maintainer downloads the lists, checks their attestations
+   (`gh attestation verify SHA256SUMS.txt --repo vulnix0x4/a-better-antivirus`), signs them on their own machine
+   with `ABA_SIGNING_KEY_FILE` (ideally from a hardware token), uploads the `.sig` files and publishes the draft.
+
+`scripts/sign` already reads the key from a file. What's left is splitting `release.yml` into "build a draft" and
+"check the published release" (`installer/verify.ps1` and `scripts/packages-linux.sh` need the signatures), which
+changes how every release is made, so it's left to the maintainer.
 
 ## Checking a release yourself
 

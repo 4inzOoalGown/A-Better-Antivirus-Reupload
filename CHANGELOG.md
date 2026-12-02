@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**A leaked release key is no longer the end of automatic updates**
+
+- ABA now also trusts a backup release key, made ahead of time and kept offline (never on GitHub). If the main key
+  ever leaked, the next version would be signed with the backup and would tell every PC never to trust the old key
+  again. `scripts/keygen` makes such a key; `scripts/sign` signs with any key ABA trusts, from a file too. How to
+  rotate: docs/release-security.md.
+
 **Release builds are harder to tamper with**
 
 - The Linux release job, which signs `SHA256SUMS-linux.txt` with the release key, now runs in the protected
