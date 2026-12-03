@@ -94,7 +94,7 @@ func (s *server) Lineage(pid uint32, createTime int64) []procinfo.Ancestor {
 		return nil
 	}
 	var out []procinfo.Ancestor
-	for _, f := range s.netRec.Lineage(pid, fromFileTime(createTime), 6) {
+	for _, f := range s.netRec.Lineage(pid, fromFileTime(createTime), 8) {
 		out = append(out, procinfo.Ancestor{PID: f.PID, Image: f.Image, CreateTime: toFileTime(f.Start), Exited: !f.Exit.IsZero(), CmdLine: f.CmdLine})
 	}
 	return out
