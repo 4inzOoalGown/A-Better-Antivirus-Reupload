@@ -140,10 +140,10 @@ func Run() []Result {
 			}
 			add(OK, "Baits", d, "")
 		}
-		// Baits macOS didn't let ABA plant yet (baits.Wait): not counted
+		// Baits macOS or Windows didn't let ABA plant yet (baits.Wait): not counted
 		// above, they don't exist.
 		if names := baits.WaitingNames(st); len(names) > 0 {
-			why, fix := waitingWhy()
+			why, fix := waitingWhy(cfg, st)
 			add(Note, "Baits waiting", fmt.Sprintf("%d not planted yet (%s): %s", len(names), strings.Join(names, ", "), why), fix)
 		}
 
