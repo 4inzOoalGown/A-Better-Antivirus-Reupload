@@ -13,7 +13,7 @@ sight (Windows doesn't let a program do that for you).
 | Icon | When | Tooltip (one line) |
 |---|---|---|
 | ABA's logo | all is well | ABA: Protected |
-| a red mark with `!` | the internet is cut off, a program is frozen or waits for your answer, or something was caught lately (24 hours; ABA's safe test: 1 hour) and you haven't opened it from the icon since | ABA: Offline, something was caught / ABA: Something is frozen. Open ABA to decide. / ABA caught something 5 min ago |
+| a red mark with `!` | the internet is cut off, a program is frozen or waits for your answer, or something was caught lately (24 hours; ABA's safe test: 1 hour) and you haven't opened ABA from the icon since you signed in | ABA: Offline, something was caught / ABA: Something is frozen. Open ABA to decide. / ABA caught something 5 min ago |
 | an amber mark with `!` | something needs a look (as on the app's home screen: a bait not armed, an update failing, …) | ABA: Needs a look |
 | greyed out | ABA's service isn't running | ABA isn’t running |
 
@@ -31,7 +31,8 @@ sight (Windows doesn't let a program do that for you).
 - It's the desktop app started as `aba-app.exe --tray`, as you, with no administrator rights. That mode is a plain
   Windows notification icon (`Shell_NotifyIcon`): one hidden window for its messages, no WebView and no page. It
   looks at ABA's public status (`C:\ProgramData\FileAccessMonitor\public\status.json`, the summary anyone may read)
-  and whether the service is running every 2 seconds, and sleeps otherwise.
+  and whether the service is running every 2 seconds, and sleeps otherwise. Measured in the Windows 11 Arm VM: about
+  5 MB of memory (Task Manager's figure, the private working set) and 0.04 % of one CPU core while idle.
 - What the icon shows is decided in `internal/tray` (`Decide`) from that status alone, with tests for each state.
   The public status gained the newest alert's time and whether it was a test or still open (no id, no program,
   nothing about baits), and whether the icon is switched off.
