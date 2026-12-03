@@ -57,15 +57,16 @@ is yours, and isn't held against it.
 | behind it | ABA does |
 |---|---|
 | a program with no valid signature that isn't root's; a script in Downloads, `/tmp`, `/var/folders` or on a disk image; commands piped into a shell (`curl … \| bash`); a signed app that hands a shell its code on the command line from one of those places | **critical: frozen and cut off.** The window's `osascript` is frozen with the chain behind it, up to (not including) your terminal or the app you trust. Any unsigned program of that chain in your folders loses its internet too |
-| a shell you typed into, with the code handed on the command line (`/bin/bash -c "$(curl …)"`, the ClickFix way) **checking a password** | **critical**: nothing you paste to install a program checks your password with `dscl` |
+| a shell you typed into, with the code handed on the command line (`/bin/bash -c "$(curl …)"`, the ClickFix way), **showing a password window or checking a password** | **critical**: nothing you paste to install a program draws its own password window (sudo asks in the terminal) or checks your password with `dscl` |
 | a command you typed in Terminal, a script of yours in your home folder, a coding agent, a signed app running from a disk image or Downloads | **a warning** for a window ("Fine if you started it yourself. If it appeared after you opened a download or pasted something into Terminal, it's fake: don't type your password in it"), never frozen. A check or keychain use from there is only written in the log |
 | an installed signed app, Apple's own, a script only an administrator can have put there, or anything started as root (Jamf, Kandji, Mosyle and other device-management tools ask that way) | nothing; a line in the log |
 
 One more rule ties a window to what comes after it: when the same chain
 that showed a window (warned about, not frozen) then checks a password or
-opens the keychain within 15 minutes, that's a catch. A typed ClickFix that
-pops the window, gets the password and checks it is frozen at the check, and
-its internet is cut before it sends anything.
+opens the keychain within 15 minutes, that's a catch. A ClickFix run some
+other way than `bash -c` (code `eval`ed in your own shell) that pops the
+window, gets the password and checks it is frozen at the check, and its
+internet is cut before it sends anything.
 
 What the person sees, on a catch:
 
