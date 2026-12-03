@@ -106,6 +106,7 @@ func Watch(ctx context.Context, r *Record, logf func(string, ...any)) error {
 					}
 				}
 				r.Started(e.PID, e.PPID, etw.FileTime(e.CreateTime), img)
+				keepCommandLine(r, e.PID, etw.FileTime(e.CreateTime), img)
 			}
 		}
 	}
@@ -197,6 +198,7 @@ func (w *watcher) event(e *etw.EventRecord) {
 		case evProcStart:
 			if s, ok := procStart(at, e.Header.Version, d); ok {
 				w.r.StartedSeq(s.pid, s.ppid, s.start, w.drivePath(s.image), s.seq, s.parentSeq)
+				keepCommandLine(w.r, s.pid, s.start, s.image)
 			}
 		case evProcStop:
 			if pid, start, exit, ok := procStop(at, d); ok {
@@ -308,6 +310,34 @@ type started struct {
 	seq, parentSeq uint64
 	start          time.Time
 	image          string
+}
+
+// commandLineOf are the programs whose command line the record keeps (by
+// file name): Windows' COM surrogate, whose /Processid:{…} says which
+// Windows component it hosts. One hosting a component that runs programs
+// as administrator without asking is how malware skips the prompt (issue
+// #101: BigoApp's Java restarts itself through CMSTPLUA), and the surrogate
+// is often gone by the time what it started reads a bait. Windows' process
+// start reports carry no command line, so it's read from the process
+// itself, at once: a handful of programs, a cheap read each.
+var commandLineOf = map[string]bool{"dllhost.exe": true}
+
+// keepCommandLine reads and keeps the command line of the process pid that
+// started at start, if it's one of commandLineOf, while it's still that
+// process (its creation time is checked after the read: never someone
+// else's that got its PID). One that has exited already is left without.
+func keepCommandLine(r *Record, pid uint32, start time.Time, image string) {
+	if !commandLineOf[strings.ToLower(baseName(image))] {
+		return
+	}
+	cl, err := procinfo.CommandLine(pid)
+	if err != nil || cl == "" {
+		return
+	}
+	if ct, err := procinfo.CreateTime(pid); err != nil || !etw.FileTime(ct).Equal(start) {
+		return
+	}
+	r.SawCommandLine(pid, start, cl)
 }
 
 // drivePath turns the kernel's name for a program's file into the one

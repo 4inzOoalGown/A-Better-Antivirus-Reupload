@@ -822,3 +822,6 @@ func (c *Classifier) byLauncher(name string, pid uint32, bait Bait, sigNote stri
 
 // PassesOn is the launcher rule's go-between test on Windows: none here.
 func (c *Classifier) PassesOn(image string) bool { return false }
+
+// Surrogate is Windows' COM surrogate test: none here.
+func Surrogate(image string) bool { return false }

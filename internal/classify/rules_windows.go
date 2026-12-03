@@ -416,6 +416,9 @@ func (c *Classifier) byLauncher(name string, pid uint32, bait Bait, sigNote stri
 		}
 		n := strings.ToLower(filepath.Base(a.Image))
 		loc := c.Env.locate(a.Image, a.PID)
+		if v, ok := c.bySkipPrompt(name, a, n, loc, through, sigNote); ok {
+			return v, true
+		}
 		between, sig := c.passesOn(a.Image, n, loc)
 		if between {
 			if sig != nil && !a.Exited {
@@ -432,6 +435,80 @@ func (c *Classifier) byLauncher(name string, pid uint32, bait Bait, sigNote stri
 		return c.judgeLauncher(name, a, loc, sig, through, runtimePIDs, bait, sigNote)
 	}
 	return Verdict{}, false // started by something that has exited, or by nothing ABA can see
+}
+
+// skipPrompt are the parts of Windows that run a program as administrator
+// without asking you first, when a program running as you asks them to
+// (Windows trusts its own components to elevate silently): by the AppID
+// Windows' COM surrogate is started with (dllhost.exe /Processid:{…}; for
+// two of them not their CLSID, noted). Each AppID hosts that one class
+// alone (checked on Windows 11 24H2). Malware has them start its code to skip the
+// administrator prompt, as UACMe (github.com/hfiref0x/UACME) lists them:
+// the ones that start a program the caller names. BigoApp's Java restarts
+// itself through CMSTPLUA (issue #101). What these start in normal use is a
+// Windows program (Connection Manager's tools, the colour calibration
+// tool, the firewall's settings), never a script runtime.
+//
+// Only these: plenty of other Windows components run in a COM surrogate,
+// elevated too (an installer's, a driver tool's), and start programs for
+// good reasons. A runtime started by one of those stays judged as before.
+var skipPrompt = map[string]string{
+	"{3E5FC7F9-9A51-4367-9063-A120244FBEC7}": "CMSTPLUA",              // ICMLuaUtil::ShellExec (UACMe 41, 43)
+	"{D2E7041B-2927-42FB-8E9F-7CE93B6DC937}": "ColorDataProxy",        // IColorDataProxy::LaunchDccw (UACMe 43)
+	"{6571503D-D0FB-4D98-BBC3-1FBB2B3F344E}": "FwCplLua",              // CLSID {752438CB-…}: IFwCplLua::LaunchAdvancedUI (UACMe 42, 66)
+	"{BD54C901-076B-434E-B6C7-17C531F4AB41}": "EditionUpgradeManager", // CLSID {17CCA47D-…}: IEditionUpgradeManager (UACMe 58)
+	"{E9495B87-D950-4AB5-87A5-FF6D70BF3E90}": "SecurityCenter",        // IWscAdmin (UACMe 65)
+}
+
+// Surrogate reports whether image is Windows' COM surrogate (dllhost.exe),
+// whose command line says which component it hosts: the network record
+// keeps it, and the engine reads it for a running one (see bySkipPrompt).
+func Surrogate(image string) bool {
+	return strings.EqualFold(filepath.Base(image), "dllhost.exe")
+}
+
+// surrogateHosts is the AppID in a COM surrogate's command line
+// (dllhost.exe /Processid:{…}), upper case; "" if there's none.
+func surrogateHosts(cmdline string) string {
+	for _, arg := range SplitCommandLine(cmdline) {
+		if len(arg) > len("/processid:") && strings.EqualFold(arg[:len("/processid:")], "/processid:") {
+			return strings.ToUpper(arg[len("/processid:"):])
+		}
+	}
+	return ""
+}
+
+// bySkipPrompt judges a runtime (name) up whose chain a (named n, at loc)
+// is Windows' own COM surrogate hosting one of skipPrompt: then it was
+// started through a way around the administrator prompt that only malware
+// takes, and a read of a bait is critical (through: the go-betweens and
+// runtimes on the way). The surrogate must be Windows' own (System32 or
+// SysWOW64, signed by Microsoft), and what it hosts known: from its command
+// line, read while it ran (procinfo.Ancestor.CmdLine). Not known (it
+// couldn't be read in time, or an older ABA's record): nothing is assumed.
+func (c *Classifier) bySkipPrompt(name string, a procinfo.Ancestor, n string, loc location, through []string, sigNote string) (Verdict, bool) {
+	if n != "dllhost.exe" || loc != locSystem || a.CmdLine == "" {
+		return Verdict{}, false
+	}
+	dir := filepath.Dir(a.Image)
+	if !paths.Same(dir, filepath.Join(c.Env.WinDir, "System32")) && !paths.Same(dir, filepath.Join(c.Env.WinDir, "SysWOW64")) {
+		return Verdict{}, false
+	}
+	what := skipPrompt[surrogateHosts(a.CmdLine)]
+	if what == "" {
+		return Verdict{}, false
+	}
+	sig := c.Verify(a.Image)
+	if !sig.Valid || !osVendor(sig.Signer) {
+		return Verdict{}, false
+	}
+	by := ""
+	if len(through) > 0 {
+		by = " (by way of " + strings.Join(through, ", ") + ")"
+	}
+	return Verdict{Tier: config.TierCritical, Reasons: []string{
+		name + " was started through " + what + by + ", a part of Windows that malware uses to get administrator rights without the prompt (dllhost.exe /Processid:" + surrogateHosts(a.CmdLine) + "): nothing you start yourself goes that way",
+		sigNote}}, true
 }
 
 // passesOn reports whether image (named n, at loc) only passes a start on,

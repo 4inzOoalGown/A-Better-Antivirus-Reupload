@@ -9,6 +9,9 @@ type Forebear struct {
 	Image string // its program's full path; the file name alone if the record wasn't told the path
 	Start time.Time
 	Exit  time.Time // zero: still running, as far as the record knows
+	// CmdLine is its command line where the record kept it (a COM
+	// surrogate's: see Record.SawCommandLine), "" otherwise.
+	CmdLine string
 }
 
 // Lineage lists what started the process pid that started at start: its
@@ -81,7 +84,7 @@ func (r *Record) lineage(pid uint32, start time.Time, depth int) (out []Forebear
 		if img == "" {
 			img = p.image
 		}
-		out = append(out, Forebear{PID: p.pid, Image: img, Start: p.start, Exit: p.exit})
+		out = append(out, Forebear{PID: p.pid, Image: img, Start: p.start, Exit: p.exit, CmdLine: p.cmdline})
 		cur = p
 	}
 	return out, true

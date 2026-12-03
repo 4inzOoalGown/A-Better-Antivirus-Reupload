@@ -2432,8 +2432,14 @@ func (e *Engine) ancestors(pid uint32) []procinfo.Ancestor {
 		return nil // (a program judged by its file alone)
 	}
 	out := e.liveAncestors(pid)
-	if len(out) >= ancestorDepth {
-		return out[:ancestorDepth]
+	if len(out) > ancestorDepth {
+		out = out[:ancestorDepth]
+	}
+	for i := range out {
+		e.surrogateCommandLine(&out[i])
+	}
+	if len(out) == ancestorDepth {
+		return out
 	}
 	from, ct := pid, e.Ops.CreateTime(pid)
 	if n := len(out); n > 0 {
@@ -2452,6 +2458,20 @@ func (e *Engine) ancestors(pid uint32) []procinfo.Ancestor {
 		out = append(out, a)
 	}
 	return out
+}
+
+// surrogateCommandLine fills in a running COM surrogate's command line,
+// which says what Windows component it hosts (see classify.Surrogate): one
+// that has exited has it from the record, if at all. Kept only if the
+// process is still the one listed after the read (never someone else's
+// that got its PID).
+func (e *Engine) surrogateCommandLine(a *procinfo.Ancestor) {
+	if a.Exited || a.CmdLine != "" || a.CreateTime == 0 || !classify.Surrogate(a.Image) {
+		return
+	}
+	if cl := e.Ops.CommandLine(a.PID); cl != "" && e.Ops.CreateTime(a.PID) == a.CreateTime {
+		a.CmdLine = cl
+	}
 }
 
 // userSession reports whether pid is an ordinary user's program rather than

@@ -319,3 +319,85 @@ func TestAnExitedAgentVouchesForNothing(t *testing.T) {
 		}
 	}
 }
+
+// The real BigoApp (issue #101): its Java restarts itself as administrator
+// through CMSTPLUA, a part of Windows that runs a program elevated without
+// the prompt, so the elevated Java's parent is Windows' COM surrogate
+// (dllhost.exe /Processid:{3E5FC7F9-…}) started by DcomLaunch, and nothing
+// leads back to the fake app. Started that way, a runtime reading a bait is
+// critical by itself; one from any other COM surrogate is judged as before.
+func TestRuntimeStartedThroughAWayAroundTheAdminPrompt(t *testing.T) {
+	const (
+		javaw     = `C:\Users\Admin\AppData\Local\java\java\bin\javaw.exe`
+		dllhost   = `C:\Windows\System32\dllhost.exe`
+		dllhost32 = `C:\Windows\SysWOW64\dllhost.exe`
+		elsewhere = `C:\Windows\dllhost.exe`
+		svchost   = `C:\Windows\System32\svchost.exe`
+		cmdExe    = `C:\Windows\System32\cmd.exe`
+		mmc       = `C:\Windows\System32\mmc.exe`
+		cmstplua  = `C:\Windows\system32\DllHost.exe /Processid:{3E5FC7F9-9A51-4367-9063-A120244FBEC7}`
+		fwcpllua  = `C:\Windows\system32\DllHost.exe /Processid:{6571503D-D0FB-4D98-BBC3-1FBB2B3F344E}`
+		other     = `C:\Windows\system32\DllHost.exe /Processid:{AB8902B4-09CA-4BB6-B78D-A8F59079A8D5}`
+	)
+	oracle := provenance.Result{Signed: true, Valid: true, Signer: "Oracle America, Inc."}
+	sigs := map[string]provenance.Result{javaw: oracle, dllhost: ms, dllhost32: ms, elsewhere: ms, svchost: ms, cmdExe: ms, mmc: ms}
+	type anc struct {
+		image, cmdline string
+		exited         bool
+	}
+	cases := []struct {
+		name   string
+		reader string
+		chain  []anc
+		sigs   map[string]provenance.Result
+		tier   config.Tier
+		why    string
+	}{
+		{"surrogate still running", javaw, []anc{{dllhost, cmstplua, false}, {svchost, "", false}}, nil, config.TierCritical,
+			"javaw.exe was started through CMSTPLUA, a part of Windows that malware uses to get administrator rights without the prompt (dllhost.exe /Processid:{3E5FC7F9-9A51-4367-9063-A120244FBEC7})"},
+		{"surrogate exited (from the record)", javaw, []anc{{dllhost, cmstplua, true}, {svchost, "", false}}, nil, config.TierCritical, "through CMSTPLUA"},
+		{"32-bit surrogate", javaw, []anc{{dllhost32, cmstplua, true}}, nil, config.TierCritical, "through CMSTPLUA"},
+		{"through a console", javaw, []anc{{cmdExe, "", false}, {dllhost, fwcpllua, true}}, nil, config.TierCritical,
+			"javaw.exe was started through FwCplLua (by way of cmd.exe), a part of Windows"},
+		{"written in lower case", javaw, []anc{{dllhost, strings.ToLower(cmstplua), true}}, nil, config.TierCritical, "through CMSTPLUA"},
+		// Any other component a surrogate hosts: as before.
+		{"another component", javaw, []anc{{dllhost, other, false}, {svchost, "", false}}, nil, config.TierWarn, "scripting runtime"},
+		// Its command line couldn't be read while it ran: nothing assumed.
+		{"what it hosted isn't known", javaw, []anc{{dllhost, "", true}, {svchost, "", false}}, nil, config.TierWarn, "scripting runtime"},
+		{"not where Windows keeps it", javaw, []anc{{elsewhere, cmstplua, true}}, nil, config.TierWarn, "scripting runtime"},
+		{"not signed by Microsoft", javaw, []anc{{dllhost, cmstplua, true}}, map[string]provenance.Result{dllhost: {Signed: true, Valid: true, Signer: "Contoso"}}, config.TierWarn, "scripting runtime"},
+		// What these start in normal use (the firewall's settings in mmc)
+		// is a Windows program: judged as one, as before.
+		{"what it starts in normal use", mmc, []anc{{dllhost, fwcpllua, false}}, nil, config.TierWarn, "part of Windows"},
+	}
+	for _, tc := range cases {
+		var chain []procinfo.Ancestor
+		for i, a := range tc.chain {
+			chain = append(chain, procinfo.Ancestor{PID: uint32(1010 + 10*i), Image: a.image, CreateTime: int64(100 - i), Exited: a.exited, CmdLine: a.cmdline})
+		}
+		c := &Classifier{Env: env,
+			CommandLine: func(uint32) string { return "" },
+			Ancestors: func(pid uint32) []procinfo.Ancestor {
+				if pid == 1000 {
+					return chain
+				}
+				return nil
+			},
+			Verify: func(img string) provenance.Result {
+				if s, ok := tc.sigs[img]; ok {
+					return s
+				}
+				return sigs[img]
+			},
+		}
+		v := c.Final(tc.reader, 1000, Bait{ID: "chrome"}, sigs[tc.reader])
+		if v.Tier != tc.tier || len(v.Reasons) == 0 || !strings.Contains(v.Reasons[0], tc.why) {
+			t.Errorf("%s: got %s %q; want %s with %q", tc.name, v.Tier, v.Reasons, tc.tier, tc.why)
+		}
+	}
+	for img, want := range map[string]bool{dllhost: true, `C:\WINDOWS\SysWOW64\DLLHOST.EXE`: true, javaw: false, "": false} {
+		if Surrogate(img) != want {
+			t.Errorf("Surrogate(%q) = %v", img, !want)
+		}
+	}
+}
