@@ -141,3 +141,37 @@ func (r *Record) heardThrough(p *proc, t time.Time) bool {
 	}
 	return true
 }
+
+// StartOf is the process pid that was running at at, as the record saw it:
+// its start, and its program (full path where the record was told it). ok
+// is false where the record can't say for sure: it never heard that
+// process start, or more than one process of that PID may have been
+// running then.
+func (r *Record) StartOf(pid uint32, at time.Time) (start time.Time, image string, ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var found *proc
+	for _, p := range r.procs[pid] {
+		if p.start.IsZero() || p.start.After(at.Add(sameStart)) {
+			continue // never heard to start, or started after
+		}
+		if !p.exit.IsZero() && p.exit.Before(at.Add(-sameStart)) {
+			continue // had exited before
+		}
+		if p.exit.IsZero() && !r.heardThrough(p, at) {
+			return time.Time{}, "", false // may have exited unheard: another may have had the PID
+		}
+		if found != nil {
+			return time.Time{}, "", false
+		}
+		found = p
+	}
+	if found == nil {
+		return time.Time{}, "", false
+	}
+	img := found.path
+	if img == "" {
+		img = found.image
+	}
+	return found.start, img, true
+}
