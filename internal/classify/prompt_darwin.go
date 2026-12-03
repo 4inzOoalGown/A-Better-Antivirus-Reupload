@@ -438,11 +438,18 @@ func JudgePrompt(pid uint32, image string, kind PromptKind) PromptVerdict {
 	case end < len(links) && stop == "typed":
 		typed := &links[end]
 		switch {
-		case given && !script && kind != PromptWindow:
+		case given && !script:
 			// From a terminal, through a shell or an interpreter handed the
 			// code on its command line: how a pasted ClickFix command runs.
+			// Its window is caught too, before anything is typed into it:
+			// an install command you paste doesn't ask for your password in
+			// a window it draws itself (sudo asks in the terminal).
 			v.Level = PromptCatch
-			v.Reasons = []string{"it was run by " + givenName(links[:end]) + " from a terminal (" + typed.name + " on " + typed.terminal + "), handed its code on the command line: that's how a command pasted from a web page (\"to fix this, paste this into Terminal\") runs. People don't check their own password this way"}
+			how := "People don't check their own password this way"
+			if kind == PromptWindow {
+				how = "Nothing you paste to install a program draws its own window for your password: sudo asks in the terminal, and macOS in its own windows"
+			}
+			v.Reasons = []string{"it was run by " + givenName(links[:end]) + " from a terminal (" + typed.name + " on " + typed.terminal + "), handed its code on the command line: that's how a command pasted from a web page (\"to fix this, paste this into Terminal\") runs. " + how}
 		default:
 			v.Level = PromptWarn
 			w := "it was started from a terminal (" + typed.name + " on " + typed.terminal + ")"

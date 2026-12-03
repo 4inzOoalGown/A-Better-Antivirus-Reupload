@@ -158,11 +158,11 @@ func TestJudgePrompt(t *testing.T) {
 		{name: "ClickFix: bash -c \"$(curl …)\" pasted into Terminal checks the password", kind: PromptCheck,
 			procs: map[uint32]proc{40: {parent: 20, image: "/bin/bash", args: []string{"/bin/bash", "-c", "#!/bin/bash\nread -s p; dscl . -authonly \"$USER\" \"$p\""}, tty: 1}, 41: dsclCheck(40)}, pid: 41,
 			level: PromptCatch, reason: "pasted from a web page", chain: []uint32{41, 40}},
+		{name: "ClickFix's window from bash -c in a terminal", kind: PromptWindow,
+			procs: map[uint32]proc{40: {parent: 20, image: "/bin/bash", args: []string{"/bin/bash", "-c", "osascript -e x"}, tty: 1}, 41: osaWindow(40)}, pid: 41,
+			level: PromptCatch, reason: "draws its own window", chain: []uint32{41, 40}},
 
 		// Said, never frozen.
-		{name: "ClickFix's window (or yours) from bash -c in a terminal", kind: PromptWindow,
-			procs: map[uint32]proc{40: {parent: 20, image: "/bin/bash", args: []string{"/bin/bash", "-c", "osascript -e x"}, tty: 1}, 41: osaWindow(40)}, pid: 41,
-			level: PromptWarn, reason: "from a terminal", chain: []uint32{41, 40}},
 		{name: "a dialog typed at a terminal", kind: PromptWindow,
 			procs: map[uint32]proc{40: {parent: 20, image: "/usr/bin/osascript", args: []string{"osascript", "-e", amosDialog}, stdin: tty, tty: 1}}, pid: 40,
 			level: PromptWarn, reason: "from a terminal", chain: []uint32{40}},
