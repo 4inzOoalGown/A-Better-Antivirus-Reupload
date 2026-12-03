@@ -2419,7 +2419,7 @@ func (e *Engine) liveAncestors(pid uint32) []procinfo.Ancestor {
 }
 
 // ancestorDepth is how far up ancestors goes.
-const ancestorDepth = 6
+const ancestorDepth = 8 // as deep as Ops.Ancestors goes: a coding agent's chain (agents.go) can be that long
 
 // ancestors are the processes that started pid, parent first: the running
 // ones (liveAncestors), and where that list ends because one of them is
