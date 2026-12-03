@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+**A Mac stealer's fake password window is frozen before you can type in it (macOS)**
+
+- Atomic (AMOS), Poseidon, Odyssey, Banshee and their relatives all start the same way: a window that looks like
+  the system's own asks for your Mac's password, in a loop until the password checks out, and then they open your
+  keychain and your browsers' saved passwords with it. macOS's real password windows never come from `osascript`,
+  which is what draws theirs. ABA now sees that window start and looks at what's behind it. A program nobody
+  vouches for (unsigned, on a disk image, a script in Downloads or `/tmp`, commands piped into a shell) is frozen
+  with the window and cut off from the internet, before the window has even appeared, and ABA says: "Fake password
+  window frozen: don't type your password in it". In the lab, a real Atomic build was frozen 4 milliseconds after
+  it asked; without this change, a stand-in doing the same got the password and sent it, with no alert.
+- A check of a password (`dscl -authonly`) or a use of your keychain (`security unlock-keychain`, a browser's key)
+  from such a program is caught the same way, and so is the check that follows a warned-about window.
+- No false alarms in the lab: a window from a command you typed yourself gets a warning only; your own scripts in
+  Script Editor, Homebrew, Keychain Access, System Settings' password prompts, real "administrator privileges"
+  prompts and device-management scripts run as root (Jamf, Kandji, Mosyle) are left alone.
+- Passwords on command lines (`dscl -authonly`, `security -p`, `sudo -S`…) are never written into ABA's alerts,
+  log or evidence.
+- Every alert that also froze what started a program now says so ("Froze it; with it: Meeting Helper"), instead
+  of counting it as a process the program started. The kill popup on a Mac now says which password window that
+  follows is the real one. Details: [docs/mac-password-prompt.md](docs/mac-password-prompt.md).
+
+**Windows Setup finishes when it can't put baits in Documents (#116)**
+
+- With Controlled folder access on (Windows Security > Ransomware protection), Windows doesn't let programs it
+  doesn't know make files in Documents, and tells them "The system cannot find the file specified". ABA's programs
+  aren't signed yet, so Setup couldn't plant the four baits that go in Documents, and it stopped there: no
+  background service, nothing on your PATH, no app. Now Setup plants every other bait and finishes. The four wait,
+  and Setup, `aba doctor` and the app's health check say how to let ABA in (allow its service, famsvc.exe, in
+  "Allow an app through Controlled folder access"). ABA plants them by itself within 5 minutes of that. It doesn't
+  keep trying while Windows still blocks it, so Windows Security doesn't show you a "blocked" message every few
+  minutes. ABA doesn't add itself to the allowed apps: that's your antivirus's call.
+- A Documents folder that isn't there (moved to OneDrive that isn't set up on this PC, or to a drive that's gone)
+  stopped Setup too: Windows didn't say where it was at all. Now Setup leaves the Documents baits out, as it does
+  for any folder that isn't there; ones you had chosen already wait until it's back. ABA never makes your
+  Documents, Desktop or Downloads folder itself. Anything else that goes wrong planting a bait (a full disk, a file
+  of yours already there) still stops Setup, as before.
+- Uninstalling can't delete the baits in Documents while Controlled folder access blocks ABA either: it now says
+  so, and that you can delete them in File Explorer.
+
 **ABA by the clock, and an option to open it as you sign in (Windows, #115)**
 
 - A small ABA icon in the taskbar's corner shows at a glance whether you're protected: ABA's logo when all is well,
