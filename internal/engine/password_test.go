@@ -39,7 +39,7 @@ func TestPasswordVerdictAndTitle(t *testing.T) {
 		if c.p.Window != "" && !strings.Contains(strings.Join(v.Reasons, "|"), c.p.Window) {
 			t.Errorf("the window it follows isn't named: %q", v.Reasons)
 		}
-		a := &alerts.Alert{Kind: alerts.KindPassword, Baits: []alerts.BaitHit{{ID: PasswordTrap, Name: PasswordTrapName(&c.p), Access: "password"}},
+		a := &alerts.Alert{Kind: alerts.KindPassword, Baits: []alerts.BaitHit{{ID: PromptTrap, Name: PasswordTrapName(&c.p), Access: "password"}},
 			Process: &alerts.Process{Image: "/usr/bin/osascript"}}
 		if c.frozen {
 			a.AddAction(config.ActionFreeze, nil, "")
