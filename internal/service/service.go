@@ -280,6 +280,10 @@ func (s *server) run(ctx context.Context, ctl <-chan svcctl.Signal) error {
 					s.log.Printf("reload: %v", err)
 				} else {
 					s.log.Printf("configuration reloaded")
+					// At once, not after the health check (seconds of
+					// looking at every bait): the icon by the clock reads
+					// whether it's switched off from the public status.
+					s.publishSoon()
 				}
 			}
 			s.safe("health check", func() { s.healthCheck(false) })

@@ -50,7 +50,18 @@ func (s *server) trayTick(k *trayKeeper, now time.Time) {
 	for _, in := range ins {
 		logons[in.Session] = in.At
 	}
-	for _, st := range k.plan(logons, cfg.TrayOn(), cfg.OpenAtStartup, now) {
+	starts := k.plan(logons, cfg.TrayOn(), cfg.OpenAtStartup, now)
+	for _, st := range starts {
+		if st.icon {
+			// The icon goes away when the status anyone may read says it's
+			// off. Just switched back on, that file may still say off (it's
+			// written after the settings are read again): the VM showed a
+			// new icon reading it and going at once. Written now, it agrees.
+			s.publish()
+			break
+		}
+	}
+	for _, st := range starts {
 		var iconErr, windowErr error
 		if st.icon {
 			// As the person, without administrator rights: it only reads
