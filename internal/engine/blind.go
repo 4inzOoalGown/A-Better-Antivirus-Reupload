@@ -146,7 +146,14 @@ func (e *Engine) handleBlind(oa *detect.Access) {
 	if pid != 0 {
 		keys = append(keys, fmt.Sprintf("w%d:%d", pid, created))
 	}
-	if actor.Image != "" && !cls.SystemBinary(actor.Image) {
+	// (The program behind it: that process, where it's known which; its
+	// file only where it isn't. A copy of it started later, after this one
+	// was dealt with, is news: it has to be stopped too.)
+	switch {
+	case actor.Image == "" || cls.SystemBinary(actor.Image):
+	case actor.PID != 0 && actor.CreateTime != 0:
+		keys = append(keys, fmt.Sprintf("a%d:%d", actor.PID, actor.CreateTime))
+	default:
 		keys = append(keys, "a"+strings.ToLower(actor.Image))
 	}
 	hit := blindHit(b, oa.Time)
@@ -201,27 +208,37 @@ func (e *Engine) handleBlind(oa *detect.Access) {
 	var frozen []uint32
 	var with []string
 	if critical && config.Has(acts, config.ActionFreeze) {
-		if writerTouch {
-			frozen, _ = e.Ops.SuspendTree(pid)
-		}
-		grow := func(p uint32, img string) {
+		// (All of it, administrators' processes too: a change like this
+		// takes administrator rights, so whatever made it has them.)
+		grow := func(p uint32, img string, named bool) {
 			if hasPID(frozen, p) || e.isFrozen(p, e.Ops.CreateTime(p)) {
 				return
 			}
-			if more := e.Ops.SuspendMore(p, frozen); len(more) > 0 {
-				frozen = append(frozen, more...)
+			more, _ := e.Ops.SuspendTree(p)
+			added := false
+			for _, q := range more {
+				if !hasPID(frozen, q) {
+					frozen, added = append(frozen, q), true
+				}
+			}
+			if added && named {
 				with = append(with, fmt.Sprintf("%s (pid %d)", filepath.Base(img), p))
 			}
 		}
+		// What's behind it first: what it started (the writer among them)
+		// goes with it.
 		if actorTouch {
-			grow(actor.PID, actor.Image)
+			grow(actor.PID, actor.Image, writerTouch)
+		}
+		if writerTouch {
+			grow(pid, image, false)
 		}
 		// Its other running copies, where it's a program nothing vouches
 		// for in your folders (it may run several).
 		if behind && cls.UserWritable(actor.Image) && !e.Ops.Verify(actor.Image).Valid {
 			for _, p := range e.Ops.RunningImage(actor.Image) {
 				if e.touchable(p, actor.Image) {
-					grow(p, actor.Image)
+					grow(p, actor.Image, true)
 				}
 			}
 		}
@@ -311,7 +328,9 @@ func (e *Engine) handleBlind(oa *detect.Access) {
 		detail, err := b.Undo()
 		a.AddAction(config.ActionPutBack, err, detail)
 	}
-	describeBlind(a, b, v)
+	// (Only Windows' own tool is known, not what had it make the change.)
+	toolOnly := actor.Image == "" && a.Process != nil && cls.SystemBinary(a.Process.Image)
+	describeBlind(a, b, v, toolOnly)
 
 	e.Ops.UpdateState(func(st *config.State) error {
 		for _, p := range frozen {
@@ -405,8 +424,9 @@ func blindReasons(b *detect.Blind, image string, t config.Tier) []string {
 	return out
 }
 
-// describeBlind gives a its title and summary.
-func describeBlind(a *alerts.Alert, b *detect.Blind, v classify.Verdict) {
+// describeBlind gives a its title and summary. toolOnly: the program it
+// names is one of Windows' own tools, and what used it isn't known.
+func describeBlind(a *alerts.Alert, b *detect.Blind, v classify.Verdict, toolOnly bool) {
 	exe := a.ExeName()
 	what := "blinded Defender"
 	switch b.Kind {
@@ -425,6 +445,8 @@ func describeBlind(a *alerts.Alert, b *detect.Blind, v classify.Verdict) {
 	switch {
 	case a.Process == nil:
 		a.Title = "Something " + what
+	case toolOnly:
+		a.Title = "Something " + what + " (with " + exe + ")"
 	case v.Tier == config.TierCritical:
 		a.Title = "Possible stealer: " + exe + " " + what
 	default:

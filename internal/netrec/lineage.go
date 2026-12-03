@@ -148,6 +148,22 @@ func (r *Record) heardThrough(p *proc, t time.Time) bool {
 // process start, or more than one process of that PID may have been
 // running then.
 func (r *Record) StartOf(pid uint32, at time.Time) (start time.Time, image string, ok bool) {
+	if start, image, ok = r.startOf(pid, at); ok {
+		return
+	}
+	// (What happened a moment ago may not have reached the record yet: see
+	// Lineage. reg.exe's start and exit come about a second after it set a
+	// value.)
+	r.mu.Lock()
+	catchUp, now := r.catchUp, r.now()
+	r.mu.Unlock()
+	if catchUp == nil || now.Sub(at) > lateReports || !catchUp(lineageWait) {
+		return
+	}
+	return r.startOf(pid, at)
+}
+
+func (r *Record) startOf(pid uint32, at time.Time) (start time.Time, image string, ok bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var found *proc

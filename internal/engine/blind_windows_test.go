@@ -191,3 +191,40 @@ func TestBlinderPIDReused(t *testing.T) {
 		t.Fatalf("want the exited writer shown by its file: %+v", a.Process)
 	}
 }
+
+// The same loader run again (a new process of the same file) after the
+// first was dealt with: its own alert, and it's frozen too.
+func TestBlinderRunAgainIsFrozenAgain(t *testing.T) {
+	e, f := blindSetup("balanced")
+	f.images[200], f.images[100] = blindPS, blindLoader
+	f.parents[200] = []procinfo.Ancestor{{PID: 100, Image: blindLoader, CreateTime: 1}}
+	e.HandleAccess(exclusion(200, blindPS, `C:\a`, &undoCounter{}))
+	f.gone[100], f.gone[200] = true, true // (killed)
+	f.images[300], f.images[110] = blindReg, blindLoader
+	f.parents[300] = []procinfo.Ancestor{{PID: 110, Image: blindLoader, CreateTime: 1}}
+	u := &undoCounter{}
+	oa := exclusion(300, blindReg, `C:\b`, u)
+	oa.Blind.Key = "other"
+	e.HandleAccess(oa)
+	if len(f.saved) != 2 || u.n != 1 || !hasPID(f.suspended, 110) || !hasPID(f.suspended, 300) {
+		t.Fatalf("want a second alert with the new copy frozen: %d alerts, suspended %v, undo %d", len(f.saved), f.suspended, u.n)
+	}
+}
+
+// reg.exe that has exited, with nothing known of what started it (the change
+// was made while ABA was stopped): the tool isn't called a stealer.
+func TestOnlyTheToolKnown(t *testing.T) {
+	e, f := blindSetup("balanced")
+	f.gone[300] = true
+	u := &undoCounter{}
+	e.HandleAccess(&detect.Access{Op: detect.OpBlind, PID: 300, Image: blindReg, Created: 5, Time: time.Now(),
+		Blind: &detect.Blind{Kind: "abe", Key: "k", Target: "Chrome", Setting: `HKLM\SOFTWARE\Policies\Google\Chrome\ApplicationBoundEncryptionEnabled`,
+			Strong: true, What: "switched off Chrome's App-Bound Encryption", Undo: u.undo}})
+	a := only(f)
+	if a == nil || a.Tier != config.TierCritical || u.n != 1 || a.Title != "Something switched off Chrome's password protection (with reg.exe)" {
+		t.Fatalf("alert: %+v (title %q) undo %d", a, a.Title, u.n)
+	}
+	if len(f.blocked) != 0 {
+		t.Fatalf("Windows' own reg.exe cut off: %v", f.blocked)
+	}
+}
