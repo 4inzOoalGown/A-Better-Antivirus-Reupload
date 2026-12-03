@@ -79,6 +79,147 @@ func TestRuntimeWhoseLauncherIsGoneStaysAWarning(t *testing.T) {
 	}
 }
 
+// Issue #101 again (BigoApp, v0.11.2): the fake app starts javaw.exe
+// detached and closes, so when Java reads the bait nothing running says who
+// started it, and ABA only warned. ABA's record of what started what still
+// knows: the Java is frozen the moment it opens the bait, the app's file is
+// cut off from the internet, and its other copies still running are frozen.
+// The app itself, gone, is never touched by its old PID.
+func TestRuntimeWhoseLauncherHasExitedIsFrozen(t *testing.T) {
+	const (
+		javaw = `C:\Users\bob\AppData\Local\java\java\bin\javaw.exe`
+		bigo  = `C:\Users\bob\AppData\Local\Programs\m14i33\BigoApp.exe`
+		expl  = `C:\Windows\explorer.exe`
+	)
+	e, f := setup("balanced")
+	signed(f, javaw, "Eclipse Foundation")
+	signed(f, expl, "Microsoft Windows")
+	f.images[2400] = javaw
+	f.cmdlines[2400] = javaw + ` -jar C:\Users\bob\AppData\Local\java\app.jar`
+	// (No running parent: Ancestors says nothing.)
+	f.lineage[2400] = []procinfo.Ancestor{{PID: 5820, Image: bigo, CreateTime: 5, Exited: true}, {PID: 4196, Image: expl, CreateTime: 1}}
+	f.running[bigo] = []uint32{4632} // started again since
+	e.cfg.InstantFreeze = true
+	ok, why := e.DecideInstantWhy(2400, chromeBait)
+	if !ok {
+		t.Fatalf("must be frozen mid-open at the default level: %s", why)
+	}
+	e.HandleOpen(2400, chromeBait, time.Now(), []uint32{2400})
+	a := lastAlert(f)
+	if a == nil || a.Tier != config.TierCritical || !a.Did(config.ActionFreeze) {
+		t.Fatalf("%+v", a)
+	}
+	if !strings.Contains(a.Verdict.Reasons[0], "javaw.exe was started by BigoApp.exe, which has exited, an unsigned program in your AppData folder") {
+		t.Fatalf("reason: %q", a.Verdict.Reasons)
+	}
+	if !hasPID(f.suspended, 4632) {
+		t.Errorf("BigoApp.exe's other copy must be frozen with it: %v", f.suspended)
+	}
+	if hasPID(f.suspended, 5820) || hasPID(f.suspended, 4196) {
+		t.Errorf("the exited app's old PID, or Explorer, frozen: %v", f.suspended)
+	}
+	blocked := strings.Join(f.blocked, "|")
+	if !strings.Contains(blocked, javaw) || !strings.Contains(blocked, bigo) {
+		t.Fatalf("both cut off from the internet: %v", f.blocked)
+	}
+}
+
+// The jar restarts Java as administrator and the first Java leaves:
+// Windows names the Java that asked as the new one's parent, and it has
+// exited too. The chain goes through it (a signed runtime handing on) to
+// the app. Caught the moment it opens the bait and from the event log.
+func TestElevatedRestartOfARuntimeIsJudgedByTheApp(t *testing.T) {
+	const (
+		javaw = `C:\Users\bob\AppData\Local\java\java\bin\javaw.exe`
+		bigo  = `C:\Users\bob\AppData\Local\Programs\m14i33\BigoApp.exe`
+	)
+	for _, instant := range []bool{true, false} {
+		e, f := setup("balanced")
+		signed(f, javaw, "Eclipse Foundation")
+		f.images[2500] = javaw
+		f.elevated[2500] = true
+		f.lineage[2500] = []procinfo.Ancestor{{PID: 2400, Image: javaw, CreateTime: 7, Exited: true}, {PID: 5820, Image: bigo, CreateTime: 5, Exited: true}}
+		f.running[bigo] = []uint32{4632}
+		if instant {
+			e.cfg.InstantFreeze = true
+			if ok, why := e.DecideInstantWhy(2500, chromeBait); !ok {
+				t.Fatalf("must be frozen mid-open: %s", why)
+			}
+			e.HandleOpen(2500, chromeBait, time.Now(), []uint32{2500})
+		} else {
+			e.HandleAccess(ev(2500, javaw, chromeBait, 1))
+		}
+		a := lastAlert(f)
+		// (On the instant path the reader was frozen before HandleOpen.)
+		if a == nil || a.Tier != config.TierCritical || !a.Did(config.ActionFreeze) || (!instant && !hasPID(f.suspended, 2500)) {
+			t.Fatalf("instant %v: %+v suspended=%v", instant, a, f.suspended)
+		}
+		if !strings.Contains(a.Verdict.Reasons[0], "started by BigoApp.exe (through javaw.exe), which has exited") {
+			t.Fatalf("instant %v: reason %q", instant, a.Verdict.Reasons)
+		}
+		if !hasPID(f.suspended, 4632) || hasPID(f.suspended, 2400) || hasPID(f.suspended, 5820) {
+			t.Errorf("instant %v: suspended %v", instant, f.suspended)
+		}
+		if !strings.Contains(strings.Join(f.blocked, "|"), bigo) {
+			t.Errorf("instant %v: blocked %v", instant, f.blocked)
+		}
+	}
+}
+
+// The running part of the chain first, then the record from where it ends:
+// a Java still running, started by an app that has exited.
+func TestRecordTakesOverWhereTheRunningChainEnds(t *testing.T) {
+	const (
+		java  = `C:\Users\bob\AppData\Local\java\java\bin\java.exe`
+		javaw = `C:\Users\bob\AppData\Local\java\java\bin\javaw.exe`
+		bigo  = `C:\Users\bob\AppData\Local\Programs\m14i33\BigoApp.exe`
+	)
+	e, f := setup("balanced")
+	signed(f, javaw, "Eclipse Foundation")
+	signed(f, java, "Eclipse Foundation")
+	f.images[2400] = javaw
+	f.parents[2400] = []procinfo.Ancestor{{PID: 2300, Image: java, CreateTime: 1}}
+	f.lineage[2300] = []procinfo.Ancestor{{PID: 5820, Image: bigo, CreateTime: 5, Exited: true}}
+	// (Never asked about the reader itself: the running chain didn't end there.)
+	f.lineage[2400] = []procinfo.Ancestor{{PID: 9999, Image: `C:\Users\bob\AppData\Local\Temp\wrong.exe`, CreateTime: 3}}
+	e.HandleAccess(ev(2400, javaw, chromeBait, 1))
+	a := only(f)
+	if a == nil || a.Tier != config.TierCritical || !strings.Contains(a.Verdict.Reasons[0], "started by BigoApp.exe (through java.exe), which has exited") {
+		t.Fatalf("%+v", a)
+	}
+	if !hasPID(f.lineageAsked, 2300) || hasPID(f.lineageAsked, 2400) {
+		t.Fatalf("asked the record about %v", f.lineageAsked)
+	}
+	if hasPID(f.suspended, 5820) {
+		t.Fatalf("suspended %v", f.suspended)
+	}
+
+	// A record entry that's running by its PID and creation time is
+	// treated as running; one whose PID is someone else's now, as exited.
+	e, f = setup("balanced")
+	f.lineage[50] = []procinfo.Ancestor{{PID: 60, Image: bigo, CreateTime: 1}, {PID: 70, Image: bigo, CreateTime: 3}}
+	got := e.ancestors(50)
+	if len(got) != 2 || got[0].Exited || !got[1].Exited {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// An exited launcher that's signed (Minecraft's) leaves it a warning.
+func TestRuntimeWhoseSignedLauncherHasExitedStaysAWarning(t *testing.T) {
+	const (
+		javaw = `C:\Users\bob\AppData\Roaming\.minecraft\runtime\java-runtime-delta\windows-x64\java-runtime-delta\bin\javaw.exe`
+		mc    = `C:\Users\bob\AppData\Local\Programs\Minecraft Launcher\MinecraftLauncher.exe`
+	)
+	e, f := setup("balanced")
+	signed(f, javaw, "Oracle America, Inc.")
+	signed(f, mc, "Mojang AB")
+	f.lineage[300] = []procinfo.Ancestor{{PID: 290, Image: mc, CreateTime: 5, Exited: true}}
+	e.HandleAccess(ev(300, javaw, chromeBait, 1))
+	if a := only(f); a == nil || a.Tier != config.TierWarn || a.Did(config.ActionFreeze) {
+		t.Fatalf("%+v suspended=%v", a, f.suspended)
+	}
+}
+
 // Python you run yourself, from a terminal, reading a bait: a warning, as
 // before (Balanced doesn't freeze for it).
 func TestPythonFromATerminalStaysAWarning(t *testing.T) {

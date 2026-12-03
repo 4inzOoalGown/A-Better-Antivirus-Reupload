@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+**Java started by a fake app that has already closed is caught too (Windows)**
+
+- Since v0.11.1, Java or Python started by an unsigned program in your folders is frozen the moment it opens a bait.
+  But a fake app can start its Java and close at once (BigoApp, reported on #101, does): when the Java read your
+  browser data, nothing running said who had started it, and ABA only told you. ABA now remembers which program
+  started which (in the network record, on by default with the flight recorder), so the fake app is still named
+  after it has closed: the Java is frozen, the fake app's other copies still running are frozen with it, and both
+  programs are cut off from the internet. The same goes when the Java restarts itself as administrator first.
+- Only what ABA is sure of counts: a program it didn't see start, or whose number Windows has since given to
+  another program, is never blamed. Java you start yourself, from a terminal, a batch file or a signed launcher, is
+  judged as before.
+- Still open: Java started by a scheduled task the fake app made (after a restart) is a warning, as before. If ABA
+  caught it the first time, that Java program stays cut off from the internet.
+
 **Coding agents can do their work**
 
 - An AI coding agent reads and searches your files all day, and so do the shells and tools it starts: to ABA that
