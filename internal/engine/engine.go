@@ -797,7 +797,7 @@ func (e *Engine) handle(oa *detect.Access, preFrozen []uint32) {
 		baitID, ok = MinerTrap, true
 	}
 	if oa.Op == detect.OpPassword && oa.Password != nil {
-		baitID, ok = PasswordTrap, true
+		baitID, ok = PromptTrap, true
 	}
 	if !ok || oa.PID == e.SelfPID {
 		return

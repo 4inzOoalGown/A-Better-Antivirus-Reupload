@@ -7,10 +7,12 @@ import (
 	"github.com/vulnix0x4/a-better-antivirus/internal/detect"
 )
 
-// PasswordTrap is the bait ID of the fake-password-window trap (macOS; see
+// PromptTrap is the bait ID of the fake-password-window trap (macOS; see
 // classify's prompt_darwin.go): what's protected is your login password,
 // which no file can stand in for. Like the clipboard bait, it's not a file.
-const PasswordTrap = "password"
+// (Not named Password…: code scanners take a name like that for a password,
+// and bait IDs can reach the hash behind each install's bait names.)
+const PromptTrap = "password"
 
 // Names of what the trap guards, in an alert's list of what was touched:
 // one per kind of alert.

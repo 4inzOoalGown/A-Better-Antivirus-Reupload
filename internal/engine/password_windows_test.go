@@ -48,7 +48,7 @@ func TestFakePasswordWindowIsFrozenWithItsStealer(t *testing.T) {
 	if !slices.Contains(f.blocked, amos) {
 		t.Errorf("cut off %v: want the stealer's own program", f.blocked)
 	}
-	if len(a.Baits) != 1 || a.Baits[0].ID != PasswordTrap || a.Baits[0].Access != "password" {
+	if len(a.Baits) != 1 || a.Baits[0].ID != PromptTrap || a.Baits[0].Access != "password" {
 		t.Errorf("bait hit %+v", a.Baits)
 	}
 	f.state.Frozen = append(f.state.Frozen, config.FrozenProcess{PID: 500, CreateTime: 1, AlertID: a.ID})
