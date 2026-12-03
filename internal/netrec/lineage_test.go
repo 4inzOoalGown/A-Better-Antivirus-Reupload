@@ -177,3 +177,39 @@ func TestLineageWaitsForLateReports(t *testing.T) {
 		t.Fatalf("waited for a process that started long ago")
 	}
 }
+
+// The real BigoApp's Java restarts itself through CMSTPLUA: Windows' COM
+// surrogate (dllhost.exe /Processid:{…}) starts the elevated Java and soon
+// exits. Its command line, read as it started, is kept with it, so what it
+// hosted is still known; only for the process it was read from.
+func TestLineageKeepsASurrogatesCommandLine(t *testing.T) {
+	const (
+		dllhost  = `C:\Windows\System32\dllhost.exe`
+		svchost  = `C:\Windows\System32\svchost.exe`
+		cmstplua = `C:\WINDOWS\system32\DllHost.exe /Processid:{3E5FC7F9-9A51-4367-9063-A120244FBEC7}`
+	)
+	r := New()
+	r.now = func() time.Time { return at(0) }
+	r.Started(984, 700, t0.Add(-time.Hour), svchost)
+	r.Began(at(0), nil)
+	r.now = func() time.Time { return at(60) }
+	r.StartedSeq(6684, 984, at(11), dllhost, 50, 0)
+	r.SawCommandLine(6684, at(11), cmstplua)
+	r.StartedSeq(7216, 6684, at(14), javaw, 51, 50)
+	r.Exited(6684, at(11), at(20))
+	got := r.Lineage(7216, at(14), 6)
+	if len(got) != 2 || got[0].Image != dllhost || got[0].CmdLine != cmstplua || got[0].Exit.IsZero() || got[1].CmdLine != "" {
+		t.Fatalf("lineage = %+v", got)
+	}
+	// Its PID taken since: the new process's line isn't the old one's, and
+	// a line for a process the record doesn't have goes nowhere.
+	r.StartedSeq(6684, 984, at(30), dllhost, 52, 0)
+	r.SawCommandLine(6684, at(30), `C:\WINDOWS\system32\DllHost.exe /Processid:{AB8902B4-09CA-4BB6-B78D-A8F59079A8D5}`)
+	r.SawCommandLine(4242, at(30), cmstplua)
+	if got := r.Lineage(7216, at(14), 6); len(got) != 2 || got[0].CmdLine != cmstplua {
+		t.Fatalf("after the PID was reused: %+v", got)
+	}
+	if got := r.Lineage(4242, at(30), 6); len(got) != 0 {
+		t.Fatalf("a process the record never heard start: %+v", got)
+	}
+}

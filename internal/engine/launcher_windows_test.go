@@ -166,6 +166,97 @@ func TestElevatedRestartOfARuntimeIsJudgedByTheApp(t *testing.T) {
 	}
 }
 
+// The real BigoApp (issue #101) restarts its Java as administrator through
+// CMSTPLUA, a part of Windows that skips the admin prompt: the elevated
+// Java's parent is Windows' COM surrogate (dllhost.exe), started by
+// DcomLaunch, with nothing leading back to the app. The surrogate's command
+// line says what it hosted: read while it runs, or kept by the record once
+// it has exited. The Java is frozen and cut off; nothing of Windows is.
+func TestRuntimeStartedThroughCMSTPLUAIsFrozen(t *testing.T) {
+	const (
+		javaw    = `C:\Users\bob\AppData\Local\java\java\bin\javaw.exe`
+		dllhost  = `C:\Windows\System32\dllhost.exe`
+		svchost  = `C:\Windows\System32\svchost.exe`
+		cmstplua = `C:\WINDOWS\system32\DllHost.exe /Processid:{3E5FC7F9-9A51-4367-9063-A120244FBEC7}`
+	)
+	for _, surrogateExited := range []bool{false, true} {
+		for _, instant := range []bool{true, false} {
+			e, f := setup("balanced")
+			signed(f, javaw, "Eclipse Foundation")
+			signed(f, dllhost, "Microsoft Windows")
+			signed(f, svchost, "Microsoft Windows")
+			f.images[7216] = javaw
+			f.elevated[7216] = true
+			if surrogateExited {
+				f.lineage[7216] = []procinfo.Ancestor{{PID: 6684, Image: dllhost, CreateTime: 9, Exited: true, CmdLine: cmstplua}, {PID: 984, Image: svchost, CreateTime: 1}}
+				f.cmdlines[6684] = `C:\Program Files\Something\else.exe` // (its PID someone else's now: never read)
+			} else {
+				f.parents[7216] = []procinfo.Ancestor{{PID: 6684, Image: dllhost, CreateTime: 1}, {PID: 984, Image: svchost, CreateTime: 1}}
+				f.elevated[6684] = true
+				f.cmdlines[6684] = cmstplua
+			}
+			f.running[javaw] = []uint32{3372} // (a Java of the same file not started that way: left alone)
+			name := map[bool]string{false: "surrogate running", true: "surrogate exited"}[surrogateExited] + map[bool]string{false: ", event log", true: ", instant"}[instant]
+			if instant {
+				e.cfg.InstantFreeze = true
+				if ok, why := e.DecideInstantWhy(7216, chromeBait); !ok {
+					t.Fatalf("%s: must be frozen mid-open: %s", name, why)
+				}
+				e.HandleOpen(7216, chromeBait, time.Now(), []uint32{7216})
+			} else {
+				e.HandleAccess(ev(7216, javaw, chromeBait, 1))
+			}
+			a := lastAlert(f)
+			if a == nil || a.Tier != config.TierCritical || !a.Did(config.ActionFreeze) || (!instant && !hasPID(f.suspended, 7216)) {
+				t.Fatalf("%s: %+v suspended=%v", name, a, f.suspended)
+			}
+			if !strings.Contains(a.Verdict.Reasons[0], "javaw.exe was started through CMSTPLUA, a part of Windows that malware uses to get administrator rights without the prompt") {
+				t.Fatalf("%s: reason %q", name, a.Verdict.Reasons)
+			}
+			if hasPID(f.suspended, 6684) || hasPID(f.suspended, 984) || hasPID(f.suspended, 3372) {
+				t.Errorf("%s: suspended %v", name, f.suspended)
+			}
+			blocked := strings.Join(f.blocked, "|")
+			if !strings.Contains(blocked, javaw) || strings.Contains(strings.ToLower(blocked), `\system32\`) {
+				t.Errorf("%s: blocked %v", name, f.blocked)
+			}
+		}
+	}
+}
+
+// Any other component in a COM surrogate (plenty run elevated and start
+// programs for good reasons), or one whose command line couldn't be read
+// while it ran: judged as before.
+func TestRuntimeFromAnotherCOMSurrogateStaysAWarning(t *testing.T) {
+	const (
+		javaw   = `C:\Users\bob\AppData\Local\java\java\bin\javaw.exe`
+		dllhost = `C:\Windows\System32\dllhost.exe`
+		svchost = `C:\Windows\System32\svchost.exe`
+	)
+	for name, chain := range map[string][]procinfo.Ancestor{
+		"another component":     {{PID: 6684, Image: dllhost, CreateTime: 9, Exited: true, CmdLine: `C:\WINDOWS\system32\DllHost.exe /Processid:{AB8902B4-09CA-4BB6-B78D-A8F59079A8D5}`}, {PID: 984, Image: svchost, CreateTime: 1}},
+		"command line not kept": {{PID: 6684, Image: dllhost, CreateTime: 9, Exited: true}, {PID: 984, Image: svchost, CreateTime: 1}},
+		"running, not readable": nil,
+	} {
+		e, f := setup("balanced")
+		signed(f, javaw, "Eclipse Foundation")
+		signed(f, dllhost, "Microsoft Windows")
+		signed(f, svchost, "Microsoft Windows")
+		f.images[7216] = javaw
+		f.elevated[7216] = true
+		if chain == nil {
+			f.parents[7216] = []procinfo.Ancestor{{PID: 6684, Image: dllhost, CreateTime: 1}, {PID: 984, Image: svchost, CreateTime: 1}}
+		} else {
+			f.lineage[7216] = chain
+			f.cmdlines[6684] = `C:\WINDOWS\system32\DllHost.exe /Processid:{3E5FC7F9-9A51-4367-9063-A120244FBEC7}` // (someone else's now: never read)
+		}
+		e.HandleAccess(ev(7216, javaw, chromeBait, 1))
+		if a := only(f); a == nil || a.Tier != config.TierWarn || a.Did(config.ActionFreeze) {
+			t.Fatalf("%s: %+v suspended=%v", name, a, f.suspended)
+		}
+	}
+}
+
 // The running part of the chain first, then the record from where it ends:
 // a Java still running, started by an app that has exited.
 func TestRecordTakesOverWhereTheRunningChainEnds(t *testing.T) {

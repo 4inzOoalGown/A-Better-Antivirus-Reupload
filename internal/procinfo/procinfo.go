@@ -224,6 +224,10 @@ type Ancestor struct {
 	// not from the running processes). Its PID may be someone else's by
 	// now: nothing is done to it by PID, only its file is looked at.
 	Exited bool
+	// CmdLine is its command line, where it was kept: only for a COM
+	// surrogate (dllhost.exe /Processid:{…}: which Windows component it
+	// hosts), read while it ran; "" otherwise.
+	CmdLine string
 }
 
 // Ancestors walks up from pid: its parent, grandparent… (at most depth),

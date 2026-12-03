@@ -85,6 +85,10 @@ type proc struct {
 	// starts, never given twice until it restarts (0: not known): they tie
 	// a process to its parent where a PID alone can't.
 	seq, parentSeq uint64
+	// cmdline is its command line, read as it started: kept only for the
+	// few programs whose command line says what they run (see
+	// SawCommandLine), "" for all others or if it couldn't be read.
+	cmdline string
 	// seen is when the record last knew it was running: its start, or the
 	// look around when the record (re)began.
 	seen  time.Time
@@ -200,6 +204,24 @@ func (r *Record) StartedSeq(pid, ppid uint32, start time.Time, image string, seq
 		}
 	}
 	r.add(&proc{pid: pid, ppid: ppid, start: start, image: name, path: path, seq: seq, parentSeq: parentSeq, seen: seen, first: start, last: start})
+}
+
+// SawCommandLine records the command line of the process pid that started
+// at start (heard with Started first), read while it ran: a COM surrogate's
+// (dllhost.exe /Processid:{…}) says which Windows component it hosts, and a
+// program it started may be judged by that after it has exited (see
+// Lineage). Nothing is recorded for a process the record doesn't have.
+func (r *Record) SawCommandLine(pid uint32, start time.Time, cmdline string) {
+	if cmdline == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, p := range r.procs[pid] {
+		if !p.start.IsZero() && near(p.start, start) {
+			p.cmdline = cmdline // (the same process, as Started takes it)
+		}
+	}
 }
 
 // Exited records that a process exited.
