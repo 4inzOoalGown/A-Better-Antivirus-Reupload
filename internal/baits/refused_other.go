@@ -13,3 +13,7 @@ func Refused(err error) bool { return false }
 // SetupWaitingWhy: nothing waits here, or (macOS) the waiting baits are said
 // in the planting step's own words (install.waitingWords).
 func SetupWaitingWhy(*config.State, config.UserInfo) string { return "" }
+
+// LeftBehindHint: nothing more to say about baits uninstalling left (macOS
+// says it with removedWords's own words).
+func LeftBehindHint() string { return "" }

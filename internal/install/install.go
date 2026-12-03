@@ -1090,7 +1090,11 @@ func UninstallSteps(purge bool) []Step {
 				st.Waiting = nil // never planted: nothing to take away
 				return nil
 			})
-			return removedWords(n, left, refused), err
+			out := removedWords(n, left, refused)
+			if len(left) > 0 && !refused {
+				out += baits.LeftBehindHint() // (Windows: Controlled folder access, #116)
+			}
+			return out, err
 		}},
 	}
 	steps = append(steps, restoreSteps()...)

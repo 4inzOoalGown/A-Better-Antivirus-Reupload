@@ -110,6 +110,16 @@ func WaitingWhy(st *config.State, u config.UserInfo) (why, fix string) {
 	return "Windows didn't let ABA make them (" + lastWhy(st) + "). ABA tries again every 5 minutes", ""
 }
 
+// LeftBehindHint is said after the baits uninstalling couldn't delete
+// ("Access is denied"): Controlled folder access doesn't let ABA delete
+// files in Documents either. File Explorer is one it trusts.
+func LeftBehindHint() string {
+	if exe, err := os.Executable(); err == nil && FolderAccessBlocks(exe) {
+		return ". Controlled folder access (Windows Security's ransomware protection) didn't let ABA delete the ones in your protected folders: delete them in File Explorer"
+	}
+	return ""
+}
+
 // SetupWaitingWhy is the planting step's word on the baits waiting (Setup
 // runs as an administrator, so it can read Controlled folder access).
 func SetupWaitingWhy(st *config.State, u config.UserInfo) string {
