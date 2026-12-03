@@ -220,6 +220,10 @@ type Ancestor struct {
 	PID        uint32
 	Image      string
 	CreateTime int64
+	// Exited: it has exited (known from ABA's record of what started what,
+	// not from the running processes). Its PID may be someone else's by
+	// now: nothing is done to it by PID, only its file is looked at.
+	Exited bool
 }
 
 // Ancestors walks up from pid: its parent, grandparent… (at most depth),

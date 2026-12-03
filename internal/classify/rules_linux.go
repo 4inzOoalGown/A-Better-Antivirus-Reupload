@@ -819,3 +819,6 @@ func (c *Classifier) SystemModule(path string) bool { return false }
 func (c *Classifier) byLauncher(name string, pid uint32, bait Bait, sigNote string) (Verdict, bool) {
 	return Verdict{}, false
 }
+
+// PassesOn is the launcher rule's go-between test on Windows: none here.
+func (c *Classifier) PassesOn(image string) bool { return false }
