@@ -5,8 +5,8 @@ go 1.27.4
 require (
 	github.com/vulnix0x4/a-better-antivirus v0.0.0
 	github.com/wailsapp/go-webview2 v1.0.23
-	github.com/wailsapp/wails/v2 v2.17.1
-	golang.org/x/sys v0.50.0
+	github.com/wailsapp/wails/v2 v2.17.6
+	golang.org/x/sys v0.51.0
 )
 
 require (
@@ -33,9 +33,9 @@ require (
 	github.com/tkrajina/go-reflector v0.5.8 // indirect
 	github.com/valyala/bytebufferpool v1.0.0 // indirect
 	github.com/valyala/fasttemplate v1.2.2 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 )
 
 // The app is a module of its own so that Wails and its dependencies stay out
